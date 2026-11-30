@@ -179,14 +179,6 @@ class HomeServer(private val login: ServerLogin, private val device: String) : S
 class SyncStore(private val prefs: SharedPreferences) : SyncMetaStore {
     constructor(context: Context) : this(context.getSharedPreferences("sync", Context.MODE_PRIVATE))
 
-    init {
-        // As the app opens: an address saved before the rename is kept at the server's new path.
-        address()?.let { saved ->
-            val renamed = ServerAddress.renamed(saved)
-            if (renamed != saved) prefs.edit().putString(ADDRESS, renamed).apply()
-        }
-    }
-
     var auto: Boolean
         get() = prefs.getBoolean(AUTO, true)
         set(value) = prefs.edit().putBoolean(AUTO, value).apply()

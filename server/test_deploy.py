@@ -2,9 +2,9 @@
 
     python3 -m unittest server/test_deploy.py
 
-It installs a fresh service, moves one still named xrnwallet-sync over, and is run again on top of
-both, reading back what it wrote on the "phone". The server's own tests, which deploy.sh runs
-first, are left to test_xrnwal_sync.py: here they pass, or fail when a test says so.
+It installs a fresh service and is run again on top of it, reading back what it wrote on the
+"phone". The server's own tests, which deploy.sh runs first, are left to test_xrnwal_sync.py:
+here they pass, or fail when a test says so.
 """
 import os
 import shutil
@@ -95,7 +95,6 @@ class Deploy(unittest.TestCase):
         self.prefix = os.path.join(self.root, "usr")
         self.bin = os.path.join(self.root, "bin")
         self.services = os.path.join(self.prefix, "var", "service")
-        self.logs = os.path.join(self.prefix, "var", "log", "sv")
         for d in (self.home, self.services, self.bin):
             os.makedirs(d)
         for name, body in FAKES.items():
@@ -106,7 +105,6 @@ class Deploy(unittest.TestCase):
         shutil.rmtree(self.root)
 
     guard = property(lambda self: os.path.join(self.home, ".local", "bin", "sv-guard"))
-    old = property(lambda self: os.path.join(self.home, "xrnwallet-sync"))
     new = property(lambda self: os.path.join(self.home, "xrnwal-sync"))
 
     def deploy(self):
@@ -122,21 +120,11 @@ class Deploy(unittest.TestCase):
         path = os.path.join(self.home, "funnel")
         return read(path).splitlines() if os.path.exists(path) else []
 
-    def old_server(self):
-        """A phone as xrnwallet's deploy.sh left it: the service, its data, its log and its Funnel path."""
-        write(os.path.join(self.old, "xrnwallet-sync.py"), "# the old program\n", 0o755)
-        write(os.path.join(self.old, "data", "users", "alex", "state.json"), '{"version": 3, "bills": [1, 2, 3]}')
-        write(os.path.join(self.old, "data", "users", "alex", "history", "7.json"), '{"version": 3}')
-        write(os.path.join(self.old, "data", "users", "alex", "photos", "receipt.jpg"), "jpeg")
-        write(os.path.join(self.services, "xrnwallet-sync", "run"), "#!/bin/sh\nexec python xrnwallet-sync.py\n", 0o755)
-        write(os.path.join(self.services, "xrnwallet-sync", "log", "run"), "#!/bin/sh\nexec svlogd .\n", 0o755)
-        write(os.path.join(self.logs, "xrnwallet-sync", "current"), "the old log\n")
-        write(os.path.join(self.home, "funnel"), "/ http://127.0.0.1:5232\n/xrnwallet http://127.0.0.1:5237\n")
-
     def assert_no_half_built_service(self):
         self.assertEqual([n for n in os.listdir(self.services) if n.startswith(".")], [])
 
     def test_a_fresh_install_writes_the_service_and_publishes_the_path(self):
+        write(os.path.join(self.home, "funnel"), "/ http://127.0.0.1:5232\n")
         done = self.deploy()
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertTrue(os.path.isfile(os.path.join(self.new, "xrnwal-sync.py")))
@@ -151,116 +139,47 @@ class Deploy(unittest.TestCase):
                          f'#!{self.prefix}/bin/sh\nmkdir -p "{self.prefix}/var/log/sv/xrnwal-sync"\n'
                          f'exec svlogd -tt "{self.prefix}/var/log/sv/xrnwal-sync"\n')
         self.assert_no_half_built_service()
-        self.assertEqual(self.funnel(), ["/xrnwal http://127.0.0.1:5237"])
+        # The calendar's path is left as it was.
+        self.assertEqual(sorted(self.funnel()), ["/ http://127.0.0.1:5232", "/xrnwal http://127.0.0.1:5237"])
         self.assertNotIn("serve", " ".join(self.calls()))
-        self.assertFalse(os.path.exists(self.old))
-        self.assertIn("installed the xrnwal-sync service", done.stdout.split("What it did:")[1])
-
-    def test_the_old_service_moves_over_with_its_data_and_its_path(self):
-        self.old_server()
-        done = self.deploy()
-        self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertFalse(os.path.exists(self.old))
-        alex = os.path.join(self.new, "data", "users", "alex")
-        self.assertEqual(read(os.path.join(alex, "state.json")), '{"version": 3, "bills": [1, 2, 3]}')
-        self.assertEqual(read(os.path.join(alex, "history", "7.json")), '{"version": 3}')
-        self.assertEqual(read(os.path.join(alex, "photos", "receipt.jpg")), "jpeg")
-        self.assertEqual(sorted(os.listdir(self.new)), ["data", "xrnwal-sync.py"])
-        # The old service is gone from runit's sight and stopped before anything moved.
-        self.assertEqual(sorted(os.listdir(self.services)), ["xrnwal-sync"])
-        calls = self.calls()
-        down = calls.index("sv -v -w 15 down xrnwallet-sync")
-        retired = calls.index(f"sv exit {self.services}/.xrnwallet-sync.old")
-        guarded = calls.index(f"sv-guard 5237 {self.home}/xrnwallet-sync/xrnwallet-sync.py")
-        self.assertLess(down, retired)
-        self.assertLess(retired, guarded)
-        self.assertLess(guarded, calls.index("tailscale funnel --bg --set-path /xrnwal http://127.0.0.1:5237"))
-        self.assertEqual(read(os.path.join(self.logs, "xrnwal-sync", "current")), "the old log\n")
-        self.assertFalse(os.path.exists(os.path.join(self.logs, "xrnwallet-sync")))
-        self.assertIn(f"\n{self.home}/.local/bin/sv-guard 5237 {self.home}/xrnwal-sync/xrnwal-sync.py || exit 1\n",
-                      read(os.path.join(self.services, "xrnwal-sync", "run")))
-        self.assertEqual(sorted(self.funnel()),
-                         ["/ http://127.0.0.1:5232", "/xrnwal http://127.0.0.1:5237", "/xrnwallet http://127.0.0.1:5237"])
         said = done.stdout.split("What it did:")[1]
-        for line in ("stopped the xrnwallet-sync service and removed it", f"moved {self.old} to {self.new}, data and all",
-                     "installed the xrnwal-sync service", "published /xrnwal", "kept /xrnwallet on the same port"):
+        for line in ("installed the xrnwal-sync service", "published /xrnwal"):
             self.assertIn(line, said)
 
-    def test_running_it_again_moves_nothing_and_keeps_the_data(self):
-        self.old_server()
+    def test_running_it_again_restarts_it_and_keeps_the_data(self):
         self.assertEqual(self.deploy().returncode, 0)
-        write(os.path.join(self.new, "data", "users", "alex", "state.json"), '{"version": 3, "bills": [1, 2, 3, 4]}')
+        alex = os.path.join(self.new, "data", "users", "alex")
+        write(os.path.join(alex, "state.json"), '{"version": 3, "bills": [1, 2, 3, 4]}')
+        write(os.path.join(alex, "photos", "receipt.jpg"), "jpeg")
         run = os.path.join(self.services, "xrnwal-sync", "run")
         write(run, "#!/bin/sh\nexec python an-old-run-script.py\n", 0o755)
         done = self.deploy()
         self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertEqual(read(os.path.join(self.new, "data", "users", "alex", "state.json")),
-                         '{"version": 3, "bills": [1, 2, 3, 4]}')
+        self.assertEqual(read(os.path.join(alex, "state.json")), '{"version": 3, "bills": [1, 2, 3, 4]}')
+        self.assertEqual(read(os.path.join(alex, "photos", "receipt.jpg")), "jpeg")
         self.assertIn("sv restart xrnwal-sync", self.calls())
-        self.assertFalse([c for c in self.calls() if "xrnwallet-sync" in c])
         self.assertIn("sv-guard 5237", read(run))
         self.assert_no_half_built_service()
-        self.assertIn("/xrnwallet http://127.0.0.1:5237", self.funnel())
-        self.assertIn("nothing to move", done.stdout)
-        self.assertNotIn("data and all", done.stdout)
-
-    def test_a_path_taken_off_by_hand_stays_off(self):
-        self.old_server()
-        self.assertEqual(self.deploy().returncode, 0)
-        write(os.path.join(self.home, "funnel"), "/ http://127.0.0.1:5232\n/xrnwal http://127.0.0.1:5237\n")
-        done = self.deploy()
-        self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertEqual(sorted(self.funnel()), ["/ http://127.0.0.1:5232", "/xrnwal http://127.0.0.1:5237"])
+        self.assertIn("restarted xrnwal-sync", done.stdout.split("What it did:")[1])
 
     def assert_nothing_changed(self):
-        self.assertEqual(read(os.path.join(self.old, "data", "users", "alex", "state.json")), '{"version": 3, "bills": [1, 2, 3]}')
-        self.assertTrue(os.path.isfile(os.path.join(self.services, "xrnwallet-sync", "run")))
+        self.assertFalse(os.path.exists(self.new))
         self.assertFalse(os.path.exists(os.path.join(self.services, "xrnwal-sync")))
         self.assertFalse([c for c in self.calls() if c.startswith(("sv ", "tailscale "))])
 
-    def test_both_folders_there_changes_nothing(self):
-        self.old_server()
-        write(os.path.join(self.new, "data", "users", "alex", "state.json"), "{}")
-        done = self.deploy()
-        self.assertEqual(done.returncode, 1)
-        self.assertIn("so nothing was changed", done.stderr)
-        self.assert_nothing_changed()
-        self.assertEqual(read(os.path.join(self.new, "data", "users", "alex", "state.json")), "{}")
-
     def test_without_sv_guard_nothing_changes(self):
-        self.old_server()
         os.remove(self.guard)
         done = self.deploy()
         self.assertEqual(done.returncode, 1)
         self.assertIn("sv-guard is missing", done.stderr)
         self.assert_nothing_changed()
-        self.assertFalse(os.path.exists(self.new))
 
     def test_failing_server_tests_change_nothing(self):
-        self.old_server()
         write(os.path.join(self.home, "tests-fail"), "")
         done = self.deploy()
         self.assertEqual(done.returncode, 1)
         self.assertIn("The server tests failed", done.stderr)
         self.assert_nothing_changed()
-        self.assertFalse(os.path.exists(self.new))
-
-    def test_a_port_still_taken_leaves_the_data_where_it_was_until_run_again(self):
-        self.old_server()
-        write(os.path.join(self.home, "port-taken"), "")
-        done = self.deploy()
-        self.assertEqual(done.returncode, 1)
-        self.assertIn("the data was not moved", done.stderr)
-        self.assertEqual(read(os.path.join(self.old, "data", "users", "alex", "state.json")), '{"version": 3, "bills": [1, 2, 3]}')
-        self.assertFalse(os.path.exists(self.new))
-        self.assertFalse(os.path.exists(os.path.join(self.services, "xrnwal-sync")))
-        # Whatever held it has gone: the same command carries on from where it stopped.
-        os.remove(os.path.join(self.home, "port-taken"))
-        done = self.deploy()
-        self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertEqual(read(os.path.join(self.new, "data", "users", "alex", "state.json")), '{"version": 3, "bills": [1, 2, 3]}')
-        self.assertFalse(os.path.exists(self.old))
-        self.assertEqual(sorted(os.listdir(self.services)), ["xrnwal-sync"])
 
 
 if __name__ == "__main__":

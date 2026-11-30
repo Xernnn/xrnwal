@@ -6,9 +6,8 @@ and the app lock left out) plus the photos themselves. A phone sends the whole d
 change, with If-Match, so a phone that never synced (or was reinstalled) can't wipe the copy here
 by accident: it has to take this copy, or say on purpose that its own replaces it (If-Match: *).
 Made to run on a small home server next to Radicale, published under a path (/xrnwal) by a
-reverse proxy such as Tailscale Funnel, which may or may not strip that prefix. The app was called
-xrnwallet before, and its path /xrnwallet is taken the same way. Standard library only, plus
-`bcrypt` to read an htpasswd file, so the calendar password is the sync password.
+reverse proxy such as Tailscale Funnel, which may or may not strip that prefix. Standard library
+only, plus `bcrypt` to read an htpasswd file, so the calendar password is the sync password.
 
     GET  /state               200, the document; ETag: "<version>" (0 while there is none)
                               If-None-Match: "<version>" -> 304 when unchanged
@@ -78,9 +77,8 @@ KEEP_DAYS = 60
 KEEP_TAGS = 1000  # a phone this many writes behind is asked, as it can't be told it's on the same line
 PRUNE_EVERY_S = 600  # photos are swept at most this often per user
 PHOTO_GRACE_S = 86400  # a photo this new stays even if nothing names it yet
-# The path a proxy may pass on, and the one from before the app was renamed, which phones set up
-# then still use until they are moved over.
-PREFIXES = ("/xrnwal", "/xrnwallet")
+# The path a proxy may pass on.
+PREFIXES = ("/xrnwal",)
 USER_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
 # The same rule as the app's isSafePhotoName: a plain file name, no path, no leading dot.
 PHOTO_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}")
