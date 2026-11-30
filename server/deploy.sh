@@ -7,11 +7,6 @@
 #
 # Port 5237, Funnel path /xrnwal, data in ~/xrnwal-sync/data, login from the shared
 # ~/.config/xrn-sync/users.
-#
-# The app was called xrnwallet until 0.6.0. On a server still running it as xrnwallet-sync, the
-# first run moves it over: it stops that service and removes it, renames ~/xrnwallet-sync, data and
-# all, to ~/xrnwal-sync, moves its log, and starts xrnwal-sync on the same port. /xrnwallet stays
-# published beside /xrnwal for phones still set up with it, until it is taken off by hand.
 set -eu
 
 HOST=${1:-homeserver}
@@ -37,69 +32,15 @@ report() {
     fi
 }
 
-echo "Looking for the old xrnwallet-sync on $HOST..."
-if ! moved=$(ssh "$HOST" '
-    set -e
-    S=$PREFIX/var/service
-    export SVDIR=$S
-    OLD=$HOME/xrnwallet-sync
-    NEW=$HOME/xrnwal-sync
+echo "Checking $HOST..."
+ssh "$HOST" '
     GUARD=$HOME/.local/bin/sv-guard
-    LOGS=$PREFIX/var/log/sv
     if [ ! -x "$GUARD" ]; then
         echo "$GUARD is missing, and the run script calls it before it starts the program, so nothing" >&2
         echo "was changed. Put it there with phone/install-sv-guard from the home-server repo, then run this again." >&2
         exit 1
     fi
-    if [ -d "$OLD" ] && [ -e "$NEW" ]; then
-        echo "Both $OLD and $NEW are here, so nothing was changed. Keep the one that holds the wallet" >&2
-        echo "(compare their data/users/*/state.json), move the other out of the way, and run this again." >&2
-        exit 1
-    fi
-    # Stopped first, so nothing writes while the data moves. Then under a dot name, which runsvdir
-    # lets go of, and told to exit, so no runsv starts it again.
-    if [ -d "$S/xrnwallet-sync" ]; then
-        sv -v -w 15 down xrnwallet-sync >/dev/null 2>&1 || true
-        mv "$S/xrnwallet-sync" "$S/.xrnwallet-sync.old"
-    fi
-    if [ -d "$S/.xrnwallet-sync.old" ]; then
-        sv exit "$S/.xrnwallet-sync.old" >/dev/null 2>&1 || true
-        waited=0
-        while sv status "$S/.xrnwallet-sync.old" >/dev/null 2>&1; do
-            waited=$((waited + 1))
-            if [ "$waited" -ge 20 ]; then
-                echo "The old xrnwallet-sync service did not stop within 20 s, so its data was not moved." >&2
-                echo "Its program is down. Run this again; if it says so again, reboot the phone (adb reboot) first." >&2
-                exit 1
-            fi
-            sleep 1
-        done
-        rm -rf "$S/.xrnwallet-sync.old"
-        echo "stopped the xrnwallet-sync service and removed it"
-        # Its svlogd has gone with its runsv, so the log can move: the new service writes on in it.
-        if [ -d "$LOGS/xrnwallet-sync" ] && [ ! -e "$LOGS/xrnwal-sync" ]; then
-            mv "$LOGS/xrnwallet-sync" "$LOGS/xrnwal-sync"
-            echo "moved its log to $LOGS/xrnwal-sync"
-        fi
-    fi
-    if [ -d "$OLD" ]; then
-        # A copy of the old program left running after its supervisor died would hold the port, and
-        # write into the folder about to move. sv-guard stops it, then checks the port is free.
-        if ! "$GUARD" '"$PORT"' "$OLD/xrnwallet-sync.py" >&2; then
-            echo "Port '"$PORT"' is still taken, so the data was not moved and nothing serves the wallet now." >&2
-            echo "Find what holds it (the homeserver report, or ps -eo pid,ppid,args on the phone), stop it, and run this again." >&2
-            exit 1
-        fi
-        # One rename, so the data is always in exactly one of the two places.
-        mv "$OLD" "$NEW"
-        rm -rf "$NEW/xrnwallet-sync.py" "$NEW/__pycache__"
-        echo "moved $OLD to $NEW, data and all"
-    fi
-'); then
-    report "$moved"
-    exit 1
-fi
-if [ -n "$moved" ]; then report "$moved"; else echo "  not there, so nothing to move"; fi
+'
 
 echo "Copying it to $HOST..."
 tar czf - -C "$HERE" xrnwal-sync.py | ssh "$HOST" '
@@ -164,16 +105,11 @@ done
 report "it answers on 127.0.0.1:$PORT/health"
 
 # `funnel`, never `serve`: serve rewrites the port as tailnet-only and takes the calendar offline.
-# /xrnwallet is set again only while it is there, so a run after it was taken off doesn't bring it back.
 echo "Publishing /xrnwal..."
 report "$(ssh "$HOST" '
     set -e
     tailscale funnel --bg --set-path /xrnwal http://127.0.0.1:'"$PORT"' >/dev/null
     echo "published /xrnwal, to port '"$PORT"'"
-    if tailscale funnel status --json 2>/dev/null | grep -q "\"/xrnwallet\""; then
-        tailscale funnel --bg --set-path /xrnwallet http://127.0.0.1:'"$PORT"' >/dev/null
-        echo "kept /xrnwallet on the same port, for phones still set up with it"
-    fi
 ')"
 ssh "$HOST" 'tailscale funnel status'
 
