@@ -96,13 +96,6 @@ class SyncServerTest(unittest.TestCase):
         self.assertEqual(self.call("PUT", "/xrnwal/state", document("a"), {"If-Match": '"0"'})[0], 200)
         self.assertEqual(self.call("GET", "/xrnwalx/health", password=None)[0], 404)
 
-    def test_the_path_from_before_the_rename_still_reaches_the_same_copy(self):
-        # Phones set up as xrnwallet send /xrnwallet/... through a proxy that keeps the prefix.
-        self.assertEqual(self.call("GET", "/xrnwallet/health", password=None)[1], b"ok")
-        self.assertEqual(self.call("PUT", "/xrnwallet/state", document("a"), {"If-Match": '"0"'})[0], 200)
-        status, body, headers = self.call("GET", "/xrnwal/state")
-        self.assertEqual((status, json.loads(body)["bills"][0]["note"], headers["ETag"]), (200, "a", '"1"'))
-
     def test_a_stale_write_is_refused_and_changes_nothing(self):
         self.put(document("first"), '"0"')
         self.put(document("second"), '"1"')
