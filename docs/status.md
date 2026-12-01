@@ -2,8 +2,8 @@
 
 Tested on an Android 15 emulator with invented data, then on a real phone with a real export:
 every bill imported, and all-time totals, every account balance, net assets and sampled month headers
-match the reference app. The reference app is still installed, so nothing has been lost if this
-turns out not to be a replacement.
+match the reference app. xrnwal has since replaced it: the reference app is no longer on the phone
+(checked 2026-12-01), and version 1.1.1 (build 19) is.
 
 ## Tested and working
 
