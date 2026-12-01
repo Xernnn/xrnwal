@@ -10,7 +10,7 @@ Your data lives on the phone. Only two things use the network: the sync, if you 
 the exchange-rate refresh, which sends the base currency code and runs only when you press the
 refresh button.
 
-Kotlin and Jetpack Compose, with Room for storage. Minimum Android 8.0. Version 1.1.0 (build 18).
+Kotlin and Jetpack Compose, with Room for storage. Minimum Android 8.0. Version 1.1.1 (build 19).
 Laid out and working like the money app it replaced, in its own code and with its own artwork; see
 [where it differs](#where-it-differs-from-money-manager). It was called xrnwallet
 (`com.xern.xrnwallet`) until 0.6.0; its backup files restore as they are.
@@ -38,7 +38,7 @@ with a job), and the widgets from the made-up month in `ui/WidgetPreviews.kt`, w
 
 | Widgets | Widgets, dark mode | Running ahead |
 | --- | --- | --- |
-| ![Today's spending in a ring and the month's against its budget, in a pale olive](docs/screenshots/widgets-light.png) | ![The same widgets in a deep olive, as the phone in dark mode shows them](docs/screenshots/widgets-dark.png) | ![The widgets against a smaller budget, the overspend in cream](docs/screenshots/widgets-ahead.png) |
+| ![Today's spending in a ring and the month's against its budget, in a pale olive](docs/screenshots/widgets-light.png) | ![The same widgets in a deep olive, as the phone in dark mode shows them](docs/screenshots/widgets-dark.png) | ![The widgets against a smaller budget, the spending that runs ahead in cream](docs/screenshots/widgets-ahead.png) |
 | Today against what the day may spend; the month against its budget, the mark at today. | They follow the phone's dark mode. | Over what today may spend, and the month ahead of its days. |
 
 ## What it does
@@ -70,7 +70,8 @@ with a job), and the widgets from the made-up month in `ui/WidgetPreviews.kt`, w
   Autostart or battery optimisation would stop one) and eight icon colours.
 - **Widgets:** Today, two by two, a ring for how much of what today may spend is gone; and Month,
   four by two, the month's spending over a bar against its budget (or its income) with a mark at how
-  far through the month today is. Spending that runs ahead is drawn in the widget's ink. Both take
+  far through the month today is. Spending that runs ahead is drawn in the widget's ink, and spending over the budget as a red line
+  across the bar, as long as the share it is over by (a fifth over, a fifth of the bar). Both take
   the tile's olive, pale in light mode and deep in dark, have a + for a new bill, and are drawn again
   at their new size when stretched.
 - **Lock:** a PIN of 4 to 8 digits, a pattern or biometrics. After five wrong tries it waits 30
@@ -105,7 +106,7 @@ accepts `https://` addresses.
 ## Build and test
 
 ```sh
-./gradlew :app:testDebugUnitTest      # 183 unit tests
+./gradlew :app:testDebugUnitTest      # 188 unit tests
 ANDROID_USER_HOME=$HOME/.android ./gradlew :app:assembleRelease   # app/build/outputs/apk/release/app-release.apk
 adb install -r app/build/outputs/apk/release/app-release.apk
 ANDROID_USER_HOME=$HOME/.android ./gradlew :app:assembleDebug     # app/build/outputs/apk/debug/app-debug.apk
