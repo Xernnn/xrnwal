@@ -41,7 +41,8 @@ import kotlin.math.min
  * Text and shapes take their colours from the look the layouts are themed with, Sage in light mode and
  * Moss in dark (res/values/widget_looks.xml), which the launcher switches with the phone. The charts are
  * bitmaps drawn here, at the size the launcher gives the widget, once in each look, so the launcher can
- * switch those too. Spending faster than the month allows is drawn in the look's ink, not in red.
+ * switch those too. Spending faster than the month allows is drawn in the look's ink. Spending past the
+ * month's limit is a red line laid over the full bar, as long as the overspend is a share of the limit.
  */
 object WidgetViews {
     @StyleRes private val LIGHT = R.style.WidgetLook_Sage
@@ -49,7 +50,7 @@ object WidgetViews {
     @StyleRes private val DARK = R.style.WidgetLook_Moss
 
     /** A look's colours, read from its style so the charts match the text. */
-    data class Look(val ink: Int, val accent: Int, val track: Int, val alert: Int) {
+    data class Look(val ink: Int, val accent: Int, val track: Int, val alert: Int, val over: Int) {
         companion object {
             fun of(context: Context, @StyleRes style: Int): Look {
                 val a = context.obtainStyledAttributes(style, R.styleable.WidgetLook)
@@ -59,6 +60,7 @@ object WidgetViews {
                         accent = a.getColor(R.styleable.WidgetLook_widgetAccent, 0),
                         track = a.getColor(R.styleable.WidgetLook_widgetTrack, 0),
                         alert = a.getColor(R.styleable.WidgetLook_widgetAlert, 0),
+                        over = a.getColor(R.styleable.WidgetLook_widgetOver, 0),
                     )
                 } finally {
                     a.recycle()
@@ -231,9 +233,31 @@ object WidgetViews {
         return bitmap
     }
 
+    /** A rectangle in a chart's pixels, without android.graphics so tests can check it. */
+    data class Box(val left: Float, val top: Float, val right: Float, val bottom: Float)
+
+    /** The red line is this much of the bar's thickness: 6 dp of its 16. */
+    private const val OVER_LINE = 6f / 16
+
+    /**
+     * The red line laid over the month's [bar] once its spending passes the limit, [share] past 1, or null
+     * within it. It runs from the bar's left end for the overspend's share of the limit, the whole bar at
+     * most: 20% over covers the first fifth. It is thinner than the bar and centred on it, its round ends
+     * inside the bar's, and never shorter than a dot.
+     */
+    fun overLine(share: Float, bar: Box): Box? {
+        if (!(share > 1f)) return null
+        val thick = (bar.bottom - bar.top) * OVER_LINE
+        val inset = (bar.bottom - bar.top - thick) / 2
+        val start = bar.left + inset
+        val end = bar.left + (bar.right - bar.left) * min(share - 1f, 1f)
+        return Box(start, bar.top + inset, min(max(end, start + thick), bar.right - inset), bar.bottom - inset)
+    }
+
     /**
      * A thick bar filled to [share], with a mark at [elapsed], how far through the month today is.
-     * Whatever is spent beyond the mark is drawn in the look's ink.
+     * Whatever is spent beyond the mark is drawn in the look's ink, and past the limit a red line
+     * over the bar ([overLine]) shows by how much.
      */
     private fun bar(px: ChartSizes.Pixels, chart: ChartSizes.Chart, share: Float, elapsed: Float, look: Look): Bitmap {
         val w = px.width
@@ -252,6 +276,10 @@ object WidgetViews {
             val spent = RectF(left, top, max(left + (right - left) * min(share, 1f), left + bar), top + bar)
             canvas.drawRoundRect(spent, r, r, fill(look.alert))
             canvas.withClip(0f, 0f, left + (right - left) * elapsed, h.toFloat()) { drawRoundRect(spent, r, r, fill(look.accent)) }
+        }
+        overLine(share, Box(left, top, right, top + bar))?.let {
+            val end = (it.bottom - it.top) / 2
+            canvas.drawRoundRect(RectF(it.left, it.top, it.right, it.bottom), end, end, fill(look.over))
         }
         val x = left + (right - left) * elapsed
         canvas.drawRoundRect(RectF(x - mark / 2 - 1.5f * d, 0f, x + mark / 2 + 1.5f * d, h.toFloat()), mark, mark, clear())

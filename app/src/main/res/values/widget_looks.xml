@@ -5,7 +5,9 @@
   which is Sage here and Moss in values-night, so the launcher follows the phone's light or dark mode.
   WidgetViews reads Sage and Moss by name to draw each chart once in each look.
   Against the surface: ink 11:1, muted 5.3:1 or more, the charts' accent 3.3:1 or more. Going faster
-  than the month allows is drawn in the alert colour, which is the ink, not a red.
+  than the month allows is drawn in the alert colour, which is the ink, not a red. Spending past the
+  month's limit is a red line over the bar, in the over colour: on the ink under it 3.8:1 in Sage and
+  4.3:1 in Moss; on Moss's accent 2.6:1, while on Sage's olive its hue alone sets it apart.
 -->
 <resources>
     <declare-styleable name="WidgetLook">
@@ -15,6 +17,7 @@
         <attr name="widgetAccent" format="color" />
         <attr name="widgetTrack" format="color" />
         <attr name="widgetAlert" format="color" />
+        <attr name="widgetOver" format="color" />
         <attr name="widgetDisc" format="color" />
         <attr name="widgetPlus" format="color" />
     </declare-styleable>
@@ -27,6 +30,7 @@
         <item name="widgetAccent">#5E7B0E</item>
         <item name="widgetTrack">#BAC39C</item>
         <item name="widgetAlert">#1D2210</item>
+        <item name="widgetOver">#E5372B</item>
         <item name="widgetDisc">#7B9C17</item>
         <item name="widgetPlus">#18181B</item>
     </style>
@@ -39,6 +43,7 @@
         <item name="widgetAccent">#A9C94A</item>
         <item name="widgetTrack">#434D2B</item>
         <item name="widgetAlert">#EEF1E0</item>
+        <item name="widgetOver">#D32F2F</item>
         <item name="widgetDisc">#A9C94A</item>
         <item name="widgetPlus">#2D3519</item>
     </style>
