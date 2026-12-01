@@ -10,7 +10,7 @@ Your data lives on the phone. Only two things use the network: the sync, if you 
 the exchange-rate refresh, which sends the base currency code and runs only when you press the
 refresh button.
 
-Kotlin and Jetpack Compose, with Room for storage. Minimum Android 8.0. Version 1.0.0 (build 17).
+Kotlin and Jetpack Compose, with Room for storage. Minimum Android 8.0. Version 1.1.1 (build 19).
 Laid out and working like the money app it replaced, in its own code and with its own artwork; see
 [where it differs](#where-it-differs-from-money-manager). It was called xrnwallet
 (`com.xern.xrnwallet`) until 0.6.0; its backup files restore as they are.
@@ -38,7 +38,7 @@ with a job), and the widgets from the made-up month in `ui/WidgetPreviews.kt`, w
 
 | Widgets | Widgets, dark mode | Running ahead |
 | --- | --- | --- |
-| ![Today's spending in a ring and the month's against its budget, in a pale olive](docs/screenshots/widgets-light.png) | ![The same widgets in a deep olive, as the phone in dark mode shows them](docs/screenshots/widgets-dark.png) | ![The widgets against a smaller budget, the overspend in cream](docs/screenshots/widgets-ahead.png) |
+| ![Today's spending in a ring and the month's against its budget, in a pale olive](docs/screenshots/widgets-light.png) | ![The same widgets in a deep olive, as the phone in dark mode shows them](docs/screenshots/widgets-dark.png) | ![The widgets against a smaller budget, the spending that runs ahead in cream](docs/screenshots/widgets-ahead.png) |
 | Today against what the day may spend; the month against its budget, the mark at today. | They follow the phone's dark mode. | Over what today may spend, and the month ahead of its days. |
 
 ## What it does
@@ -66,17 +66,20 @@ with a job), and the widgets from the made-up month in `ui/WidgetPreviews.kt`, w
 - **Currencies:** a base currency, others with their rates, and a converter. A bill keeps the rate it
   was recorded at, so history doesn't move when rates change.
 - **Made to fit:** ledgers, categories and subcategories, tags, light and dark with colour accents,
-  your own start of month, number formats, reminders and eight icon colours.
+  your own start of month, number formats, reminders that ring on the minute (their page says when
+  Autostart or battery optimisation would stop one) and eight icon colours.
 - **Widgets:** Today, two by two, a ring for how much of what today may spend is gone; and Month,
   four by two, the month's spending over a bar against its budget (or its income) with a mark at how
-  far through the month today is. Spending that runs ahead is drawn in the widget's ink. Both take
+  far through the month today is. Spending that runs ahead is drawn in the widget's ink, and spending over the budget as a red line
+  across the bar, as long as the share it is over by (a fifth over, a fifth of the bar), which turns
+  the Today ring red too. Both take
   the tile's olive, pale in light mode and deep in dark, have a + for a new bill, and are drawn again
   at their new size when stretched.
 - **Lock:** a PIN of 4 to 8 digits, a pattern or biometrics. After five wrong tries it waits 30
   seconds, twice as long after each further miss. While a lock is set, widgets show dots instead of
   amounts and empty charts, and Recents keeps no picture of the app.
 - **Files:** CSV export and import, in its own format or a general template, and backup files that
-  hold everything but the app lock, photos included.
+  hold everything but the app lock and this phone's view, photos included.
 
 Every gesture has a button that does the same, and nothing is ever deleted by a swipe.
 
@@ -85,7 +88,8 @@ Every gesture has a button that does the same, and nothing is ever deleted by a 
 Optional. The phone sends its whole wallet to your server as one document (gzipped when the server
 says it takes that; bill photos go up one by one beside it), a few seconds after a change and when
 the app opens; it retries by itself when
-the server can't be reached, and checks every 6 hours. A change made on another phone comes down the
+the server can't be reached, and checks every 6 hours. A password the server turns down isn't sent
+again until you enter it under Sign in again. A change made on another phone comes down the
 same way. It uses the shared sync login of the owner's other apps.
 
 Nothing is overwritten without asking. When both sides changed, when a new phone meets a server that
@@ -95,14 +99,15 @@ server keeps every copy it replaces, the last 20 and the first of each day for 6
 copies can undo a choice. [docs/feature-spec.md](docs/feature-spec.md#sync) has the full table of
 cases.
 
-The app lock never leaves the phone: taking the server's copy, or restoring a backup file, keeps this
-phone's own lock. The login is stored encrypted with a key in the phone's keystore, and the release
-build only accepts `https://` addresses.
+The app lock and this phone's view (the ledger shown, hidden amounts, the account a new bill starts
+on) never leave the phone: taking the server's copy, or restoring a backup file, keeps this phone's
+own. The login is stored encrypted with a key in the phone's keystore, and the release build only
+accepts `https://` addresses.
 
 ## Build and test
 
 ```sh
-./gradlew :app:testDebugUnitTest      # 184 unit tests
+./gradlew :app:testDebugUnitTest      # 188 unit tests
 ANDROID_USER_HOME=$HOME/.android ./gradlew :app:assembleRelease   # app/build/outputs/apk/release/app-release.apk
 adb install -r app/build/outputs/apk/release/app-release.apk
 ANDROID_USER_HOME=$HOME/.android ./gradlew :app:assembleDebug     # app/build/outputs/apk/debug/app-debug.apk
@@ -111,9 +116,9 @@ android preview render "?:app" --fqn=com.xern.xrnwal.ui.PreviewsKt.ReportsMonthP
 
 The unit tests cover adding bills and sums, dates, the domain rules (balances, corrections,
 budgets, recurring rules, currencies), Reports' figures, CSV, backup files, the sync engine and the
-phone's side of the server, the app lock, reminders and the look's colours. CI
-(`.github/workflows/ci.yml`) runs them with a debug build and lint, and the server tests on Python
-3.14, on every push to `main` and every pull request.
+phone's side of the server, the app lock, reminders, the widgets' figures and the look's colours. CI
+(`.github/workflows/ci.yml`) runs them with a debug build and lint, and the server and deploy tests
+on Python 3.12 and 3.14, on every push to `main` and every pull request.
 
 The debug build's `ui/Previews.kt` draws Reports (every period and both chart looks), the add page,
 Welcome, twelve months, the category icons and the app tiles from made-up bills, with no phone,
@@ -128,7 +133,9 @@ other and keeps the app's data. That key isn't in the repo and must never be add
 ## Sync server
 
 `server/xrnwal-sync.py` keeps a copy of the wallet on a home server. It is one Python file, needing
-only `bcrypt` beyond the standard library. Use Python 3.14.7 or newer: older versions answer a malformed request with no HTTP status line, which the server tests check for.
+only `bcrypt` beyond the standard library. Use Python 3.12 or newer, in a recent patch release: an
+old one, like Ubuntu's 3.12.3, answers a malformed request with no HTTP status line, which the
+server tests check for.
 
 ```sh
 python3 -m unittest server/test_xrnwal_sync.py   # server tests
@@ -143,9 +150,9 @@ behind HTTP Basic auth checked against the htpasswd users file shared with the o
 servers, or a device token (`Authorization: Bearer xrndev_…`): a login of one device's own, for
 the services it uses, kept as a SHA-256 in `device-tokens.json` beside the users file and revoked
 on its own. Every write needs `If-Match`, so a phone that never synced can't wipe the copy by
-accident; `/versions` lists the earlier copies, and `/health` answers without a login. Wrong
-passwords lock an address out for a while. Behind a proxy that passes the path on, it answers under
-`/xrnwal`.
+accident; `/versions` lists the earlier copies, and `/health` answers without a login. A copy
+that can't be read is moved aside, and the newest kept copy takes its place. Wrong passwords lock
+an address out for a while. Behind a proxy that passes the path on, it answers under `/xrnwal`.
 
 `deploy.sh` runs the server tests first and changes nothing if they fail. It runs the server as the
 runit service `xrnwal-sync` on port 5237 from `~/xrnwal-sync` (data in `~/xrnwal-sync/data`, log in

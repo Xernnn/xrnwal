@@ -295,10 +295,12 @@ Two in the picker, each in the tile's olive: pale (Sage) while the phone is in l
 
 - Today, two by two: the day's spending in an open ring that fills towards what today may spend,
   the budget left this morning shared over the days still to come, the date under it. Past what
-  today may spend, the ring is all ink.
+  today may spend, the ring is all ink, and red once the month is past its budget.
 - Month, four by two: the period's spending of its budget, then a thick bar with a mark at how far
   through the month today is, then what is left and what each day may spend. Spending beyond the
-  mark is drawn in ink.
+  mark is drawn in ink. Past the budget, a thinner red line lies over the full bar from its left
+  end, as long as the overspend is a share of the budget: 20% over covers the first fifth, and twice
+  the budget or more the whole bar.
 
 With no budget (or budgets off) both compare with the month's income; with neither, Month shows
 income and balance and an empty bar. A Month placed under 0.7.0's Pace · Month · Dark carries on as

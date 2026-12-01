@@ -230,6 +230,18 @@ fun Ahead() = Home(ahead)
 @Composable
 fun AheadDark() = Home(ahead)
 
+/** Over the budget: a fifth over 2.100, and more than four times 600, where the red line runs the whole bar. */
+@Composable
+private fun OverBudget() = Home(contentFor(210_000), contentFor(60_000))
+
+@Preview(widthDp = 597, heightDp = 430)
+@Composable
+fun Over() = OverBudget()
+
+@Preview(widthDp = 597, heightDp = 430, uiMode = NIGHT)
+@Composable
+fun OverDark() = OverBudget()
+
 /** With an app lock set: dots for every amount and empty charts. */
 @Preview(widthDp = 597, heightDp = 227)
 @Composable
