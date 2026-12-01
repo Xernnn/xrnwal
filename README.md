@@ -71,7 +71,8 @@ with a job), and the widgets from the made-up month in `ui/WidgetPreviews.kt`, w
 - **Widgets:** Today, two by two, a ring for how much of what today may spend is gone; and Month,
   four by two, the month's spending over a bar against its budget (or its income) with a mark at how
   far through the month today is. Spending that runs ahead is drawn in the widget's ink, and spending over the budget as a red line
-  across the bar, as long as the share it is over by (a fifth over, a fifth of the bar). Both take
+  across the bar, as long as the share it is over by (a fifth over, a fifth of the bar), which turns
+  the Today ring red too. Both take
   the tile's olive, pale in light mode and deep in dark, have a + for a new bill, and are drawn again
   at their new size when stretched.
 - **Lock:** a PIN of 4 to 8 digits, a pattern or biometrics. After five wrong tries it waits 30
