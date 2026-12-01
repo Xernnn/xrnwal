@@ -42,7 +42,8 @@ import kotlin.math.min
  * Moss in dark (res/values/widget_looks.xml), which the launcher switches with the phone. The charts are
  * bitmaps drawn here, at the size the launcher gives the widget, once in each look, so the launcher can
  * switch those too. Spending faster than the month allows is drawn in the look's ink. Spending past the
- * month's limit is a red line laid over the full bar, as long as the overspend is a share of the limit.
+ * month's limit is a red line laid over the full bar, as long as the overspend is a share of the limit,
+ * and turns the Today ring red.
  */
 object WidgetViews {
     @StyleRes private val LIGHT = R.style.WidgetLook_Sage
@@ -137,7 +138,8 @@ object WidgetViews {
         }
         val chart = ChartSizes.dial(widthDp, heightDp)
         val px = ChartSizes.pixels(chart, density)
-        return { look -> ring(px, chart, share, look) }
+        val ink = ringInk(share, if (c.hidden) 0f else pace.share)
+        return { look -> ring(px, chart, share, ink, look) }
     }
 
     /**
@@ -214,8 +216,22 @@ object WidgetViews {
     /** Paints transparent: a gap cut into a chart shows the widget behind it. */
     private fun clear() = Paint(Paint.ANTI_ALIAS_FLAG).apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR) }
 
-    /** An open ring, 270 degrees with its gap at the bottom, filled clockwise to [share] of it, all in ink past 1. */
-    private fun ring(px: ChartSizes.Pixels, chart: ChartSizes.Chart, share: Float, look: Look): Bitmap {
+    /** What the Today ring is filled in. */
+    enum class RingInk { Accent, Ink, Over }
+
+    /**
+     * The Today ring's colour for today's [share] of what today may spend and the month's [monthShare] of
+     * its limit: red once the month is past its limit, the look's ink past what today may spend while the
+     * month is still within it, and its accent otherwise.
+     */
+    fun ringInk(share: Float, monthShare: Float): RingInk = when {
+        monthShare > 1f -> RingInk.Over
+        share > 1f -> RingInk.Ink
+        else -> RingInk.Accent
+    }
+
+    /** An open ring, 270 degrees with its gap at the bottom, filled clockwise to [share] of it in [ink]. */
+    private fun ring(px: ChartSizes.Pixels, chart: ChartSizes.Chart, share: Float, ink: RingInk, look: Look): Bitmap {
         val bitmap = createBitmap(px.width, px.height)
         val canvas = Canvas(bitmap)
         val d = px.width / chart.widthDp
@@ -229,7 +245,12 @@ object WidgetViews {
             fill(color).apply { style = Paint.Style.STROKE; strokeWidth = stroke; strokeCap = Paint.Cap.ROUND },
         )
         arc(look.track, 270f)
-        if (share > 0f) arc(if (share > 1f) look.alert else look.accent, max(2f, 270f * min(share, 1f)))
+        val color = when (ink) {
+            RingInk.Over -> look.over
+            RingInk.Ink -> look.alert
+            RingInk.Accent -> look.accent
+        }
+        if (share > 0f) arc(color, max(2f, 270f * min(share, 1f)))
         return bitmap
     }
 
