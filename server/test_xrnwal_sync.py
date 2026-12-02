@@ -10,6 +10,7 @@ import importlib.util
 import io
 import json
 import os
+import shutil
 import socket
 import struct
 import tempfile
@@ -328,6 +329,39 @@ class SyncServerTest(unittest.TestCase):
         self.assertEqual(sorted(int(n[:-5]) for n in os.listdir(history)), [1, 2] + list(range(7, 25)))
         body = json.loads(self.call("GET", "/versions/1")[1])
         self.assertEqual(body["bills"][0]["note"], "first of the day")
+
+    def test_every_kept_copy_is_listed_though_their_numbers_repeat(self):
+        # After the copy here is put back from an older one the numbers come round again, and a
+        # copy with the same number as another was left out of the list, though still on disk.
+        self.put(document("one"), '"0"')
+        self.put(document("two", "bills"), '"1"')
+        self.put(document("three"), '"2"')
+        older = {"version": 2, "tag": "0123456789abcdef", "trail": [], "updated": "2026-11-20T08:00:00+00:00",
+                 "by": "", "sha256": "", "data": document("from", "an earlier", "day")}
+        srv.write_json(os.path.join(self.data, "users", "owner", "daily", "2026-11-20.json"), older)
+        earlier = json.loads(self.call("GET", "/versions")[1])
+        # Newest first, by when each was written. Today's first copy is in both folders: listed once.
+        self.assertEqual([(e["version"], e["bills"]) for e in earlier], [(2, 2), (1, 1), (2, 3)])
+        self.assertEqual([e["id"] for e in earlier], ["2", "1", "2026-11-20"])
+
+    def test_a_number_that_comes_round_again_is_filed_beside_the_first(self):
+        # Put back from the day's first copy while history/ still held 1 to 3, the next copies
+        # filed took those numbers again, and 2.json was written over with another copy.
+        self.put(document("first of the day"), '"0"')
+        for i in range(1, 4):
+            self.put(document(f"change {i}"), f'"{i}"')
+        owner = os.path.join(self.data, "users", "owner")
+        history = os.path.join(owner, "history")
+        day = os.listdir(os.path.join(owner, "daily"))[0]
+        shutil.copyfile(os.path.join(owner, "daily", day), os.path.join(owner, "state.json"))
+        self.assertEqual(self.put(document("after the rollback"), '"1"')[0], 200)
+        self.assertEqual(self.put(document("and again"), '"2"')[0], 200)
+        # 1.json is the same copy as the one put back, so it is written over; 2 is another.
+        self.assertEqual(sorted(os.listdir(history)), ["1.json", "2-2.json", "2.json", "3.json"])
+        earlier = json.loads(self.call("GET", "/versions")[1])
+        notes = [json.loads(self.call("GET", f"/versions/{e['id']}")[1])["bills"][0]["note"] for e in earlier]
+        self.assertEqual(notes, ["after the rollback", "change 2", "change 1", "first of the day"])
+        self.assertEqual([e["version"] for e in earlier], [2, 3, 2, 1])
 
     def test_no_earlier_copies_is_an_empty_list(self):
         status, body, _ = self.call("GET", "/versions")
