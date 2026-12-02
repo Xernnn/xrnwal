@@ -1,6 +1,7 @@
 package com.xern.xrnwal
 
 import com.xern.xrnwal.data.HomeServer
+import com.xern.xrnwal.data.MarketRates
 import com.xern.xrnwal.data.PushResult
 import com.xern.xrnwal.data.ServerFailure
 import com.xern.xrnwal.data.ServerLogin
@@ -106,6 +107,18 @@ class HomeServerTest {
         }
         assertEquals(PushResult.Stale(3, "abc", "then", "t3"), phone(at).push(copy, "2", "t2"))
         assertEquals(1, at.uploads.size)
+    }
+
+    @Test
+    fun `the rate service is told nothing about the phone`() {
+        // Android's own User-Agent names the phone's model and system build.
+        val body = """{"result":"success","rates":{"AUD":1,"VND":17400}}"""
+        val at = serve {
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: ${body.length}\r\nConnection: close\r\n\r\n$body"
+        }
+        val rates = MarketRates.fetch("AUD", at.address + "/v6/latest/")
+        assertEquals(1.0 / 17400, rates?.get("VND") ?: 0.0, 1e-12)
+        assertEquals("xrnwal", at.uploads.single().headers["user-agent"])
     }
 
     @Test
