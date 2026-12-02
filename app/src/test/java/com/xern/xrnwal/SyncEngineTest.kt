@@ -5,6 +5,7 @@ import com.xern.xrnwal.data.Backup
 import com.xern.xrnwal.data.BackupReader
 import com.xern.xrnwal.data.BillType
 import com.xern.xrnwal.data.Category
+import com.xern.xrnwal.data.DeviceLogin
 import com.xern.xrnwal.data.EarlierCopy
 import com.xern.xrnwal.data.Ledger
 import com.xern.xrnwal.data.PushResult
@@ -12,6 +13,7 @@ import com.xern.xrnwal.data.Refusal
 import com.xern.xrnwal.data.ServerAddress
 import com.xern.xrnwal.data.ServerCopy
 import com.xern.xrnwal.data.ServerFailure
+import com.xern.xrnwal.data.ServerLogin
 import com.xern.xrnwal.data.Settings
 import com.xern.xrnwal.data.SyncEngine
 import com.xern.xrnwal.data.SyncMeta
@@ -20,6 +22,7 @@ import com.xern.xrnwal.data.SyncOutcome
 import com.xern.xrnwal.data.SyncServer
 import com.xern.xrnwal.data.SyncStore
 import com.xern.xrnwal.data.SyncedWallet
+import com.xern.xrnwal.data.failureText
 import com.xern.xrnwal.data.isSafePhotoName
 import com.xern.xrnwal.data.sha256
 import kotlinx.coroutines.runBlocking
@@ -590,6 +593,23 @@ class SyncEngineTest {
         SyncStore(prefs).refusal = Refusal.of(ServerFailure(401), now = 1_000)
         SyncStore(prefs).forget()
         assertFalse(SyncStore(prefs).holdsBack(now = 1_000))
+    }
+
+    @Test fun aDeviceLoginStandsInForTheUserNameAndPassword() {
+        val token = "xrndev_0a1b2c3d_" + "x".repeat(43)
+        assertEquals(token, DeviceLogin.of(" $token\n"))
+        for (text in listOf("", "secret", "xrndev_0a1b2c3d_short", "xrndev_0A1B2C3D_" + "x".repeat(43), "Bearer $token")) {
+            assertNull(text, DeviceLogin.of(text))
+        }
+        // Signing in needs a user name with a password, not with a device login.
+        assertFalse(ServerLogin("https://a.net/xrnwal", "", token).incomplete)
+        assertTrue(ServerLogin("https://a.net/xrnwal", "", "secret").incomplete)
+        assertTrue(ServerLogin("https://a.net/xrnwal", "alex", "").incomplete)
+        assertFalse(ServerLogin("https://a.net/xrnwal", "alex", "secret").incomplete)
+        // A refused one says which it was; one for other services only is told apart.
+        assertEquals("Wrong device login.", failureText(401, device = true))
+        assertEquals("Wrong user name or password.", failureText(401))
+        assertEquals("This device login doesn't reach xrnwal.", failureText(403))
     }
 
     @Test fun aLockedOutAddressIsLeftAloneForTheServersWindowOnly() {

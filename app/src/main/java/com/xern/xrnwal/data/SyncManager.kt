@@ -30,6 +30,8 @@ data class SyncStatus(
     val conflict: SyncOutcome.Conflict? = null,
     /** The server turned the saved login down: nothing is sent until the password is entered again. */
     val signInAgain: Boolean = false,
+    /** The saved login is a device login, not the password. */
+    val device: Boolean = false,
 ) {
     val connected: Boolean get() = address != null
 }
@@ -49,6 +51,7 @@ class SyncManager(context: Context, private val repo: Repository, private val sc
             store.photos,
             syncedAt = store.load().syncedAt,
             signInAgain = store.refusal?.signInAgain == true,
+            device = login?.token != null,
         ),
     )
     val status: StateFlow<SyncStatus> = state
@@ -102,7 +105,7 @@ class SyncManager(context: Context, private val repo: Repository, private val sc
                             running = false,
                             conflict = conflict,
                             syncedAt = store.load().syncedAt,
-                            error = failure?.let(::describe),
+                            error = failure?.let { describe(it, login) },
                             signInAgain = store.refusal?.signInAgain == true,
                         )
                     }
@@ -117,8 +120,8 @@ class SyncManager(context: Context, private val repo: Repository, private val sc
         if (refusal != null) store.refusal = refusal else if (failure == null) store.refusal = null
     }
 
-    private fun describe(failure: Exception): String = when (failure) {
-        is ServerFailure -> failure.message.orEmpty()
+    private fun describe(failure: Exception, login: ServerLogin): String = when (failure) {
+        is ServerFailure -> failureText(failure.status, device = login.token != null)
         is UnusableBackup -> "The server's copy can't be used here: ${failure.message}. Nothing on this phone changed."
         else -> "The server's copy could not be used. Nothing on this phone changed."
     }
@@ -136,43 +139,48 @@ class SyncManager(context: Context, private val repo: Repository, private val sc
         return again
     }
 
-    /** Tries the login before keeping it. Returns what went wrong, or null. */
+    /** Tries the login before keeping it. Returns what went wrong, or null. [password] may be a device login. */
     suspend fun connect(address: String, user: String, password: String): String? {
-        val login = ServerLogin(ServerAddress.clean(address), user.trim(), password)
+        val login = ServerLogin(ServerAddress.clean(address), user.trim(), DeviceLogin.of(password) ?: password)
         if (!ServerAddress.isValid(login.address, emulator = BuildConfig.DEBUG)) {
             return "Enter the https:// address of your home server."
         }
-        if (login.user.isEmpty() || password.isEmpty()) return "Enter the user name and password."
+        if (login.incomplete) return "Enter the user name and password."
         // Whatever an earlier connection left behind says nothing about this server.
         withContext(Dispatchers.IO) { store.save(SyncMeta()) }
-        attempt(login) { it.sync() }?.let { return describe(it) }
+        attempt(login) { it.sync() }?.let { return describe(it, login) }
         withContext(Dispatchers.IO) {
             store.saveLogin(login)
             store.refusal = null
         }
         this.login = login
-        state.update { it.copy(address = login.address, user = login.user, signInAgain = false) }
+        state.update { it.copy(address = login.address, user = login.user, signInAgain = false, device = login.token != null) }
         SyncWorker.apply(app, autoSyncing)
         return null
     }
 
     /**
-     * Takes the password again after the server turned the saved one down, keeping everything else:
-     * the same server, and the copy this phone matched there. Returns what went wrong, or null.
+     * Takes the password, or a device login, again after the server turned the saved one down, or a
+     * device login in place of the password, keeping everything else: the same server, and the copy
+     * this phone matched there. The one it replaces is forgotten. Returns what went wrong, or null.
      */
     suspend fun signInAgain(password: String): String? {
         val saved = login ?: return null
         if (password.isEmpty()) return "Enter the password."
-        val login = saved.copy(password = password)
-        attempt(login) { it.sync() }?.let { return describe(it) }
+        val login = saved.copy(password = DeviceLogin.of(password) ?: password)
+        attempt(login) { it.sync() }?.let { return describe(it, login) }
         withContext(Dispatchers.IO) {
             store.saveLogin(login)
             store.refusal = null
         }
         this.login = login
-        state.update { it.copy(signInAgain = false) }
+        state.update { it.copy(signInAgain = false, device = login.token != null) }
         return null
     }
+
+    /** Signs in with a device login from now on, in place of the password. Returns what went wrong, or null. */
+    suspend fun useDeviceLogin(text: String): String? =
+        if (DeviceLogin.of(text) == null) "Not a device login." else signInAgain(text)
 
     fun disconnect() {
         login = null

@@ -122,6 +122,19 @@ class HomeServerTest {
     }
 
     @Test
+    fun `a device login goes as a bearer token, a password as before`() {
+        // The server takes xrndev_ logins since 27 Nov; the phone only ever sent the shared sync password.
+        val token = "xrndev_0a1b2c3d_" + "A".repeat(40) + "b-_"
+        val at = serve { answer("304 Not Modified", "ETag: \"1\"") }
+        HomeServer(ServerLogin(at.address, "", " $token\n"), "test phone").newerThan(1, "")
+        phone(at).newerThan(1, "")
+        assertEquals(listOf("Bearer $token", "Basic b3duZXI6cHc="), at.uploads.map { it.headers["authorization"] })
+        // Anything not shaped like one is a password, sent with the user name.
+        HomeServer(ServerLogin(at.address, "owner", "xrndev_short"), "test phone").newerThan(1, "")
+        assertEquals("Basic " + java.util.Base64.getEncoder().encodeToString("owner:xrndev_short".toByteArray()), at.uploads.last().headers["authorization"])
+    }
+
+    @Test
     fun `a refusal from a server that takes gzip is not sent again`() {
         val at = serve { answer("400 Bad Request", "Accept-Encoding: gzip") }
         assertEquals(400, assertThrows(ServerFailure::class.java) { phone(at).push(copy, "0", "") }.status)

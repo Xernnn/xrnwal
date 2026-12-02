@@ -92,27 +92,33 @@ private fun ConnectPanel(sync: SyncManager) {
 @Composable
 private fun ConnectedPanel(sync: SyncManager, status: SyncStatus) {
     val nav = LocalNav.current
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var leaving by remember { mutableStateOf(false) }
-    Panel {
-        ListRow("Home server", hostOf(status.address.orEmpty()), subtitle = status.user, chevron = false)
-        Divider()
-        SwitchRow("Enable automatic syncing", status.auto, onChange = sync::setAuto)
-        Divider()
-        ListRow("Last sync time", whenText(status.syncedAt), chevron = false)
-        Divider()
-        SwitchRow("Sync photo", status.photos, onChange = sync::setPhotos)
-        Divider()
-        ListRow("Earlier copies") { nav.navigate("sync/earlier") }
-        Divider()
-        ListRow("Disconnect") { leaving = true }
-    }
+    var device by remember { mutableStateOf(false) }
+    ServerRows(
+        status,
+        onAuto = sync::setAuto,
+        onPhotos = sync::setPhotos,
+        onDeviceLogin = { device = true },
+        onEarlier = { nav.navigate("sync/earlier") },
+        onDisconnect = { leaving = true },
+    )
     if (status.signInAgain) {
-        SignInAgain(sync)
+        SignInAgain(sync, status.device)
     } else {
         status.error?.let { Muted(it) }
         PrimaryButton(if (status.running) "Syncing…" else "Sync now", Modifier.fillMaxWidth(), enabled = !status.running) {
             scope.launch { sync.syncNow(asked = true) }
+        }
+    }
+    if (device) {
+        InputDialog("Device login", password = true, onDismiss = { device = false }) { text ->
+            device = false
+            scope.launch {
+                val problem = sync.useDeviceLogin(text)
+                Toast.makeText(context, problem ?: "Device login on", Toast.LENGTH_SHORT).show()
+            }
         }
     }
     if (leaving) {
@@ -128,15 +134,42 @@ private fun ConnectedPanel(sync: SyncManager, status: SyncStatus) {
     }
 }
 
-/** The server turned the saved password down; only the password is asked for again. */
+/** The connected server's rows, drawn from [status] alone, so a preview can show them. */
 @Composable
-private fun SignInAgain(sync: SyncManager) {
+internal fun ServerRows(
+    status: SyncStatus,
+    onAuto: (Boolean) -> Unit,
+    onPhotos: (Boolean) -> Unit,
+    onDeviceLogin: () -> Unit,
+    onEarlier: () -> Unit,
+    onDisconnect: () -> Unit,
+) {
+    Panel {
+        ListRow("Home server", hostOf(status.address.orEmpty()), subtitle = status.user.ifEmpty { null }, chevron = false)
+        Divider()
+        ListRow("Device login", if (status.device) "On" else null, onClick = onDeviceLogin)
+        Divider()
+        SwitchRow("Enable automatic syncing", status.auto, onChange = onAuto)
+        Divider()
+        ListRow("Last sync time", whenText(status.syncedAt), chevron = false)
+        Divider()
+        SwitchRow("Sync photo", status.photos, onChange = onPhotos)
+        Divider()
+        ListRow("Earlier copies", onClick = onEarlier)
+        Divider()
+        ListRow("Disconnect", onClick = onDisconnect)
+    }
+}
+
+/** The server turned the saved password or [device] login down; only that is asked for again. Either may be given. */
+@Composable
+private fun SignInAgain(sync: SyncManager, device: Boolean) {
     val scope = rememberCoroutineScope()
     var password by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<String?>(null) }
     Muted(problem ?: "Sign in again")
-    WalletField(password, { password = it }, Modifier.fillMaxWidth(), "Password", password = true)
+    WalletField(password, { password = it }, Modifier.fillMaxWidth(), if (device) "Device login" else "Password", password = true)
     PrimaryButton(if (busy) "Signing in…" else "Sign in", Modifier.fillMaxWidth(), enabled = !busy) {
         busy = true
         problem = null
