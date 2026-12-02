@@ -336,8 +336,9 @@ class Repository(
             val ledgers = dao.ledgersNow().mapTo(HashSet()) { it.id }
             val rates = dao.ratesNow()
             val accounts = dao.accountsNow()
+            val accountIds = accounts.mapTo(HashSet()) { it.id }
             dao.recurringNow().forEach { rule ->
-                val due = rule.due(now, ledgers)
+                val due = rule.due(now, ledgers, accountIds)
                 due.forEach { addRuleBill(rule, it, knownTags, rates, accounts) }
                 if (due.isNotEmpty()) dao.put(rule.copy(generated = rule.generated + due.size))
             }

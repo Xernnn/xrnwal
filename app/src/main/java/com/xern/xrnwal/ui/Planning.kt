@@ -500,7 +500,7 @@ private fun RecurringCard(rule: Recurring, onClick: () -> Unit) {
         return if (rule.type == BillType.TRANSFER) f.money(cents, rule.currency) else f.signed(cents, rule.currency).removePrefix("+")
     }
     val title = if (rule.type == BillType.TRANSFER) {
-        "${s.accountById[rule.accountId]?.name?.trim() ?: "?"} » ${s.accountById[rule.toAccountId]?.name?.trim() ?: "?"}"
+        "${s.accountName(rule.accountId) ?: "?"} » ${s.accountName(rule.toAccountId) ?: "?"}"
     } else {
         s.categoryLabel(rule.categoryId)
     }
@@ -518,16 +518,22 @@ private fun RecurringCard(rule: Recurring, onClick: () -> Unit) {
             InfoLine("Repeat", rule.rule.longLabel)
             InfoLine("Recorded", "${rule.generated} bills, ${totalFor(rule.generated)}")
             InfoLine("Remaining", rule.remaining?.let { "$it bills, ${totalFor(it)}" } ?: "No end date")
-            InfoLine("Account", s.accountById[rule.accountId]?.name?.trim() ?: "None")
+            val account = s.accountName(rule.accountId)
+            // A rule whose account is gone records nothing until another is chosen (Recurring.accountGone).
+            InfoLine(
+                "Account",
+                account ?: "None",
+                if (rule.accountGone(s.accountById.keys)) MaterialTheme.colorScheme.error else Color.Unspecified,
+            )
         }
     }
 }
 
 @Composable
-private fun InfoLine(label: String, value: String) {
+private fun InfoLine(label: String, value: String, color: Color = Color.Unspecified) {
     Row {
         Text(label, Modifier.weight(1f))
-        Text(value)
+        Text(value, color = color)
     }
 }
 
@@ -616,7 +622,8 @@ fun RecurringEditScreen(id: Long) {
 
     fun candidate(): Recurring? {
         val cents = f.parse(amount, currency) ?: 0
-        val problem = recurringProblem(transfer = tab == 1, cents, categoryId, accountId, toAccountId)
+        val gone = listOfNotNull(accountId, toAccountId.takeIf { tab == 1 }).any { it !in s.accountById }
+        val problem = recurringProblem(transfer = tab == 1, cents, categoryId, accountId, toAccountId, accountGone = gone)
         if (problem != null) {
             Toast.makeText(context, problem, Toast.LENGTH_SHORT).show()
             return null
@@ -686,13 +693,13 @@ fun RecurringEditScreen(id: Long) {
                     }
                 } else {
                     Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        TransferEnd("Payment account", s.accountById[accountId], Modifier.weight(1f)) { dialog = "from" }
+                        TransferEnd(s.accountName(accountId) ?: "Payment account", s.accountById[accountId], Modifier.weight(1f)) { dialog = "from" }
                         IconButton({
                             val payment = accountId
                             accountId = toAccountId
                             toAccountId = payment
                         }) { Icon(Icons.Filled.SwapHoriz, "Swap accounts") }
-                        TransferEnd("Receive account", s.accountById[toAccountId], Modifier.weight(1f)) { dialog = "to" }
+                        TransferEnd(s.accountName(toAccountId) ?: "Receive account", s.accountById[toAccountId], Modifier.weight(1f)) { dialog = "to" }
                     }
                     Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text("Notes", Modifier.padding(end = 12.dp), style = MaterialTheme.typography.bodyLarge)
@@ -714,7 +721,7 @@ fun RecurringEditScreen(id: Long) {
                 }
                 ListRow("Time", Dates.time(LocalTime.of(minute / 60, minute % 60))) { dialog = "time" }
                 ListRow("Repeat times", if (times == 0) "Forever" else "$times Times") { dialog = "times" }
-                if (tab == 0) ListRow("Accounts", s.accountById[accountId]?.name?.trim() ?: " ") { dialog = "account" }
+                if (tab == 0) ListRow("Accounts", s.accountName(accountId) ?: " ") { dialog = "account" }
                 ListRow("Ledger", s.ledgerById[ledgerId]?.name ?: " ") { dialog = "ledger" }
                 if (tab == 0) SwitchRow("Included in budget", inBudget) { inBudget = it }
                 ListRow("Tags", tagIds.mapNotNull { id -> s.tags.firstOrNull { it.id == id }?.name }.joinToString(", ")) { dialog = "tags" }
@@ -837,10 +844,19 @@ fun RecurringEditScreen(id: Long) {
  * the add page asks of a single one: from an account into itself, it recorded a bill every time that moved
  * nothing.
  */
-internal fun recurringProblem(transfer: Boolean, cents: Long, categoryId: Long?, accountId: Long?, toAccountId: Long?): String? = when {
+internal fun recurringProblem(
+    transfer: Boolean,
+    cents: Long,
+    categoryId: Long?,
+    accountId: Long?,
+    toAccountId: Long?,
+    accountGone: Boolean = false,
+): String? = when {
     cents <= 0 -> "Please enter amount"
     !transfer && categoryId == null -> "Please select a category"
     transfer && (accountId == null || toAccountId == null) -> "Please select an account"
+    // One deleted since: saving it would record its past dates there (Recurring.accountGone).
+    accountGone -> "Please select an account"
     transfer && accountId == toAccountId -> "Choose two different accounts"
     else -> null
 }

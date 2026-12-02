@@ -773,11 +773,45 @@ class DomainTest {
         )
         val now = LocalDate.of(2026, 11, 16).atTime(9, 0)
         val sundays = listOf(1, 8, 15).map { LocalDate.of(2026, 11, it).atTime(8, 0) }
-        assertEquals(sundays, weekly.due(now, setOf(1L, 2L)))
-        assertEquals(sundays.drop(1), weekly.copy(generated = 1).due(now, setOf(2L)))
-        assertEquals(sundays.take(2), weekly.copy(times = 2).due(now, setOf(2L)))
+        assertEquals(sundays, weekly.due(now, setOf(1L, 2L), emptySet()))
+        assertEquals(sundays.drop(1), weekly.copy(generated = 1).due(now, setOf(2L), emptySet()))
+        assertEquals(sundays.take(2), weekly.copy(times = 2).due(now, setOf(2L), emptySet()))
         // Its ledger was deleted: bills there would count in every total but show in no ledger.
-        assertEquals(emptyList<java.time.LocalDateTime>(), weekly.due(now, setOf(1L)))
+        assertEquals(emptyList<java.time.LocalDateTime>(), weekly.due(now, setOf(1L), emptySet()))
+    }
+
+    @Test
+    fun aRuleRecordsNothingWhileAnAccountItNamesIsGone() {
+        // A monthly transfer out of a deleted account went on adding $100 a month to the other side,
+        // money that left nowhere.
+        val transfer = Recurring(
+            ledgerId = 1,
+            type = BillType.TRANSFER,
+            accountId = 5,
+            toAccountId = 6,
+            amountCents = 10_000,
+            currency = "AUD",
+            startEpochDay = LocalDate.of(2026, 11, 1).toEpochDay(),
+            repeatKind = RepeatKind.MONTHLY.name,
+            repeatValue = 1,
+            times = 0,
+        )
+        val now = LocalDate.of(2026, 12, 2).atTime(9, 0)
+        val firsts = listOf(LocalDate.of(2026, 11, 1).atTime(8, 0), LocalDate.of(2026, 12, 1).atTime(8, 0))
+        val none = emptyList<java.time.LocalDateTime>()
+        assertEquals(firsts, transfer.due(now, setOf(1L), setOf(5L, 6L)))
+        assertEquals("paying account deleted", none, transfer.due(now, setOf(1L), setOf(6L)))
+        assertEquals("receiving account deleted", none, transfer.due(now, setOf(1L), setOf(5L)))
+        val rent = transfer.copy(type = BillType.EXPENSE, categoryId = 3, toAccountId = null)
+        assertEquals("an expense's account deleted", none, rent.due(now, setOf(1L), setOf(6L)))
+        assertEquals("an expense on no account", firsts, rent.copy(accountId = null).due(now, setOf(1L), emptySet()))
+        // Its rows name the account that is gone.
+        val s = Snapshot(accounts = listOf(Account(id = 6, name = "Savings ")))
+        assertEquals("Deleted", s.accountName(5))
+        assertEquals("Savings", s.accountName(6))
+        assertNull(s.accountName(null))
+        assertTrue(transfer.accountGone(s.accountById.keys))
+        assertFalse(rent.copy(accountId = 6).accountGone(s.accountById.keys))
     }
 
     @Test

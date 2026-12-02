@@ -21,6 +21,9 @@ class EntryCheckTest {
         assertEquals("Please enter amount", recurringProblem(transfer = true, 0, null, 1, 2))
         assertEquals("Please select a category", recurringProblem(transfer = false, 5_000, null, 1, null))
         assertNull("an expense on no account", recurringProblem(transfer = false, 5_000, 3, null, null))
+        // An account deleted since: saving would record the dates it missed there.
+        assertEquals("Please select an account", recurringProblem(transfer = true, 5_000, null, 1, 2, accountGone = true))
+        assertEquals("Please select an account", recurringProblem(transfer = false, 5_000, 3, 1, null, accountGone = true))
     }
 
     private val dots = MoneyFormat(SeparatorStyle.DOT_COMMA, DecimalMode.ADAPTIVE)
