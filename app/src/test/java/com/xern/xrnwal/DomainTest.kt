@@ -406,6 +406,18 @@ class DomainTest {
     }
 
     @Test
+    fun theLastLedgerCantBeDeleted() {
+        // With no ledger left, a new bill went into ledger 0, shown in no ledger, and the next start seeded
+        // a second Cash account and every category again.
+        val general = Ledger(id = 1, name = "General", currency = "AUD")
+        val trip = Ledger(id = 2, name = "Trip", currency = "AUD")
+        assertFalse(Snapshot(ledgers = listOf(general)).canDeleteLedger(1))
+        assertTrue(Snapshot(ledgers = listOf(general, trip)).canDeleteLedger(2))
+        assertTrue(Snapshot(ledgers = listOf(general, trip)).canDeleteLedger(1))
+        assertFalse("one that isn't there", Snapshot(ledgers = listOf(general, trip)).canDeleteLedger(3))
+    }
+
+    @Test
     fun changingTheBaseConvertsBudgetsAndKeepsBillsAlreadyInItAsTheyAre() {
         // A euro is A$1.65 today. It was A$1.50 when the euro bill was recorded.
         val day = LocalDate.of(2026, 10, 5)

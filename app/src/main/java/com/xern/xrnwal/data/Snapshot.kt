@@ -62,6 +62,13 @@ data class Snapshot(
         return bills.any { it.categoryId in ids } || recurring.any { it.categoryId in ids }
     }
 
+    /**
+     * Whether ledger [id] may be deleted: any but the last. With none left, a bill saved went into
+     * ledger 0, counted under All ledgers but shown in none, the widgets stopped redrawing, and the next
+     * start took the wallet for a new one and added a second Cash account and every category again.
+     */
+    fun canDeleteLedger(id: Long): Boolean = id in ledgerById && ledgers.size > 1
+
     fun inLedger(ledgerId: Long): List<Bill> =
         if (ledgerId == ALL_LEDGERS) bills else bills.filter { it.ledgerId == ledgerId }
 

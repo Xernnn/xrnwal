@@ -240,9 +240,13 @@ class Repository(
 
     fun save(block: suspend AppDao.() -> Unit) = launchIo { dao.block() }
 
-    /** Its recurring items go too, as they would only ever record into a ledger that isn't there. */
+    /**
+     * Its recurring items go too, as they would only ever record into a ledger that isn't there. The last
+     * ledger stays: see [Snapshot.canDeleteLedger].
+     */
     fun deleteLedger(ledger: Ledger) = launchIo {
         db.withTransaction {
+            if (dao.ledgerCount() <= 1) return@withTransaction
             dao.deleteBillTagsOfLedger(ledger.id)
             dao.deleteBillsOfLedger(ledger.id)
             dao.deleteRecurringOfLedger(ledger.id)
