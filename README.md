@@ -10,7 +10,7 @@ Your data lives on the phone. Only two things use the network: the sync, if you 
 the exchange-rate refresh, which sends the base currency code and runs only when you press the
 refresh button.
 
-Kotlin and Jetpack Compose, with Room for storage. Minimum Android 8.0. Version 1.1.1 (build 19).
+Kotlin and Jetpack Compose, with Room for storage. Minimum Android 8.0. Version 1.1.2 (build 20).
 Laid out and working like the money app it replaced, in its own code and with its own artwork; see
 [where it differs](#where-it-differs-from-money-manager). It was called xrnwallet
 (`com.xern.xrnwallet`) until 0.6.0; its backup files restore as they are.
@@ -67,7 +67,7 @@ with a job), and the widgets from the made-up month in `ui/WidgetPreviews.kt`, w
   was recorded at, so history doesn't move when rates change.
 - **Made to fit:** ledgers, categories and subcategories, tags, light and dark with colour accents,
   your own start of month, number formats, reminders that ring on the minute (their page says when
-  Autostart or battery optimisation would stop one) and eight icon colours.
+  notifications, Autostart or battery optimisation would stop one) and eight icon colours.
 - **Widgets:** Today, two by two, a ring for how much of what today may spend is gone; and Month,
   four by two, the month's spending over a bar against its budget (or its income) with a mark at how
   far through the month today is. Spending that runs ahead is drawn in the widget's ink, and spending over the budget as a red line
@@ -81,7 +81,7 @@ with a job), and the widgets from the made-up month in `ui/WidgetPreviews.kt`, w
 - **Files:** CSV export and import, in its own format or a general template, and backup files that
   hold everything but the app lock and this phone's view, photos included.
 
-Every gesture has a button that does the same, and nothing is ever deleted by a swipe.
+Every gesture has a button that does the same, and no bill is ever deleted by a swipe.
 
 ## Sync
 
@@ -107,7 +107,7 @@ accepts `https://` addresses.
 ## Build and test
 
 ```sh
-./gradlew :app:testDebugUnitTest      # 188 unit tests
+./gradlew :app:testDebugUnitTest      # 199 unit tests
 ANDROID_USER_HOME=$HOME/.android ./gradlew :app:assembleRelease   # app/build/outputs/apk/release/app-release.apk
 adb install -r app/build/outputs/apk/release/app-release.apk
 ANDROID_USER_HOME=$HOME/.android ./gradlew :app:assembleDebug     # app/build/outputs/apk/debug/app-debug.apk

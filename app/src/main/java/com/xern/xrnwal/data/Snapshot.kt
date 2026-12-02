@@ -43,6 +43,9 @@ data class Snapshot(
     fun tagsOf(billId: Long): List<Tag> = tagsByBill[billId].orEmpty().mapNotNull { tagById[it] }
     fun tagIdsOf(billId: Long): List<Long> = tagsByBill[billId].orEmpty()
 
+    /** An account's name on a recurring item: "Deleted" for one that is gone ([Recurring.accountGone]), null for none. */
+    fun accountName(id: Long?): String? = if (id == null) null else accountById[id]?.name?.trim() ?: DELETED_ACCOUNT
+
     fun categoryLabel(id: Long?): String {
         val category = categoryById[id] ?: return "Uncategorised"
         return category.name
@@ -61,6 +64,13 @@ data class Snapshot(
         val ids = categories.filter { it.parentId == category.id }.mapTo(hashSetOf(category.id)) { it.id }
         return bills.any { it.categoryId in ids } || recurring.any { it.categoryId in ids }
     }
+
+    /**
+     * Whether ledger [id] may be deleted: any but the last. With none left, a bill saved went into
+     * ledger 0, counted under All ledgers but shown in none, the widgets stopped redrawing, and the next
+     * start took the wallet for a new one and added a second Cash account and every category again.
+     */
+    fun canDeleteLedger(id: Long): Boolean = id in ledgerById && ledgers.size > 1
 
     fun inLedger(ledgerId: Long): List<Bill> =
         if (ledgerId == ALL_LEDGERS) bills else bills.filter { it.ledgerId == ledgerId }
@@ -219,6 +229,9 @@ data class Snapshot(
     fun historyOf(accountId: Long): List<Bill> =
         bills.filter { it.accountId == accountId || it.toAccountId == accountId }
 }
+
+/** What [Snapshot.accountName] calls an account that was deleted. */
+const val DELETED_ACCOUNT = "Deleted"
 
 /** The rows [Snapshot.changeCurrency] rewrites. */
 data class CurrencyChange(val account: Account, val bills: List<Bill>, val adjustments: List<BalanceAdjustment>)

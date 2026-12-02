@@ -134,6 +134,7 @@ fun LedgerDetailScreen(id: Long) {
     val f = fmt()
     val nav = LocalNav.current
     val repo = LocalRepo.current
+    val context = LocalContext.current
     val ledger = s.ledgerById[id]
     var confirm by remember { mutableStateOf(false) }
     if (ledger == null) {
@@ -145,7 +146,10 @@ fun LedgerDetailScreen(id: Long) {
     Page(
         ledger.name,
         actions = {
-            IconButton({ confirm = true }) { Icon(Icons.Filled.Delete, "Delete ledger", tint = Color(0xFFFF3B30)) }
+            IconButton({
+                if (s.canDeleteLedger(id)) confirm = true
+                else Toast.makeText(context, "The last ledger can't be deleted", Toast.LENGTH_SHORT).show()
+            }) { Icon(Icons.Filled.Delete, "Delete ledger", tint = Color(0xFFFF3B30)) }
             IconButton({ nav.navigate("ledger/edit?id=$id") }) { Icon(Icons.Filled.Edit, "Edit ledger") }
         },
     ) {

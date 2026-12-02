@@ -138,6 +138,29 @@ data class Rebased(val bills: List<Bill>, val rates: List<CurrencyRate>, val bud
 
 /** The public rates the refresh button fetches. */
 object MarketRates {
+    private const val SERVICE = "https://open.er-api.com/v6/latest/"
+
+    /** All the rate service is told about who asks. */
+    const val USER_AGENT = "xrnwal"
+
+    /**
+     * The rates for [base], read by [parse], or null when the service can't be reached or answers nothing
+     * usable. Android's own User-Agent names the phone's model and system build ("Dalvik/2.1.0 (Linux; U;
+     * Android 15; <model> Build/…)"), which a third party has no use for, so it says only [USER_AGENT].
+     * [service] is for tests.
+     */
+    fun fetch(base: String, service: String = SERVICE): Map<String, Double>? = runCatching {
+        val connection = URL(service + base).openConnection() as HttpURLConnection
+        try {
+            connection.connectTimeout = 8000
+            connection.readTimeout = 8000
+            connection.setRequestProperty("User-Agent", USER_AGENT)
+            parse(connection.inputStream.bufferedReader().use { it.readText() })
+        } finally {
+            connection.disconnect()
+        }
+    }.getOrNull()
+
     /**
      * Reads open.er-api.com's answer, which says how much of each currency one unit of the base buys,
      * as how much of the base one unit of each is. Only a positive number makes a rate both ways: a 0
@@ -240,9 +263,13 @@ class Repository(
 
     fun save(block: suspend AppDao.() -> Unit) = launchIo { dao.block() }
 
-    /** Its recurring items go too, as they would only ever record into a ledger that isn't there. */
+    /**
+     * Its recurring items go too, as they would only ever record into a ledger that isn't there. The last
+     * ledger stays: see [Snapshot.canDeleteLedger].
+     */
     fun deleteLedger(ledger: Ledger) = launchIo {
         db.withTransaction {
+            if (dao.ledgerCount() <= 1) return@withTransaction
             dao.deleteBillTagsOfLedger(ledger.id)
             dao.deleteBillsOfLedger(ledger.id)
             dao.deleteRecurringOfLedger(ledger.id)
@@ -309,8 +336,9 @@ class Repository(
             val ledgers = dao.ledgersNow().mapTo(HashSet()) { it.id }
             val rates = dao.ratesNow()
             val accounts = dao.accountsNow()
+            val accountIds = accounts.mapTo(HashSet()) { it.id }
             dao.recurringNow().forEach { rule ->
-                val due = rule.due(now, ledgers)
+                val due = rule.due(now, ledgers, accountIds)
                 due.forEach { addRuleBill(rule, it, knownTags, rates, accounts) }
                 if (due.isNotEmpty()) dao.put(rule.copy(generated = rule.generated + due.size))
             }
@@ -592,14 +620,7 @@ class Repository(
 
     /** Fetches public rates for the base currency. Only ever called from the refresh button. */
     suspend fun refreshRates(): Boolean = withContext(Dispatchers.IO) {
-        val base = store.settings.value.baseCurrency
-        val parsed = runCatching {
-            val connection = URL("https://open.er-api.com/v6/latest/$base").openConnection() as HttpURLConnection
-            connection.connectTimeout = 8000
-            connection.readTimeout = 8000
-            val body = connection.inputStream.bufferedReader().use { it.readText() }
-            MarketRates.parse(body)
-        }.getOrNull() ?: return@withContext false
+        val parsed = MarketRates.fetch(store.settings.value.baseCurrency) ?: return@withContext false
         marketRates.value = parsed
         dao.ratesNow().forEach { current ->
             parsed[current.code]?.let { dao.put(current.copy(rate = it)) }

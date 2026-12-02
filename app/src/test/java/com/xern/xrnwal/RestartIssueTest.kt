@@ -23,6 +23,18 @@ class RestartIssueTest {
     }
 
     @Test
+    fun theRemindersPageSaysWhenNotificationsAreOff() {
+        // Refused at the first save, or switched off since: the alarm went off and nothing showed, with
+        // nothing on the page to say why.
+        assertEquals(listOf(RestartIssue.NOTIFICATIONS_OFF), RestartIssue.of(true, true, true, notifications = false))
+        assertEquals(
+            listOf(RestartIssue.NOTIFICATIONS_OFF, RestartIssue.AUTOSTART_OFF, RestartIssue.BATTERY_OPTIMISED),
+            RestartIssue.of(true, false, false, notifications = false),
+        )
+        assertEquals(emptyList<RestartIssue>(), RestartIssue.of(false, true, true, notifications = false))
+    }
+
+    @Test
     fun hyperOsAutostartReadsAsOnOffOrUnknown() {
         assertEquals(true, OemAutostart.opAllows(AppOpsManager.MODE_ALLOWED))
         assertEquals(false, OemAutostart.opAllows(AppOpsManager.MODE_IGNORED))
