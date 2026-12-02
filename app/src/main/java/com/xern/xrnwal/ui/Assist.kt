@@ -64,6 +64,7 @@ import com.xern.xrnwal.domain.Currencies
 import com.xern.xrnwal.domain.Dates
 import com.xern.xrnwal.domain.DecimalMode
 import com.xern.xrnwal.domain.Money
+import com.xern.xrnwal.domain.MoneyFormat
 import com.xern.xrnwal.domain.SeparatorStyle
 import com.xern.xrnwal.domain.WeekendRule
 import com.xern.xrnwal.work.OemAutostart
@@ -254,6 +255,18 @@ fun ReminderEditScreen(id: Long) {
     }
 }
 
+/**
+ * The converter's figure in [to] for [text] typed in [from], read the way an amount is read everywhere
+ * else in the app ([Money.parse]) and written with [format]'s decimal mark. Read as a plain decimal, with
+ * dots for thousands "1.000" was one and "1.000.000" nothing at all.
+ */
+internal fun converted(text: String, from: String, to: String, rate: (String) -> Double, format: MoneyFormat): String {
+    val cents = Money.parse(text, format.decimalChar, Money.wholeUnits(from)) ?: return ""
+    val inBase = Money.fromCents(cents) * BigDecimal(rate(from))
+    val value = inBase.divide(BigDecimal(rate(to)), 2, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()
+    return value.replace('.', format.decimalChar)
+}
+
 @Composable
 fun ExchangeScreen() {
     val s = snap()
@@ -266,13 +279,8 @@ fun ExchangeScreen() {
     var text by remember { mutableStateOf("100") }
     var busy by remember { mutableStateOf(false) }
 
-    fun valueOf(code: String): String {
-        if (code == active) return text
-        val entered = text.replace(',', '.').toBigDecimalOrNull() ?: return ""
-        val inBase = entered * BigDecimal(s.rate(active))
-        val converted = inBase.divide(BigDecimal(s.rate(code)), 2, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()
-        return if (settings.separators == SeparatorStyle.DOT_COMMA.ordinal) converted.replace('.', ',') else converted
-    }
+    fun valueOf(code: String): String =
+        if (code == active) text else converted(text, active, code, s::rate, settings.moneyFormat)
 
     Page(
         "Exchange Rate",
