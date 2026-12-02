@@ -729,6 +729,17 @@ class DomainTest {
     }
 
     @Test
+    fun aRangeOfAYearOrMoreNamesBothYears() {
+        // A custom range from one January to the next read "Jan 5 - 10, 2026", as if it were six days.
+        val today = LocalDate.of(2026, 11, 6)
+        assertEquals("Jan 5, 2025 - Jan 10, 2026", Dates.span(LocalDate.of(2025, 1, 5), LocalDate.of(2026, 1, 10), today))
+        assertEquals("Jan 1, 2025 - Jan 1, 2026", Dates.span(LocalDate.of(2025, 1, 1), LocalDate.of(2026, 1, 1), today))
+        assertEquals("Mar 1, 2024 - Nov 30, 2026", Dates.span(LocalDate.of(2024, 3, 1), LocalDate.of(2026, 11, 30), today))
+        // Under a year apart, the end's year is enough.
+        assertEquals("Jan 2 - Jan 1, 2026", Dates.span(LocalDate.of(2025, 1, 2), LocalDate.of(2026, 1, 1), today))
+    }
+
+    @Test
     fun accountsFindTheirLogoByName() {
         assertEquals(R.drawable.logo_commbank, accountLogo("CommonWealth"))
         assertEquals(R.drawable.logo_vietcombank, accountLogo("  Vietcombank "))

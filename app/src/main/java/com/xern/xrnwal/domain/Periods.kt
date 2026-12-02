@@ -138,9 +138,13 @@ object Dates {
     fun dayHeader(date: LocalDate): String = date.format(dayHeader)
     fun short(date: LocalDate): String = date.format(shortDate)
 
-    /** "Nov 2 - 8", or "Oct 26 - Nov 1" across two months, with the year when it isn't this year's. */
+    /**
+     * "Nov 2 - 8", or "Oct 26 - Nov 1" across two months, with the year when it isn't this year's. A range of
+     * a year or more names both years, as "Jan 5, 2025 - Jan 10, 2026": with only the end's, it read as days.
+     */
     fun span(start: LocalDate, end: LocalDate, today: LocalDate): String {
-        val last = if (start.month == end.month) end.dayOfMonth.toString() else short(end)
+        if (!start.plusYears(1).isAfter(end)) return "${short(start)}, ${start.year} - ${short(end)}, ${end.year}"
+        val last = if (YearMonth.from(start) == YearMonth.from(end)) end.dayOfMonth.toString() else short(end)
         val year = if (start.year == today.year && end.year == today.year) "" else ", ${end.year}"
         return "${short(start)} - $last$year"
     }
