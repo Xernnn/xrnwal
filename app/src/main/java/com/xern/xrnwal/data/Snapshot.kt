@@ -121,6 +121,50 @@ data class Snapshot(
     }
 
     /**
+     * [bill], a transfer, with its two accounts swapped. A transfer is typed in its paying account's
+     * currency and only what reaches the receiving account is fixed, so a paying side in another
+     * currency is worked out at today's rate. Swapping just the accounts left the bill in the old
+     * paying account's currency, and the new paying account was the one that floated. So when the bill
+     * is in its paying account's currency, or has no paying account yet, and the receiving account has
+     * another, the currency moves with the accounts: the amount becomes what the receiving account got
+     * (as fixed, or at today's rates), what was paid becomes the fixed amount, and the fee and the
+     * bill's value in the base currency go across at that same exchange. Swapped back, it is the bill
+     * it was. Any other transfer has just its accounts swapped.
+     */
+    fun swapped(bill: Bill): Bill {
+        val from = accountById[bill.accountId]
+        val to = accountById[bill.toAccountId]
+        if (to == null || to.currency == bill.currency || (from != null && from.currency != bill.currency)) {
+            val plain = bill.copy(accountId = bill.toAccountId, toAccountId = bill.accountId, toAmountCents = null)
+            return plain.copy(toAmountCents = fixedAmount(plain))
+        }
+        fun units(cents: Long) = if (Money.wholeUnits(to.currency)) Money.roundedToUnits(cents) else cents
+        val paid = bill.amountCents.coerceAtLeast(0)
+        val amount = units(if (paid > 0) landed(bill, to) else 0)
+        fun across(cents: Long): Long = units(
+            if (paid > 0) {
+                BigDecimal.valueOf(cents).multiply(BigDecimal.valueOf(amount))
+                    .divide(BigDecimal.valueOf(paid), 0, RoundingMode.HALF_UP).toLong()
+            } else {
+                inAccountCurrency(bill, to, cents)
+            },
+        )
+        return bill.copy(
+            accountId = to.id,
+            toAccountId = from?.id,
+            currency = to.currency,
+            amountCents = amount,
+            feeCents = across(bill.feeCents),
+            rate = when {
+                to.currency == baseCurrency -> 1.0
+                amount > 0 -> bill.rate * paid / amount
+                else -> rate(to.currency)
+            },
+            toAmountCents = if (from != null && paid > 0) paid else null,
+        )
+    }
+
+    /**
      * The bills whose fixed amount is in [account]'s currency, re-expressed for its change to [currency]
      * at today's rates, as the rest of its balance is. A bill in [currency] itself needs none.
      */

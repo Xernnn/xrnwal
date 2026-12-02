@@ -884,6 +884,53 @@ class DomainTest {
     }
 
     @Test
+    fun swappingATransfersAccountsTakesItsCurrencyAndFixedAmountAcross() {
+        val cash = Account(id = 1, name = "Cash", currency = "AUD")
+        val dong = Account(id = 2, name = "Vietcombank", currency = "VND")
+        val card = Account(id = 3, name = "US card", currency = "USD")
+        val then = Snapshot(
+            accounts = listOf(cash, dong, card),
+            rates = listOf(CurrencyRate("VND", 0.00006), CurrencyRate("USD", 1.5)),
+        )
+        // A$100 and a A$2 fee typed from Cash to the dong account, which gets 1,666,666.67 dong.
+        val typed = Bill(
+            id = 1, ledgerId = 1, type = BillType.TRANSFER, accountId = 1, toAccountId = 2,
+            amountCents = 10_000, feeCents = 200, currency = "AUD", atMillis = 0,
+        ).let { it.copy(toAmountCents = then.fixedAmount(it)) }
+        assertEquals(166_666_667L, typed.toAmountCents)
+
+        // Swapped, it is paid in dong, the dong having no cents, and the A$100 is what Cash gets.
+        val turned = then.swapped(typed)
+        assertEquals(listOf(2L, 1L, "VND"), listOf(turned.accountId, turned.toAccountId, turned.currency))
+        assertEquals(listOf(166_666_700L, 3_333_300L, 10_000L), listOf(turned.amountCents, turned.feeCents, turned.toAmountCents))
+        assertEquals(10_000L, turned.baseCents)
+        // Saved as the page saves it, it keeps that exchange.
+        val saved = turned.copy(toAmountCents = then.fixedAmount(turned, before = turned))
+        assertEquals(10_000L, saved.toAmountCents)
+        // The dong weakens. Neither side moves: the paying one is in its own currency, the other fixed.
+        val now = then.copy(bills = listOf(saved), rates = listOf(CurrencyRate("VND", 0.00005), CurrencyRate("USD", 1.5)))
+        assertEquals(-170_000_000L, now.balance(dong))
+        assertEquals(10_000L, now.balance(cash))
+
+        // Swapped back, it is the bill that was typed, with the dong as rounded.
+        val back = now.swapped(saved)
+        assertEquals(listOf(1L, 2L, "AUD", 1.0), listOf(back.accountId, back.toAccountId, back.currency, back.rate))
+        assertEquals(listOf(10_000L, 200L, 166_666_700L), listOf(back.amountCents, back.feeCents, back.toAmountCents))
+
+        // A bill saved earlier swaps at the exchange it was fixed at, not today's.
+        assertEquals(166_666_700L, now.swapped(typed).amountCents)
+        // Before an amount is typed, only the currency moves.
+        val empty = now.swapped(typed.copy(amountCents = 0, feeCents = 0, toAmountCents = null))
+        assertEquals(listOf(0L, 0L, "VND", 0.00005), listOf(empty.amountCents, empty.feeCents, empty.currency, empty.rate))
+        // Typed in a third currency, the currency is the one chosen: only the accounts swap.
+        val dollars = now.swapped(typed.copy(currency = "USD", rate = 1.5, toAmountCents = null))
+        assertEquals(listOf(2L, 1L, "USD", 10_000L), listOf(dollars.accountId, dollars.toAccountId, dollars.currency, dollars.amountCents))
+        // Within one currency nothing but the accounts changes.
+        val home = now.copy(accounts = listOf(cash, cash.copy(id = 4, name = "Savings")))
+        assertEquals(typed.copy(accountId = 4, toAccountId = 1, toAmountCents = null), home.swapped(typed.copy(toAccountId = 4, toAmountCents = null)))
+    }
+
+    @Test
     fun aRefreshedRateThatIsNotAPositiveNumberIsLeftOut() {
         // As open.er-api.com answers: how much of each currency one Australian dollar buys.
         val body = """{"result":"success","base_code":"AUD","rates":{"AUD":1,"USD":0.65,"VND":16500,""" +
