@@ -177,7 +177,7 @@ Types: Fixed, Increment, Flexible. Fields: icon, name, target, currency, receive
 Tabs Income/Expenses and Transfer. Category, note, amount per repetition, currency, start date,
 Repeat (a wheel of Every N Days, Weeks, Months or Years, then a weekday or day-of-month grid), time,
 Repeat times (a number, or Repeat forever), account, ledger, Included in budget, tags. Transfer has payment and receive accounts,
-a swap button and notes. Card: amount/period, Start time, Repeat, Recorded (n bills, total), Remaining
+which must differ, a swap button and notes. Card: amount/period, Start time, Repeat, Recorded (n bills, total), Remaining
 (n bills, total), Account. Detail lists generated bills; delete and edit.
 Saving a rule that has passed dates without bills, new or edited, asks what to do with them. Bills
 already in the records for those dates are linked to the rule and never recorded again. If some dates
@@ -186,7 +186,7 @@ have no bill it offers to add just those, and if none do it offers to record the
 ### My Ledgers
 
 Cover, name, currency. Detail: Expenses, Income, Balance, Bills, history; delete, edit. Long press
-reorders.
+reorders. The last ledger can't be deleted: a bill needs a ledger to be in.
 
 ### Category
 
@@ -211,9 +211,10 @@ is shown at the bottom of Mine and must stay there.
 
 Name, time, repeat (Daily, Weekly, Monthly), notification content presets or custom title/body.
 While a reminder is on, the page lists what can keep it from ringing, each opening its fix:
-"Autostart off" (HyperOS turns it off at every install, and then a reminder doesn't come back after
-a reboot until the app is opened) and "Battery optimised" (Android's question to let the app run in
-the background).
+"Notifications off" (refused when first asked, or switched off since: the app's notification
+settings), "Autostart off" (HyperOS turns it off at every install, and then a reminder doesn't come
+back after a reboot until the app is opened) and "Battery optimised" (Android's question to let the
+app run in the background).
 
 ### Password Protection
 
@@ -229,7 +230,9 @@ blocked there.
 
 ### Exchange Rate
 
-Converter: editing one currency's amount updates all others. Refresh button.
+Converter: editing one currency's amount updates all others. Amounts are typed as anywhere else in
+the app, following the Thousands Separator, and the others are written with its decimal mark.
+Refresh button, which tells the rate service the base currency and the app's name, not the phone's.
 
 ### Filter (also Home search)
 
