@@ -192,13 +192,19 @@ data class Recurring(
     /** The dates of this rule's steps [from] up to, but not including, [until]. */
     fun dates(from: Int, until: Int): List<LocalDate> = (from until until).map { rule.occurrence(start, it) }
 
+    /** Whether an account this rule names isn't among [accounts] any more: it was deleted. */
+    fun accountGone(accounts: Set<Long>): Boolean =
+        (accountId != null && accountId !in accounts) || (toAccountId != null && toAccountId !in accounts)
+
     /**
      * When the steps due by [now] and not yet recorded fall. None while the rule's ledger isn't among
      * [ledgers], as when it was deleted by an older build that kept its rules: bills recorded there
-     * would count in every total but show in no ledger.
+     * would count in every total but show in no ledger. None either while an account it names isn't
+     * among [accounts] ([accountGone]): a transfer out of a deleted account went on adding money to the
+     * other side that left nowhere. Choosing another account starts it again.
      */
-    fun due(now: LocalDateTime, ledgers: Set<Long>): List<LocalDateTime> {
-        if (ledgerId !in ledgers) return emptyList()
+    fun due(now: LocalDateTime, ledgers: Set<Long>, accounts: Set<Long>): List<LocalDateTime> {
+        if (ledgerId !in ledgers || accountGone(accounts)) return emptyList()
         val due = ArrayList<LocalDateTime>()
         while (times == 0 || generated + due.size < times) {
             val at = rule.occurrence(start, generated + due.size).atTime(minuteOfDay / 60, minuteOfDay % 60)

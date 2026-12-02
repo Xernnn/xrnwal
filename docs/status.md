@@ -39,8 +39,8 @@ match the reference app. xrnwal has since replaced it: the reference app is no l
   bill. 0.7.0's Pace widget was placed on the Redmi Note 14 (HyperOS): its figures matched, but its
   text came out thin, as a widget's layout can't use the app's fonts, and its cells were taller than
   it was laid out for. Today and Month, which replaced Pace and Rhythm in 0.7.1, are set in the
-  system's sans-serif and laid out for that phone's 173 by 187 dp cells; they have so far only been
-  drawn without a phone.
+  system's sans-serif and laid out for that phone's 173 by 187 dp cells. Month was placed on that
+  phone with 0.7.1 (22 November) and looked as drawn; Today hasn't been checked there.
 - Database upgrade: a phone on the earlier database version keeps every bill and rule, and rules
   carry on recording afterwards.
 - App icons: all eight, the restart after choosing one, and the choice surviving an app update.

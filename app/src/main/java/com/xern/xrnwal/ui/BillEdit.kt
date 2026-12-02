@@ -362,8 +362,9 @@ fun BillEditScreen(id: Long, date: Long, initialType: Int) {
                         .clickable(chips[3], ripple()) { if (accountId == null) toast("Please select an account") else dialog = "fee" }
                         .padding(horizontal = 14.dp, vertical = 6.dp),
                 ) {
+                    // In the bill's currency, which the fee is typed and kept in, not the paying account's.
                     Text(
-                        if (feeCents == 0L) "Fee" else "Fee ${f.money(feeCents, s.accountById[accountId]?.currency ?: f.base)}",
+                        if (feeCents == 0L) "Fee" else "Fee ${f.money(feeCents, currency)}",
                         color = Color.Black,
                         maxLines = 1,
                     )
