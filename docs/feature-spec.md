@@ -179,6 +179,8 @@ Repeat (a wheel of Every N Days, Weeks, Months or Years, then a weekday or day-o
 Repeat times (a number, or Repeat forever), account, ledger, Included in budget, tags. Transfer has payment and receive accounts,
 which must differ, a swap button and notes. Card: amount/period, Start time, Repeat, Recorded (n bills, total), Remaining
 (n bills, total), Account. Detail lists generated bills; delete and edit.
+While an account it names is deleted, a rule records nothing and its Account reads Deleted; saving
+it asks for another account first.
 Saving a rule that has passed dates without bills, new or edited, asks what to do with them. Bills
 already in the records for those dates are linked to the rule and never recorded again. If some dates
 have no bill it offers to add just those, and if none do it offers to record them or skip.
