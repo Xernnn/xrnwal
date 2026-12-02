@@ -131,7 +131,12 @@ fun RemindersScreen() {
     var looked by remember { mutableIntStateOf(0) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { looked++ }
     val issues = remember(looked, s.reminders) {
-        RestartIssue.of(s.reminders.any { it.enabled }, OemAutostart.enabled(context), OemAutostart.batteryExempt(context))
+        RestartIssue.of(
+            s.reminders.any { it.enabled },
+            OemAutostart.enabled(context),
+            OemAutostart.batteryExempt(context),
+            OemAutostart.notificationsOn(context),
+        )
     }
     Page(
         "Reminders",
@@ -144,6 +149,7 @@ fun RemindersScreen() {
                         if (index > 0) Divider()
                         ListRow(issue.label, issue.action, valueColor = MaterialTheme.colorScheme.error) {
                             when (issue) {
+                                RestartIssue.NOTIFICATIONS_OFF -> OemAutostart.openNotifications(context)
                                 RestartIssue.AUTOSTART_OFF -> OemAutostart.open(context)
                                 RestartIssue.BATTERY_OPTIMISED -> OemAutostart.askBattery(context)
                             }

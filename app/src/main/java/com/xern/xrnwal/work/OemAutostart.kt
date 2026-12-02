@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.PowerManager
 import android.os.Process
 import android.provider.Settings
+import androidx.core.app.NotificationManagerCompat
 
 /**
  * HyperOS's Autostart and Android's battery optimisation, as xrnrule and xrnimg read and fix them.
@@ -48,6 +49,15 @@ object OemAutostart {
         start(context, miui.takeIf { "xiaomi" in Build.MANUFACTURER.lowercase() }.orEmpty() + details)
     }
 
+    /** Whether the app may show notifications: from Android 13 they have to be allowed, and any can be switched off. */
+    fun notificationsOn(context: Context): Boolean = NotificationManagerCompat.from(context).areNotificationsEnabled()
+
+    /** The app's notification settings, where they're switched on; its own system page where that isn't there. */
+    fun openNotifications(context: Context) {
+        val page = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+        start(context, listOf(page, Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))))
+    }
+
     fun batteryExempt(context: Context): Boolean =
         context.getSystemService(PowerManager::class.java)?.isIgnoringBatteryOptimizations(context.packageName) == true
 
@@ -76,14 +86,23 @@ object OemAutostart {
 
 /** What can keep a reminder from ringing, each with its fix, as xrnrule's Blocks page shows it. */
 enum class RestartIssue(val label: String, val action: String) {
+    /** Refused, or the app's notifications switched off: the alarm still goes off, and nothing shows. */
+    NOTIFICATIONS_OFF("Notifications off", "Allow"),
     AUTOSTART_OFF("Autostart off", "Turn on"),
     BATTERY_OPTIMISED("Battery optimised", "Allow"),
     ;
 
     companion object {
-        /** [autostart]: HyperOS's switch, null where the phone won't say. Nothing to warn of with no reminder on. */
-        fun of(remindersOn: Boolean, autostart: Boolean?, batteryExempt: Boolean): List<RestartIssue> =
+        /**
+         * [autostart]: HyperOS's switch, null where the phone won't say. [notifications]: whether the app
+         * may show any. Nothing to warn of with no reminder on.
+         */
+        fun of(remindersOn: Boolean, autostart: Boolean?, batteryExempt: Boolean, notifications: Boolean = true): List<RestartIssue> =
             if (!remindersOn) emptyList()
-            else listOfNotNull(AUTOSTART_OFF.takeIf { autostart == false }, BATTERY_OPTIMISED.takeIf { !batteryExempt })
+            else listOfNotNull(
+                NOTIFICATIONS_OFF.takeIf { !notifications },
+                AUTOSTART_OFF.takeIf { autostart == false },
+                BATTERY_OPTIMISED.takeIf { !batteryExempt },
+            )
     }
 }
