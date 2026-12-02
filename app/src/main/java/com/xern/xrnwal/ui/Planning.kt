@@ -616,12 +616,7 @@ fun RecurringEditScreen(id: Long) {
 
     fun candidate(): Recurring? {
         val cents = f.parse(amount, currency) ?: 0
-        val problem = when {
-            cents <= 0 -> "Please enter amount"
-            tab == 0 && categoryId == null -> "Please select a category"
-            tab == 1 && (accountId == null || toAccountId == null) -> "Please select an account"
-            else -> null
-        }
+        val problem = recurringProblem(transfer = tab == 1, cents, categoryId, accountId, toAccountId)
         if (problem != null) {
             Toast.makeText(context, problem, Toast.LENGTH_SHORT).show()
             return null
@@ -835,6 +830,19 @@ fun RecurringEditScreen(id: Long) {
             dialog = null
         }
     }
+}
+
+/**
+ * Why a recurring item can't be saved as entered, or null. A transfer needs two different accounts, as
+ * the add page asks of a single one: from an account into itself, it recorded a bill every time that moved
+ * nothing.
+ */
+internal fun recurringProblem(transfer: Boolean, cents: Long, categoryId: Long?, accountId: Long?, toAccountId: Long?): String? = when {
+    cents <= 0 -> "Please enter amount"
+    !transfer && categoryId == null -> "Please select a category"
+    transfer && (accountId == null || toAccountId == null) -> "Please select an account"
+    transfer && accountId == toAccountId -> "Choose two different accounts"
+    else -> null
 }
 
 /** How many of a rule's dates fall before now. */
