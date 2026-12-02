@@ -43,6 +43,9 @@ data class Snapshot(
     fun tagsOf(billId: Long): List<Tag> = tagsByBill[billId].orEmpty().mapNotNull { tagById[it] }
     fun tagIdsOf(billId: Long): List<Long> = tagsByBill[billId].orEmpty()
 
+    /** An account's name on a recurring item: "Deleted" for one that is gone ([Recurring.accountGone]), null for none. */
+    fun accountName(id: Long?): String? = if (id == null) null else accountById[id]?.name?.trim() ?: DELETED_ACCOUNT
+
     fun categoryLabel(id: Long?): String {
         val category = categoryById[id] ?: return "Uncategorised"
         return category.name
@@ -226,6 +229,9 @@ data class Snapshot(
     fun historyOf(accountId: Long): List<Bill> =
         bills.filter { it.accountId == accountId || it.toAccountId == accountId }
 }
+
+/** What [Snapshot.accountName] calls an account that was deleted. */
+const val DELETED_ACCOUNT = "Deleted"
 
 /** The rows [Snapshot.changeCurrency] rewrites. */
 data class CurrencyChange(val account: Account, val bills: List<Bill>, val adjustments: List<BalanceAdjustment>)
