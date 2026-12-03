@@ -51,6 +51,10 @@ import com.xern.xrnwal.domain.Dates
 import com.xern.xrnwal.domain.Period
 import java.time.DayOfWeek
 import java.time.LocalDate
+import java.time.LocalDateTime
+import androidx.compose.material3.HorizontalDivider
+import com.xern.xrnwal.data.Upcoming
+import com.xern.xrnwal.data.upcoming
 
 @Composable
 fun HomeScreen() {
@@ -144,6 +148,12 @@ private fun HomePage(period: Period, counted: List<Bill>) {
     val days = remember(byDay, range, today) {
         (byDay.keys + if (today in range) setOf(today) else emptySet()).sortedDescending()
     }
+    // Under Today, what recurring rules record in the next week; only on the period holding today.
+    val ledgerId = s.activeLedger(settings)
+    val upcoming = remember(s, ledgerId, range, today) {
+        if (today in range) s.upcoming(LocalDateTime.now(), ledgerId).takeIf { it.bills.isNotEmpty() } else null
+    }
+    val (fromToday, beforeToday) = remember(days, today) { days.partition { it >= today } }
     val month = (period as? Period.Month)?.month
     val budgetCents = s.budgets.firstOrNull { it.categoryId == null }?.amountCents ?: 0
     val status = remember(s, month, rules, today, budgetCents, settings.budgetEnabled, settings.includeFuture) {
@@ -183,30 +193,71 @@ private fun HomePage(period: Period, counted: List<Bill>) {
                 }
             }
         }
-        items(days, key = { it.toEpochDay() }) { date ->
-            val bills = byDay[date].orEmpty()
-            if (bills.isEmpty()) {
-                Column {
-                    DayHeader(date, bills)
-                    Panel {
-                        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text("No record for today", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                            Box(
-                                Modifier
-                                    .size(46.dp)
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.primary)
-                                    .clickable { nav.addBill(today) },
-                                contentAlignment = Alignment.Center,
-                            ) { Icon(Icons.Filled.Add, "Add bill", tint = Color.Black) }
-                        }
-                    }
+        items(fromToday, key = { it.toEpochDay() }) { date -> HomeDay(date, byDay[date].orEmpty()) }
+        if (upcoming != null) item(key = "upcoming") { UpcomingCard(s, upcoming) }
+        items(beforeToday, key = { it.toEpochDay() }) { date -> HomeDay(date, byDay[date].orEmpty()) }
+        if (days.isEmpty()) item { EmptyNote("No bills in this period") }
+    }
+}
+
+/** One day of Home's list; today with nothing yet offers to add a bill. */
+@Composable
+private fun HomeDay(date: LocalDate, bills: List<Bill>) {
+    val s = snap()
+    val nav = LocalNav.current
+    val today = LocalDate.now()
+    if (bills.isEmpty()) {
+        Column {
+            DayHeader(date, bills)
+            Panel {
+                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("No record for today", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                    Box(
+                        Modifier
+                            .size(46.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primary)
+                            .clickable { nav.addBill(today) },
+                        contentAlignment = Alignment.Center,
+                    ) { Icon(Icons.Filled.Add, "Add bill", tint = Color.Black) }
                 }
-            } else {
-                BillDays(bills, s) { nav.openBill(it.id) }
             }
         }
-        if (days.isEmpty()) item { EmptyNote("No bills in this period") }
+    } else {
+        BillDays(bills, s) { nav.openBill(it.id) }
+    }
+}
+
+/**
+ * The bills recurring rules record in the next seven days, soonest first, under the week's totals as
+ * a day's are shown. A tap opens the rule.
+ */
+@Composable
+private fun UpcomingCard(s: com.xern.xrnwal.data.Snapshot, upcoming: Upcoming) {
+    val f = fmt()
+    val nav = LocalNav.current
+    Column {
+        Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 12.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Upcoming", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+            if (upcoming.expenseCents != 0L) {
+                Arrow(f.expenseArrow, f.expenseArrowColor)
+                Text(" ${f.money(upcoming.expenseCents)}")
+            }
+            if (upcoming.incomeCents != 0L) {
+                Spacer(Modifier.width(8.dp))
+                Arrow(f.incomeArrow, f.incomeArrowColor)
+                Text(" ${f.money(upcoming.incomeCents)}")
+            }
+        }
+        Panel {
+            upcoming.bills.forEachIndexed { index, next ->
+                if (index > 0) HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outline, thickness = 0.5.dp)
+                val bill = remember(next, s) { next.rule.billAt(next.at, s.baseCurrency, s.rates, s.accounts) }
+                key(next.rule.id, next.at) {
+                    BillRow(bill, s, showDate = true) { nav.navigate("recurring/view/${next.rule.id}") }
+                }
+            }
+        }
     }
 }
 
