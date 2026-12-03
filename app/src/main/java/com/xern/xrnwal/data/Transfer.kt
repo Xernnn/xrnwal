@@ -79,8 +79,8 @@ object BillCsv {
     private fun parseDate(date: String, time: String): LocalDateTime? {
         val text = listOf(date.trim(), time.trim()).filter { it.isNotEmpty() }.joinToString(" ")
         for (format in dateFormats) {
-            runCatching { return LocalDateTime.parse(text, format) }
-            runCatching { return LocalDate.parse(text, format).atStartOfDay() }
+            runCatching { LocalDateTime.parse(text, format) }.getOrNull()?.let { return it }
+            runCatching { LocalDate.parse(text, format).atStartOfDay() }.getOrNull()?.let { return it }
         }
         return null
     }
@@ -166,7 +166,7 @@ object BillCsv {
                     else -> "Expense"
                 },
                 (parent ?: category)?.name.orEmpty(),
-                if (parent != null) category?.name.orEmpty() else "",
+                if (parent != null) category.name else "",
                 Money.fromCents(bill.amountCents).toPlainString(),
                 bill.currency,
                 bill.rate.toString(),
