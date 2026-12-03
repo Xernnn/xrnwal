@@ -383,6 +383,10 @@ would count as one more wrong password, and ten lock the phone's address out.
 
 - The app lock never leaves the phone. Taking a copy from the server keeps this phone's own lock, so
   a new phone starts with no lock until one is set.
+- How this phone looks at the wallet (the ledger shown, hidden amounts, the trend scrolled, the
+  account a new bill starts on) stays on the phone too, so a switch of ledger or a tap on the eye
+  sends no new copy. Each change that goes up names the ledger Home shows as `homeLedger`, for
+  xrnhub's money to match Home; taking a copy leaves this phone's Home on its own ledger.
 - The login is kept encrypted with a key held in the phone's keystore. Addresses must be `https://`.
 - Backup files are separate from sync. They hold everything but the app lock, so restoring one keeps
   this phone's own lock too.
