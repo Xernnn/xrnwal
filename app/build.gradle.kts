@@ -16,7 +16,7 @@ android {
     defaultConfig {
         applicationId = "com.xern.xrnwal"
         minSdk = 26
-        targetSdk = 35
+        targetSdk = 37
         versionCode = 22
         versionName = "1.2.1"
     }
