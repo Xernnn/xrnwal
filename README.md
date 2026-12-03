@@ -49,7 +49,8 @@ with a job), and the widgets from the made-up month in `ui/WidgetPreviews.kt`, w
   starts on the account the last one was recorded on.
 - **Home and Calendar:** expenses, income and balance for one ledger or all of them, by week, month,
   year or a range of your own, with search, a budget card and checklists. Calendar shows each day's
-  totals.
+  totals. Months follow your start of month, a year is twelve of them, and future bills count only
+  with Include future bills on, here, in Reports and on the widgets alike.
 - **Reports:** by week, month, year or range, with a filter by tag, ledger and account. A trend line
   against its average, fitted to the card or scrolling, read by touch; spending pace against the
   period before and the budget; daily spending as a shaded calendar with the average per weekday;
@@ -62,7 +63,8 @@ with a job), and the widgets from the made-up month in `ui/WidgetPreviews.kt`, w
 - **Welcome:** a fresh install opens on three first steps (add an account, a first bill, a budget),
   each ticked once done, plus importing from another app or restoring a backup.
 - **Planning:** a monthly budget and budgets per category, recurring bills that record themselves
-  (and ask what to do about dates already past), and savings plans that are fixed, growing or open.
+  (and ask what to do about dates already past), and savings plans that are fixed, growing or open,
+  each deposit moving money from the account it is paid from into the plan's.
 - **Currencies:** a base currency, others with their rates, and a converter. A bill keeps the rate it
   was recorded at, so history doesn't move when rates change.
 - **Made to fit:** ledgers, categories and subcategories, tags, light and dark with colour accents,
@@ -73,8 +75,8 @@ with a job), and the widgets from the made-up month in `ui/WidgetPreviews.kt`, w
   far through the month today is. Spending that runs ahead is drawn in the widget's ink, and spending over the budget as a red line
   across the bar, as long as the share it is over by (a fifth over, a fifth of the bar), which turns
   the Today ring red too. Both take
-  the tile's olive, pale in light mode and deep in dark, have a + for a new bill, and are drawn again
-  at their new size when stretched.
+  the tile's olive, pale in light mode and deep in dark, have a + for a new bill, turn to the new
+  day at midnight, and are drawn again at their new size when stretched.
 - **Lock:** a PIN of 4 to 8 digits, a pattern or biometrics. After five wrong tries it waits 30
   seconds, twice as long after each further miss. While a lock is set, widgets show dots instead of
   amounts and empty charts, and Recents keeps no picture of the app.
@@ -90,7 +92,8 @@ says it takes that; bill photos go up one by one beside it), a few seconds after
 the app opens; it retries by itself when
 the server can't be reached, and checks every 6 hours. A password the server turns down isn't sent
 again until you enter it under Sign in again. A change made on another phone comes down the
-same way. It uses the shared sync login of the owner's other apps.
+same way. It uses the shared sync login of the owner's other apps, or a device login of its own
+(`xrndev_…`), which replaces the password on the phone once pasted under Device login.
 
 Nothing is overwritten without asking. When both sides changed, when a new phone meets a server that
 already has a copy, when this phone was restored from a file or had all its data deleted, or when the
@@ -107,7 +110,7 @@ accepts `https://` addresses.
 ## Build and test
 
 ```sh
-./gradlew :app:testDebugUnitTest      # 199 unit tests
+./gradlew :app:testDebugUnitTest      # 208 unit tests
 ANDROID_USER_HOME=$HOME/.android ./gradlew :app:assembleRelease   # app/build/outputs/apk/release/app-release.apk
 adb install -r app/build/outputs/apk/release/app-release.apk
 ANDROID_USER_HOME=$HOME/.android ./gradlew :app:assembleDebug     # app/build/outputs/apk/debug/app-debug.apk
@@ -150,7 +153,8 @@ behind HTTP Basic auth checked against the htpasswd users file shared with the o
 servers, or a device token (`Authorization: Bearer xrndev_…`): a login of one device's own, for
 the services it uses, kept as a SHA-256 in `device-tokens.json` beside the users file and revoked
 on its own. Every write needs `If-Match`, so a phone that never synced can't wipe the copy by
-accident; `/versions` lists the earlier copies, and `/health` answers without a login. A copy
+accident; `/versions` lists the earlier copies, every one of them even where a rollback made two
+share a number, and `/health` answers without a login. A copy
 that can't be read is moved aside, and the newest kept copy takes its place. Wrong passwords lock
 an address out for a while. Behind a proxy that passes the path on, it answers under `/xrnwal`.
 
