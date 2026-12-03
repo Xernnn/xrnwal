@@ -22,6 +22,10 @@ import com.xern.xrnwal.data.Account
 import com.xern.xrnwal.data.AccountKind
 import com.xern.xrnwal.data.AppDatabase
 import com.xern.xrnwal.data.Bill
+import com.xern.xrnwal.data.BillTemplate
+import com.xern.xrnwal.data.CurrencyRate
+import com.xern.xrnwal.data.Recurring
+import com.xern.xrnwal.domain.RepeatKind
 import com.xern.xrnwal.data.BillType
 import com.xern.xrnwal.data.Budget
 import com.xern.xrnwal.data.Insights
@@ -322,3 +326,62 @@ fun AppTilesPreview() = Frame {
         }
     }
 }
+
+private const val DONG = 5L
+
+/** Templates of everyday bills, a dong wallet, and rules with bills due in the coming week. */
+private val templateSnapshot = sampleSnapshot.copy(
+    accounts = sampleAccounts + Account(id = DONG, name = "Dong wallet", icon = "👛", color = 0xFFE53935, currency = "VND", openingCents = 500_000_000, sort = 4),
+    rates = listOf(CurrencyRate("VND", 0.0000574739)),
+    templates = listOf(
+        BillTemplate(id = 1, type = BillType.EXPENSE, categoryId = categoryId("Food"), accountId = EVERYDAY, amountCents = 550, currency = "AUD", note = "Coffee", sort = 0),
+        BillTemplate(id = 2, type = BillType.EXPENSE, categoryId = categoryId("Trans"), accountId = EVERYDAY, amountCents = 420, currency = "AUD", note = "Opal", sort = 1),
+        BillTemplate(id = 3, type = BillType.TRANSFER, accountId = EVERYDAY, toAccountId = SAVER, amountCents = 20_000, currency = "AUD", sort = 2),
+        BillTemplate(id = 4, type = BillType.EXPENSE, categoryId = categoryId("Food"), accountId = DONG, amountCents = 170_000_000, currency = "VND", note = "Dinner", sort = 3),
+    ),
+    recurring = run {
+        fun rule(id: Long, category: String, cents: Long, kind: RepeatKind, value: Int, note: String, type: Int = BillType.EXPENSE) = Recurring(
+            id = id, ledgerId = 1, type = type, categoryId = categoryId(category, type), accountId = if (id == 2L) CREDIT else EVERYDAY,
+            amountCents = cents, currency = "AUD", note = note, startEpochDay = today.plusDays(1).toEpochDay(), repeatKind = kind.name,
+            repeatValue = value, minuteOfDay = 9 * 60, times = 0,
+        )
+        listOf(
+            rule(1, "Rent", 165_000, RepeatKind.MONTHLY, today.plusDays(3).dayOfMonth, "Rent"),
+            rule(2, "Membership", 5_500, RepeatKind.WEEKLY, today.plusDays(5).dayOfWeek.value, "Gym"),
+            rule(3, "Digital", 1_299, RepeatKind.MONTHLY, today.plusDays(6).dayOfMonth, "Music"),
+            rule(4, "Salary", 235_000, RepeatKind.WEEKLY, today.plusDays(1).dayOfWeek.value, "Pay", BillType.INCOME),
+        )
+    },
+)
+
+/** The add page with templates along the top. */
+@Preview(name = "Add bill, templates", widthDp = 393, heightDp = 850)
+@Composable
+fun AddBillTemplatesPreview() = Frame(snapshot = templateSnapshot) { BillEditScreen(0, NO_DATE, BillType.EXPENSE) }
+
+@Preview(name = "Add bill, templates, light", widthDp = 393, heightDp = 850)
+@Composable
+fun AddBillTemplatesLightPreview() = Frame(settings = sampleSettings.copy(themeMode = Settings.THEME_LIGHT), snapshot = templateSnapshot) {
+    BillEditScreen(0, NO_DATE, BillType.EXPENSE)
+}
+
+/** A dinner in dong, opened from its template: what it comes to in dollars under the amount. */
+@Preview(name = "Add bill, dong", widthDp = 393, heightDp = 850)
+@Composable
+fun AddBillForeignPreview() = Frame(snapshot = templateSnapshot) { BillEditScreen(0, NO_DATE, BillType.EXPENSE, template = 4) }
+
+/** Where the photo button asks: Camera or Gallery. */
+@Preview(name = "Photo source", widthDp = 393, heightDp = 400)
+@Composable
+fun PhotoSourcePreview() = Frame {
+    OptionDialog("Photo", listOf("Camera", "Gallery"), null, { it }, {}) {}
+}
+
+/** Home with this week's recurring bills under Today. */
+@Preview(name = "Home, upcoming", widthDp = 393, heightDp = 1400)
+@Composable
+fun HomeUpcomingPreview() = Frame(snapshot = templateSnapshot) { HomeScreen() }
+
+@Preview(name = "Home, upcoming, light", widthDp = 393, heightDp = 1400)
+@Composable
+fun HomeUpcomingLightPreview() = Frame(settings = sampleSettings.copy(themeMode = Settings.THEME_LIGHT), snapshot = templateSnapshot) { HomeScreen() }
