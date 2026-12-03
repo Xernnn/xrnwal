@@ -110,6 +110,22 @@ object BackupReader {
 }
 
 object PhotoFiles {
+    /** The longest side a bill's photo is kept at: receipts stay readable, backups a sensible size. */
+    const val LONG_EDGE = 1600
+
+    /** The cache folder the camera writes into, shared through the FileProvider (res/xml/file_paths.xml). */
+    const val CAMERA_FOLDER = "camera"
+
+    /** The power of two a picture of [width] by [height] is decoded at: the smallest still at least [LONG_EDGE]. */
+    fun sample(width: Int, height: Int): Int {
+        var sample = 1
+        while (maxOf(width, height) / (sample * 2) >= LONG_EDGE) sample *= 2
+        return sample
+    }
+
+    /** What a decoded picture is scaled by to bring its longest side down to [LONG_EDGE]; never up. */
+    fun scale(width: Int, height: Int): Float = minOf(1f, LONG_EDGE.toFloat() / maxOf(width, height, 1))
+
     /** As the server's own grace: a photo just picked for a bill not saved yet, or just come down, stays. */
     private const val GRACE_MILLIS = 24 * 60 * 60 * 1000L
 

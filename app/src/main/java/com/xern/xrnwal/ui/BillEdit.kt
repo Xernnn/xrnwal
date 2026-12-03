@@ -22,7 +22,10 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.Animatable
+import android.content.ActivityNotFoundException
 import android.content.Context
+import androidx.core.content.FileProvider
+import com.xern.xrnwal.data.PhotoFiles
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
@@ -124,8 +127,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** Copies a picked image into private storage so it survives the source being deleted. */
-private const val PHOTO_LONG_EDGE = 1600
+/**
+ * Where the camera writes its full-size picture, through the app's FileProvider ("camera" in
+ * res/xml/file_paths.xml), before [savePhoto] shrinks it into the photos folder.
+ */
+private fun cameraShot(context: Context): File =
+    File(File(context.cacheDir, PhotoFiles.CAMERA_FOLDER).apply { mkdirs() }, "shot.jpg")
 
 /**
  * Stores a shrunken JPEG, which keeps receipts readable while keeping backups a sensible size.
@@ -135,8 +142,7 @@ private fun savePhoto(context: Context, uri: Uri): String? = runCatching {
     val resolver = context.contentResolver
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-    var sample = 1
-    while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= PHOTO_LONG_EDGE) sample *= 2
+    val sample = PhotoFiles.sample(bounds.outWidth, bounds.outHeight)
     val decoded = resolver.openInputStream(uri)?.use {
         BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
     } ?: return@runCatching null
@@ -146,7 +152,7 @@ private fun savePhoto(context: Context, uri: Uri): String? = runCatching {
         ExifInterface.ORIENTATION_ROTATE_270 -> 270f
         else -> 0f
     }
-    val scale = minOf(1f, PHOTO_LONG_EDGE.toFloat() / maxOf(decoded.width, decoded.height))
+    val scale = PhotoFiles.scale(decoded.width, decoded.height)
     val matrix = Matrix().apply {
         postScale(scale, scale)
         postRotate(turn)
@@ -253,6 +259,24 @@ fun BillEditScreen(id: Long, date: Long, initialType: Int, template: Long = 0) {
             scope.launch { photo = withContext(Dispatchers.IO) { savePhoto(context, uri) } ?: photo }
         }
     }
+    // A receipt at the till: the camera's picture goes through the same shrink as one from the gallery.
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { taken ->
+        scope.launch {
+            photo = withContext(Dispatchers.IO) {
+                val shot = cameraShot(context)
+                (if (taken && shot.length() > 0) savePhoto(context, Uri.fromFile(shot)) else null).also { shot.delete() }
+            } ?: photo
+        }
+    }
+    fun takePhoto() {
+        val shot = cameraShot(context).apply { delete() }
+        try {
+            camera.launch(FileProvider.getUriForFile(context, "${context.packageName}.files", shot))
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(context, "No camera app", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     val categories = s.categories.filter { it.type == tab && it.parentId == null && it.active }
     if (tab != BillType.TRANSFER && s.categoryById[categoryId]?.type != tab) categoryId = categories.firstOrNull()?.id
 
@@ -484,9 +508,7 @@ fun BillEditScreen(id: Long, date: Long, initialType: Int, template: Long = 0) {
                         Icon(
                             Icons.Outlined.PhotoCamera,
                             "Attach photo",
-                            Modifier.size(28.dp).clickable {
-                                photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                            },
+                            Modifier.size(28.dp).clickable { dialog = "source" },
                         )
                     }
                     // Camera | pencil, then the note, as the reference lays its note line out.
@@ -541,6 +563,10 @@ fun BillEditScreen(id: Long, date: Long, initialType: Int, template: Long = 0) {
     }
 
     when (dialog) {
+        "source" -> OptionDialog("Photo", listOf("Camera", "Gallery"), null, { it }, { dialog = null }) {
+            dialog = null
+            if (it == "Camera") takePhoto() else photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+        }
         "photo" -> PhotoDialog(photo, onDismiss = { dialog = null }) {
             photo = null
             dialog = null
