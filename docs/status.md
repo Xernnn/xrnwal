@@ -40,7 +40,9 @@ match the reference app. xrnwal has since replaced it: the reference app is no l
   text came out thin, as a widget's layout can't use the app's fonts, and its cells were taller than
   it was laid out for. Today and Month, which replaced Pace and Rhythm in 0.7.1, are set in the
   system's sans-serif and laid out for that phone's 173 by 187 dp cells. Month was placed on that
-  phone with 0.7.1 (22 November) and looked as drawn; Today hasn't been checked there.
+  phone with 0.7.1 (22 November) and looked as drawn; Today hasn't been checked there. Nor has
+  the turn of the day: the widgets are drawn again by an alarm at midnight that doesn't wake the
+  phone, and whether HyperOS delivers it as the screen comes on is still to be seen.
 - Database upgrade: a phone on the earlier database version keeps every bill and rule, and rules
   carry on recording afterwards.
 - App icons: all eight, the restart after choosing one, and the choice surviving an app update.
@@ -110,9 +112,13 @@ server, was wiped, and restored them all with the same totals.
   daylight saving change comes out a day short. This is kept on purpose, because it is the correct
   figure.
 - A zero amount shows as `$0`, where the reference shows `-$0`. Also kept on purpose.
-- Savings deposits raise the plan's receive account. How the reference treats them was not tested,
-  because that would have meant saving into a real plan. They show as their own line on the account
-  page and do not count as income.
+- A savings deposit moves money from the plan's paying account ("Pay from") into its receive
+  account, as a transfer does, so net assets don't grow by it. A deposit into an account asks for the
+  paying account first. Deposits made before this (version 1.1.2 and earlier) came out of no account;
+  they are kept as they were, still raising the receive account alone. How the reference treats
+  deposits was not tested, because that would have meant saving into a real plan. They show as their
+  own lines on the account pages, "From savings plans" and "To savings plans", and do not count as
+  income or expenses.
 - A currency cannot be removed while an account, savings plan or recurring rule uses it, because
   each unit would then count as one of the base currency. For the same reason an account can only
   be given the base or a billing currency. The reference's behaviour here is unknown.
