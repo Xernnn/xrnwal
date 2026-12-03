@@ -144,15 +144,22 @@ private class FakeWallet(
     var beforeReplace: (() -> Unit)? = null
     var afterReplace: (() -> Unit)? = null
 
-    override suspend fun document(): String = content
+    /** The ledger Home shows, and the one the document names: after ` @`, once one has been shared. */
+    var homeShows = ""
+    private var shared = ""
+
+    override suspend fun document(): String = if (shared.isEmpty()) content else "$content @$shared"
 
     override suspend fun replaceWith(body: String, expected: String): String? {
         beforeReplace?.also { beforeReplace = null }?.invoke()
-        if (sha256(content) != expected) return null
-        content = body
+        if (sha256(document()) != expected) return null
+        content = body.substringBefore(" @")
+        shared = body.substringAfter(" @", "")
         replaced++
-        return sha256(content).also { afterReplace?.also { afterReplace = null }?.invoke() }
+        return sha256(document()).also { afterReplace?.also { afterReplace = null }?.invoke() }
     }
+
+    override suspend fun shareHomeLedger(): Boolean = (shared != homeShows).also { shared = homeShows }
 
     override fun photosIn(body: String) = names(body)
     override fun photoFile(name: String) = File(folder, name)
@@ -231,6 +238,42 @@ class SyncEngineTest {
         assertEquals(SyncOutcome.UpToDate, sync())
         assertEquals(1L, meta.meta.version)
         assertEquals(1, server.writes)
+    }
+
+    @Test fun aSwitchOfLedgerAloneSendsNothing() {
+        synced()
+        wallet.homeShows = "trip"
+        assertEquals(SyncOutcome.UpToDate, sync())
+        assertEquals(1, server.writes)
+        assertEquals("bills", server.body)
+    }
+
+    @Test fun aChangeTakesTheLedgerHomeShowsUpWithIt() {
+        synced()
+        // Home on a second ledger: xrnhub read the copy as every ledger, so its money differed.
+        wallet.homeShows = "trip"
+        wallet.content = "bills and lunch"
+        assertEquals(SyncOutcome.Uploaded, sync())
+        assertEquals("bills and lunch @trip", server.body)
+        assertEquals(sha256(server.body), meta.meta.hash)
+        assertEquals(SyncOutcome.UpToDate, sync())
+        assertEquals(2, server.writes)
+
+        // A lost answer is still recognised as this phone's own upload.
+        wallet.homeShows = "flat"
+        wallet.content = "bills, lunch and rent"
+        server.loseNextAnswer = true
+        assertThrows(ServerFailure::class.java) { sync() }
+        assertEquals(SyncOutcome.Uploaded, sync())
+        assertEquals("bills, lunch and rent @flat", server.body)
+        assertEquals(SyncOutcome.UpToDate, sync())
+    }
+
+    @Test fun keepingThePhoneSendsTheLedgerHomeShows() = runBlocking {
+        synced()
+        wallet.homeShows = "trip"
+        assertEquals(SyncOutcome.Uploaded, engine.keepPhone())
+        assertEquals("bills @trip", server.body)
     }
 
     @Test fun changesOnBothSidesAskRatherThanOverwrite() {
