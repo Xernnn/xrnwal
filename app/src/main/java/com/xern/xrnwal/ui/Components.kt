@@ -779,6 +779,7 @@ fun InputDialog(
     initial: String = "",
     numeric: Boolean = false,
     placeholder: String = "",
+    password: Boolean = false,
     below: (@Composable () -> Unit)? = null,
     onDismiss: () -> Unit,
     onConfirm: (String) -> Unit,
@@ -787,7 +788,7 @@ fun InputDialog(
     DialogCard(onDismiss) {
         Text(title, Modifier.fillMaxWidth(), textAlign = TextAlign.Center, style = MaterialTheme.typography.titleMedium)
         Spacer(Modifier.height(16.dp))
-        WalletField(text, { text = it }, Modifier.fillMaxWidth(), placeholder, numeric)
+        WalletField(text, { text = it }, Modifier.fillMaxWidth(), placeholder, numeric, password = password)
         below?.invoke()
         CancelConfirmRow(onDismiss) { onConfirm(text.trim()) }
     }

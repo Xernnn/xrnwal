@@ -1,6 +1,11 @@
 package com.xern.xrnwal
 
 import com.xern.xrnwal.data.Account
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonArray
+import androidx.sqlite.db.SupportSQLiteDatabase
+import com.xern.xrnwal.data.AppDatabase
 import com.xern.xrnwal.data.BalanceAdjustment
 import com.xern.xrnwal.data.Bill
 import com.xern.xrnwal.data.BillCsv
@@ -881,6 +886,112 @@ class DomainTest {
         )
         val recorded = monthly.billAt(LocalDate.of(2026, 11, 1).atTime(8, 0), "AUD", now.rates, now.accounts)
         assertEquals(200_000_000L, recorded.toAmountCents)
+    }
+
+    @Test
+    fun swappingATransfersAccountsTakesItsCurrencyAndFixedAmountAcross() {
+        val cash = Account(id = 1, name = "Cash", currency = "AUD")
+        val dong = Account(id = 2, name = "Vietcombank", currency = "VND")
+        val card = Account(id = 3, name = "US card", currency = "USD")
+        val then = Snapshot(
+            accounts = listOf(cash, dong, card),
+            rates = listOf(CurrencyRate("VND", 0.00006), CurrencyRate("USD", 1.5)),
+        )
+        // A$100 and a A$2 fee typed from Cash to the dong account, which gets 1,666,666.67 dong.
+        val typed = Bill(
+            id = 1, ledgerId = 1, type = BillType.TRANSFER, accountId = 1, toAccountId = 2,
+            amountCents = 10_000, feeCents = 200, currency = "AUD", atMillis = 0,
+        ).let { it.copy(toAmountCents = then.fixedAmount(it)) }
+        assertEquals(166_666_667L, typed.toAmountCents)
+
+        // Swapped, it is paid in dong, the dong having no cents, and the A$100 is what Cash gets.
+        val turned = then.swapped(typed)
+        assertEquals(listOf(2L, 1L, "VND"), listOf(turned.accountId, turned.toAccountId, turned.currency))
+        assertEquals(listOf(166_666_700L, 3_333_300L, 10_000L), listOf(turned.amountCents, turned.feeCents, turned.toAmountCents))
+        assertEquals(10_000L, turned.baseCents)
+        // Saved as the page saves it, it keeps that exchange.
+        val saved = turned.copy(toAmountCents = then.fixedAmount(turned, before = turned))
+        assertEquals(10_000L, saved.toAmountCents)
+        // The dong weakens. Neither side moves: the paying one is in its own currency, the other fixed.
+        val now = then.copy(bills = listOf(saved), rates = listOf(CurrencyRate("VND", 0.00005), CurrencyRate("USD", 1.5)))
+        assertEquals(-170_000_000L, now.balance(dong))
+        assertEquals(10_000L, now.balance(cash))
+
+        // Swapped back, it is the bill that was typed, with the dong as rounded.
+        val back = now.swapped(saved)
+        assertEquals(listOf(1L, 2L, "AUD", 1.0), listOf(back.accountId, back.toAccountId, back.currency, back.rate))
+        assertEquals(listOf(10_000L, 200L, 166_666_700L), listOf(back.amountCents, back.feeCents, back.toAmountCents))
+
+        // A bill saved earlier swaps at the exchange it was fixed at, not today's.
+        assertEquals(166_666_700L, now.swapped(typed).amountCents)
+        // Before an amount is typed, only the currency moves.
+        val empty = now.swapped(typed.copy(amountCents = 0, feeCents = 0, toAmountCents = null))
+        assertEquals(listOf(0L, 0L, "VND", 0.00005), listOf(empty.amountCents, empty.feeCents, empty.currency, empty.rate))
+        // Typed in a third currency, the currency is the one chosen: only the accounts swap.
+        val dollars = now.swapped(typed.copy(currency = "USD", rate = 1.5, toAmountCents = null))
+        assertEquals(listOf(2L, 1L, "USD", 10_000L), listOf(dollars.accountId, dollars.toAccountId, dollars.currency, dollars.amountCents))
+        // Within one currency nothing but the accounts changes.
+        val home = now.copy(accounts = listOf(cash, cash.copy(id = 4, name = "Savings")))
+        assertEquals(typed.copy(accountId = 4, toAccountId = 1, toAmountCents = null), home.swapped(typed.copy(toAccountId = 4, toAmountCents = null)))
+    }
+
+    @Test
+    fun aSavingsDepositMovesMoneyOutOfThePayingAccount() {
+        // A deposit raised the plan's receive account and nothing went down, so net assets grew by
+        // every deposit.
+        val everyday = Account(id = 1, name = "Everyday", currency = "AUD")
+        val saver = Account(id = 2, name = "Saver", currency = "AUD")
+        val holiday = SavingsPlan(id = 1, name = "Holiday", targetCents = 100_000, currency = "AUD", startEpochDay = 0, accountId = 2)
+        assertTrue(holiday.needsPayingAccount)
+        // One from before deposits came out of an account stays as it was: into Saver, out of nothing.
+        val before = SavingsDeposit(id = 1, planId = 1, amountCents = 10_000, atMillis = 1_000)
+        val paying = holiday.copy(fromAccountId = 1)
+        assertFalse(paying.needsPayingAccount)
+        val made = paying.deposit(5_000, atMillis = 2_000)
+        assertEquals(SavingsDeposit(planId = 1, amountCents = 5_000, atMillis = 2_000, fromAccountId = 1), made)
+        val s = Snapshot(accounts = listOf(everyday, saver), plans = listOf(paying), deposits = listOf(before, made.copy(id = 2)))
+        assertEquals(15_000L, s.balance(saver))
+        assertEquals(-5_000L, s.balance(everyday))
+        assertEquals(5_000L, s.depositsOutOf(everyday))
+        assertEquals(0L, s.depositsOutOf(saver))
+        // Net assets grew by the old deposit only: the new one moved money.
+        assertEquals(10_000L, s.netAssets().net)
+
+        // A correction counts what goes out after it, as it counts what comes in.
+        val correction = s.correction(everyday, 20_000, atMillis = 1_500)
+        assertEquals(25_000L, correction.afterCents)
+        assertEquals(20_000L, s.copy(adjustments = listOf(correction)).balance(everyday))
+        // One made after the deposit already holds it.
+        assertEquals(20_000L, s.copy(adjustments = listOf(s.correction(everyday, 20_000, atMillis = 2_500))).balance(everyday))
+
+        // A plan in another currency takes the paying account's own, at today's rate, as it adds to the receive one.
+        val dollars = s.copy(plans = listOf(paying.copy(currency = "USD")), rates = listOf(CurrencyRate("USD", 1.5)))
+        assertEquals(-7_500L, dollars.balance(everyday))
+        // A plan into no account needs no paying account: its deposits are a tally.
+        assertFalse(holiday.copy(accountId = null).needsPayingAccount)
+    }
+
+    @Test
+    fun theDatabaseUpgradeAddsTheColumnsTheNewSchemaHas() {
+        // Room checks the tables against the schema after an upgrade and stops the app on a mismatch.
+        val run = mutableListOf<String>()
+        val db = java.lang.reflect.Proxy.newProxyInstance(javaClass.classLoader, arrayOf(SupportSQLiteDatabase::class.java)) { _, method, args ->
+            if (method.name == "execSQL") run += args[0] as String
+            null
+        } as SupportSQLiteDatabase
+        AppDatabase.ADD_DEPOSIT_ACCOUNTS.migrate(db)
+        assertEquals(
+            listOf("ALTER TABLE `SavingsPlan` ADD COLUMN `fromAccountId` INTEGER", "ALTER TABLE `SavingsDeposit` ADD COLUMN `fromAccountId` INTEGER"),
+            run,
+        )
+        val schema = kotlinx.serialization.json.Json.parseToJsonElement(File("schemas/com.xern.xrnwal.data.AppDatabase/6.json").readText())
+        val entities = schema.jsonObject["database"]!!.jsonObject["entities"]!!.jsonArray.map { it.jsonObject }
+        for (table in listOf("SavingsPlan", "SavingsDeposit")) {
+            val fields = entities.single { it["tableName"]!!.jsonPrimitive.content == table }["fields"]!!.jsonArray.map { it.jsonObject }
+            val column = fields.single { it["columnName"]!!.jsonPrimitive.content == "fromAccountId" }
+            assertEquals(table, "INTEGER", column["affinity"]!!.jsonPrimitive.content)
+            assertEquals(table, "false", column["notNull"]?.jsonPrimitive?.content ?: "false")
+        }
     }
 
     @Test

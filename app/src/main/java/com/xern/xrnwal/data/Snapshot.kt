@@ -121,6 +121,50 @@ data class Snapshot(
     }
 
     /**
+     * [bill], a transfer, with its two accounts swapped. A transfer is typed in its paying account's
+     * currency and only what reaches the receiving account is fixed, so a paying side in another
+     * currency is worked out at today's rate. Swapping just the accounts left the bill in the old
+     * paying account's currency, and the new paying account was the one that floated. So when the bill
+     * is in its paying account's currency, or has no paying account yet, and the receiving account has
+     * another, the currency moves with the accounts: the amount becomes what the receiving account got
+     * (as fixed, or at today's rates), what was paid becomes the fixed amount, and the fee and the
+     * bill's value in the base currency go across at that same exchange. Swapped back, it is the bill
+     * it was. Any other transfer has just its accounts swapped.
+     */
+    fun swapped(bill: Bill): Bill {
+        val from = accountById[bill.accountId]
+        val to = accountById[bill.toAccountId]
+        if (to == null || to.currency == bill.currency || (from != null && from.currency != bill.currency)) {
+            val plain = bill.copy(accountId = bill.toAccountId, toAccountId = bill.accountId, toAmountCents = null)
+            return plain.copy(toAmountCents = fixedAmount(plain))
+        }
+        fun units(cents: Long) = if (Money.wholeUnits(to.currency)) Money.roundedToUnits(cents) else cents
+        val paid = bill.amountCents.coerceAtLeast(0)
+        val amount = units(if (paid > 0) landed(bill, to) else 0)
+        fun across(cents: Long): Long = units(
+            if (paid > 0) {
+                BigDecimal.valueOf(cents).multiply(BigDecimal.valueOf(amount))
+                    .divide(BigDecimal.valueOf(paid), 0, RoundingMode.HALF_UP).toLong()
+            } else {
+                inAccountCurrency(bill, to, cents)
+            },
+        )
+        return bill.copy(
+            accountId = to.id,
+            toAccountId = from?.id,
+            currency = to.currency,
+            amountCents = amount,
+            feeCents = across(bill.feeCents),
+            rate = when {
+                to.currency == baseCurrency -> 1.0
+                amount > 0 -> bill.rate * paid / amount
+                else -> rate(to.currency)
+            },
+            toAmountCents = if (from != null && paid > 0) paid else null,
+        )
+    }
+
+    /**
      * The bills whose fixed amount is in [account]'s currency, re-expressed for its change to [currency]
      * at today's rates, as the rest of its balance is. A bill in [currency] itself needs none.
      */
@@ -182,25 +226,40 @@ data class Snapshot(
      */
     fun depositsInto(account: Account, afterMillis: Long? = null): Long = plans.filter { it.accountId == account.id }.sumOf { plan ->
         val cents = deposits.filter { it.planId == plan.id && (afterMillis == null || it.atMillis > afterMillis) }.sumOf { it.amountCents }
-        if (plan.currency == account.currency) cents
-        else Money.convert(Money.convert(cents, rate(plan.currency)), 1.0 / rate(account.currency))
+        inAccount(cents, plan, account)
     }
+
+    /**
+     * What savings plan deposits have taken out of [account], the one each came out of, in its own
+     * currency. With [afterMillis], only what was taken after then. A deposit made before deposits came
+     * out of an account took nothing out.
+     */
+    fun depositsOutOf(account: Account, afterMillis: Long? = null): Long = plans.sumOf { plan ->
+        val cents = deposits.filter {
+            it.planId == plan.id && it.fromAccountId == account.id && (afterMillis == null || it.atMillis > afterMillis)
+        }.sumOf { it.amountCents }
+        inAccount(cents, plan, account)
+    }
+
+    private fun inAccount(cents: Long, plan: SavingsPlan, account: Account): Long =
+        if (cents == 0L || plan.currency == account.currency) cents
+        else Money.convert(Money.convert(cents, rate(plan.currency)), 1.0 / rate(account.currency))
 
     /** The corrections of [accountId]'s balance, newest first. */
     fun adjustmentsOf(accountId: Long): List<BalanceAdjustment> =
         adjustments.filter { it.accountId == accountId }.sortedWith(compareByDescending<BalanceAdjustment> { it.atMillis }.thenByDescending { it.id })
 
     /**
-     * The opening balance and every bill and deposit, or, once the balance has been corrected, the
-     * latest correction and only what came after it: bills dated before a correction, edited or added
-     * later, no longer move the balance, as the reference warns. A bill at the very moment of the
-     * correction was already in it.
+     * The opening balance and every bill and deposit, in or out, or, once the balance has been
+     * corrected, the latest correction and only what came after it: bills dated before a correction,
+     * edited or added later, no longer move the balance, as the reference warns. A bill at the very
+     * moment of the correction was already in it.
      */
     fun balance(account: Account): Long {
         val latest = adjustmentsOf(account.id).firstOrNull()
-            ?: return account.openingCents + bills.sumOf { effectOn(it, account) } + depositsInto(account)
+            ?: return account.openingCents + bills.sumOf { effectOn(it, account) } + depositsInto(account) - depositsOutOf(account)
         return latest.afterCents + bills.filter { it.atMillis > latest.atMillis }.sumOf { effectOn(it, account) } +
-            depositsInto(account, latest.atMillis)
+            depositsInto(account, latest.atMillis) - depositsOutOf(account, latest.atMillis)
     }
 
     /**
@@ -210,7 +269,8 @@ data class Snapshot(
      * so the difference is the change typed, and the balance shown right after is [wanted].
      */
     fun correction(account: Account, wanted: Long, atMillis: Long): BalanceAdjustment {
-        val later = bills.filter { it.atMillis > atMillis }.sumOf { effectOn(it, account) } + depositsInto(account, atMillis)
+        val later = bills.filter { it.atMillis > atMillis }.sumOf { effectOn(it, account) } +
+            depositsInto(account, atMillis) - depositsOutOf(account, atMillis)
         return BalanceAdjustment(accountId = account.id, atMillis = atMillis, beforeCents = balance(account) - later, afterCents = wanted - later)
     }
 
@@ -258,6 +318,10 @@ fun Iterable<Bill>.totals(): Totals {
 
 fun List<Bill>.inRange(range: DateRange): List<Bill> = filter { it.date in range }
 
+/** The bills Home, Reports, Calendar and the widgets count: those after [today] only when Include future bills is on. */
+fun List<Bill>.counted(includeFuture: Boolean, today: LocalDate): List<Bill> =
+    if (includeFuture) this else filter { it.date <= today }
+
 data class BudgetStatus(
     val budgetCents: Long,
     val spentCents: Long,
@@ -301,13 +365,13 @@ object Stats {
     fun carriedBalance(bills: List<Bill>, end: LocalDate): Long =
         bills.filter { it.date <= end }.totals().balance
 
-    /** Units an average divides by. The current period counts only what has elapsed. */
-    fun averageUnits(period: Period, range: DateRange, today: LocalDate): Long {
+    /**
+     * Units an average divides by. The current period counts only what has elapsed: of a year, the
+     * accounting months begun by [today].
+     */
+    fun averageUnits(period: Period, range: DateRange, today: LocalDate, rules: PeriodRules = PeriodRules()): Long {
         if (period is Period.Year) {
-            return when {
-                today.year == period.year -> today.monthValue.toLong()
-                else -> 12
-            }
+            return if (today in range) ChronoUnit.MONTHS.between(YearMonth.of(period.year, 1), rules.monthOf(today)) + 1 else 12
         }
         val end = if (today in range) today else range.endInclusive
         return ChronoUnit.DAYS.between(range.start, end) + 1
@@ -319,16 +383,16 @@ object Stats {
     /** One step of a trend: its label under the chart, its total, and the day it starts on. */
     data class Point(val label: String, val cents: Long, val date: LocalDate)
 
-    /** Monthly points for a year, daily points otherwise. Income or expenses only. */
-    fun trend(bills: List<Bill>, period: Period, range: DateRange, type: Int): List<Point> {
+    /** Monthly points for a year, one per accounting month as [rules] place them; daily points otherwise. Income or expenses only. */
+    fun trend(bills: List<Bill>, period: Period, range: DateRange, type: Int, rules: PeriodRules = PeriodRules()): List<Point> {
         val matching = bills.filter { it.type == type && it.date in range }
         if (period is Period.Year) {
-            val byMonth = matching.groupBy { it.date.monthValue }
+            val byMonth = matching.groupBy { rules.monthOf(it.date).monthValue }
             return (1..12).map { month ->
                 Point(
                     java.time.Month.of(month).getDisplayName(TextStyle.SHORT, Locale.ENGLISH),
                     byMonth[month].orEmpty().sumOf { it.baseCents },
-                    LocalDate.of(period.year, month, 1),
+                    rules.monthRange(YearMonth.of(period.year, month)).start,
                 )
             }
         }

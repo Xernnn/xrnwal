@@ -5,10 +5,15 @@ import com.xern.xrnwal.data.BillType
 import com.xern.xrnwal.data.Category
 import com.xern.xrnwal.data.Insights
 import com.xern.xrnwal.data.Snapshot
+import com.xern.xrnwal.data.Stats
+import com.xern.xrnwal.data.counted
+import com.xern.xrnwal.data.inRange
+import com.xern.xrnwal.data.totals
 import com.xern.xrnwal.domain.DateRange
 import com.xern.xrnwal.domain.Period
 import com.xern.xrnwal.domain.PeriodRules
 import com.xern.xrnwal.ui.compact
+import com.xern.xrnwal.ui.rangeCells
 import com.xern.xrnwal.ui.scaleTop
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -151,5 +156,51 @@ class InsightsTest {
         assertEquals("-3.9k", compact(-389_000))
         assertEquals("165k", compact(16_500_000))
         assertEquals("1.5m", compact(150_000_000))
+    }
+
+    @Test
+    fun aYearIsTwelveAccountingMonthsAsHomeAndTheMonthChartsCountThem() {
+        // Months from the 25th: 2026's January runs from 25 January to 24 February, its December to 24
+        // January 2027. The Year view counted calendar months and the calendar year.
+        val late = PeriodRules(startDay = 25)
+        val year = Period.Year(2026)
+        val range = year.range(late)
+        assertEquals(DateRange(LocalDate.of(2026, 1, 25), LocalDate.of(2027, 1, 24)), range)
+        val bills = listOf(
+            bill(LocalDate.of(2026, 1, 10), 1_000), // December 2025's
+            bill(LocalDate.of(2026, 2, 10), 2_000), // January's
+            bill(LocalDate.of(2026, 2, 26), 4_000), // February's
+            bill(LocalDate.of(2027, 1, 10), 8_000), // December's
+        )
+        val points = Stats.trend(bills, year, range, BillType.EXPENSE, late)
+        assertEquals(listOf(2_000L, 4_000L) + List(9) { 0L } + 8_000L, points.map { it.cents })
+        assertEquals(LocalDate.of(2026, 1, 25), points[0].date)
+        // Its points add up to the year's total, and its months are those of the month charts.
+        assertEquals(bills.inRange(range).totals().expense, points.sumOf { it.cents })
+        assertEquals(Insights.flows(bills, Insights.window(year, range, late), late).map { it.expense }, points.map { it.cents })
+        // The average divides by the accounting months begun: 20 November is still October's.
+        assertEquals(10L, Stats.averageUnits(year, range, LocalDate.of(2026, 11, 20), late))
+        assertEquals(11L, Stats.averageUnits(year, range, LocalDate.of(2026, 11, 25), late))
+        assertEquals(11, Insights.elapsed(year, range, LocalDate.of(2026, 11, 25), 12, late))
+        // From the 1st, as the defaults have it, a year is the calendar's.
+        assertEquals(DateRange(LocalDate.of(2026, 1, 1), LocalDate.of(2026, 12, 31)), year.range(rules))
+    }
+
+    @Test
+    fun calendarPagesAreAccountingMonthsAndFutureBillsCountOnlyWhenIncluded() {
+        // December from the 25th, counted in the month it ends in, is 25 November to 24 December, a
+        // Wednesday to a Thursday. The page drew 1 to 31 December.
+        val late = PeriodRules(startDay = 25, belonging = com.xern.xrnwal.domain.Belonging.END_MONTH)
+        val weeks = rangeCells(late.monthRange(YearMonth.of(2026, 12)), DayOfWeek.MONDAY)
+        val days = weeks.flatten().filterNotNull()
+        assertEquals(LocalDate.of(2026, 11, 25), days.first())
+        assertEquals(LocalDate.of(2026, 12, 24), days.last())
+        assertEquals(30, days.size)
+        assertEquals(listOf(null, null, LocalDate.of(2026, 11, 25)), weeks.first().take(3))
+        assertEquals(listOf(LocalDate.of(2026, 12, 24), null, null, null), weeks.last().drop(3))
+        // Include future bills off: Reports and Calendar leave tomorrow's out, as Home does.
+        val bills = listOf(bill(today, 1_000), bill(today.plusDays(1), 2_000))
+        assertEquals(bills, bills.counted(includeFuture = true, today = today))
+        assertEquals(bills.take(1), bills.counted(includeFuture = false, today = today))
     }
 }

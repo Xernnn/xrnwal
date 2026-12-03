@@ -18,12 +18,18 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-data class ServerLogin(val address: String, val user: String, val password: String)
+/** [password] holds a device login ([DeviceLogin]) in its place when the phone has one. */
+data class ServerLogin(val address: String, val user: String, val password: String) {
+    val token: String? get() = DeviceLogin.of(password)
+
+    /** Whether it lacks what signing in needs: a password, and a user name unless it is a device login. */
+    val incomplete: Boolean get() = password.isEmpty() || (user.isEmpty() && token == null)
+}
 
 /** Talks to server/xrnwal-sync.py. Every call blocks, so run them off the main thread. */
 class HomeServer(private val login: ServerLogin, private val device: String) : SyncServer {
-    private val auth = "Basic " +
-        Base64.getEncoder().encodeToString("${login.user}:${login.password}".toByteArray())
+    private val auth = login.token?.let { "Bearer $it" }
+        ?: ("Basic " + Base64.getEncoder().encodeToString("${login.user}:${login.password}".toByteArray()))
     private val json = Json { ignoreUnknownKeys = true }
 
     private fun <T> request(

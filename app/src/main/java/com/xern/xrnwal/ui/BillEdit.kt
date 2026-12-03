@@ -205,6 +205,8 @@ fun BillEditScreen(id: Long, date: Long, initialType: Int) {
     }
     var tagIds by remember { mutableStateOf(if (existing != null) s.tagIdsOf(existing.id) else emptyList()) }
     var inBudget by remember { mutableStateOf(existing?.inBudget ?: true) }
+    // The bill as stored, or as a swap of its accounts left it: saving keeps its rate and fixed amount where they still fit.
+    var basis by remember { mutableStateOf(existing) }
     val undo = LocalBillUndo.current
     val budgetTick = rememberTick()
 
@@ -225,6 +227,25 @@ fun BillEditScreen(id: Long, date: Long, initialType: Int) {
 
     // The page closes only after the write, so a second tap can arrive first and record the bill twice.
     var saving by remember { mutableStateOf(false) }
+
+    /** The page as a bill of [type], valued as it will be saved. */
+    fun draft(type: Int, cents: Long): Bill = Bill(
+        id = existing?.id ?: 0,
+        ledgerId = ledgerId,
+        type = type,
+        categoryId = if (type == BillType.TRANSFER) null else categoryId,
+        accountId = accountId,
+        toAccountId = if (type == BillType.TRANSFER) toAccountId else null,
+        amountCents = cents,
+        currency = currency,
+        rate = basis?.takeIf { it.currency == currency }?.rate ?: s.rate(currency),
+        feeCents = if (type == BillType.TRANSFER) feeCents else 0,
+        note = note.trim(),
+        photo = photo,
+        atMillis = BillCsv.millisOf(at),
+        inBudget = inBudget,
+        recurringId = existing?.recurringId,
+    ).let { it.copy(toAmountCents = s.fixedAmount(it, before = basis)) }
 
     fun save() {
         if (saving) return
@@ -247,24 +268,7 @@ fun BillEditScreen(id: Long, date: Long, initialType: Int) {
                 return
             }
         }
-        val rate = if (existing != null && existing.currency == currency) existing.rate else s.rate(currency)
-        val bill = Bill(
-            id = existing?.id ?: 0,
-            ledgerId = ledgerId,
-            type = tab,
-            categoryId = if (tab == BillType.TRANSFER) null else categoryId,
-            accountId = accountId,
-            toAccountId = if (tab == BillType.TRANSFER) toAccountId else null,
-            amountCents = cents,
-            currency = currency,
-            rate = rate,
-            feeCents = if (tab == BillType.TRANSFER) feeCents else 0,
-            note = note.trim(),
-            photo = photo,
-            atMillis = BillCsv.millisOf(at),
-            inBudget = inBudget,
-            recurringId = existing?.recurringId,
-        ).let { it.copy(toAmountCents = s.fixedAmount(it, before = existing)) }
+        val bill = draft(tab, cents)
         saving = true
         scope.launch {
             repo.saveBill(bill, tagIds)
@@ -310,9 +314,17 @@ fun BillEditScreen(id: Long, date: Long, initialType: Int) {
                     onFrom = { dialog = "from" },
                     onTo = { dialog = "to" },
                     onSwap = {
-                        val previous = accountId
-                        accountId = toAccountId
-                        toAccountId = previous
+                        // The currency and what was fixed go with the accounts (Snapshot.swapped).
+                        val cents = Calculator.cents(amount)?.coerceAtLeast(0) ?: 0
+                        val turned = s.swapped(draft(BillType.TRANSFER, cents))
+                        accountId = turned.accountId
+                        toAccountId = turned.toAccountId
+                        if (turned.currency != currency) {
+                            currency = turned.currency
+                            if (cents > 0) amount = Calculator.format(Money.fromCents(turned.amountCents))
+                            feeCents = turned.feeCents
+                        }
+                        basis = turned
                     },
                 )
             } else {

@@ -279,8 +279,20 @@ data class SavingsPlan(
     val repetitions: Int = 12,
     val accountId: Long? = null,
     val note: String = "",
+    /**
+     * The account its deposits come out of, as a transfer's paying account. Each deposit keeps the one
+     * it came out of ([SavingsDeposit.fromAccountId]), so choosing another later moves no earlier one.
+     */
+    val fromAccountId: Long? = null,
 ) {
     val planType: SavingsType get() = SavingsType.valueOf(type)
+
+    /** A deposit into an account has to come out of another, or it makes that money from nothing. */
+    val needsPayingAccount: Boolean get() = accountId != null && fromAccountId == null
+
+    /** A deposit of [cents] at [atMillis], out of the paying account. */
+    fun deposit(cents: Long, atMillis: Long) =
+        SavingsDeposit(planId = id, amountCents = cents, atMillis = atMillis, fromAccountId = fromAccountId)
     val rule: RepeatRule get() = RepeatRule(RepeatKind.valueOf(repeatKind), repeatValue)
     val start: LocalDate get() = LocalDate.ofEpochDay(startEpochDay)
 
@@ -300,6 +312,11 @@ data class SavingsDeposit(
     val planId: Long,
     val amountCents: Long,
     val atMillis: Long,
+    /**
+     * The account it came out of. Null for one made before deposits came out of an account: it still
+     * adds to the receive account alone, as it did when it was made.
+     */
+    val fromAccountId: Long? = null,
 )
 
 /**

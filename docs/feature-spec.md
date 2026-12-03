@@ -75,6 +75,10 @@ twice.
   are selectable only through recurring items.
 - Transfer: one card with Payment account and Receive account side by side, each a 54 dp square
   button (+ until an account is chosen, then its logo with its name below), a swap between them.
+  A transfer is typed in its paying account's currency. Swapping the accounts takes the currency
+  across too: the amount becomes what the receiving account got and the amount paid becomes what
+  the new receiving account gets, at the same exchange, so the new paying account isn't left to
+  float with the rates. A transfer typed in a third currency swaps only its accounts.
   The tag button and a Fee chip (requires an account first, tip: "Please select an account") sit
   above the keypad, the chip reading "Fee $3" once a fee is set.
 
@@ -89,14 +93,16 @@ Transfers appear in account history as "From >> To" and count in neither expense
 ## Reports
 
 - Period picker with Custom. Filter sheet: tags, ledgers, accounts; reset and confirm.
+- Months are accounting months (Start of Month) and a year is twelve of them, January's to
+  December's, as on Home and the widgets. Future bills count only with Include future bills on.
 - Trend line chart with average line. Switch Expenses/Income.
   - Two looks, switched by the >< button beside Expenses/Income (lit when fitted) and kept across
     restarts. It opens fitted to the card, every point at once, labelled on a pattern of dates that
     fits (1, 4, 7...; 1, 8, 15, 22; 1, 11, 21; month starts; a month's 1st reads as its name). The
     other look scrolls sideways at 38 dp a point, as the reference's does. Tap a point, or hold and
     drag along the line, for its date and figure.
-  - Month view: daily points. Year view: monthly points.
-  - Average = total / elapsed units (days in month, months so far this year).
+  - Month view: daily points. Year view: monthly points, one per accounting month.
+  - Average = total / elapsed units (days in month, accounting months so far this year).
   - Use calendar days. The original computes days from hours, so a month containing the DST change
     comes out one day short (October 2026 divides by 30). Do not reproduce that.
 - Category ranking: pie, then ranked rows (name, %, amount, bill count, bar), top 5 with expand.
@@ -165,7 +171,12 @@ all data.
 
 ### Savings Plan
 
-Types: Fixed, Increment, Flexible. Fields: icon, name, target, currency, receive account, notes.
+Types: Fixed, Increment, Flexible. Fields: icon, name, target, currency, receive account, pay from
+account, notes. A deposit moves its amount out of the pay from account into the receive account,
+like a transfer, at today's rate where a currency differs; one into an account asks for the account
+it comes out of first, which the plan's page can change for later deposits. A deposit made before
+deposits came out of an account (1.1.2 and earlier) is kept as it was, adding to the receive account
+alone.
 - Fixed: start, end (derived), period, repetitions, amount per repetition = target / repetitions.
 - Increment: starting amount, each deposit adds the starting amount; target = start x n(n+1)/2.
   Weekly 52 from 10 gives 13780. Schedule screen lists each date and deposit.
@@ -311,8 +322,9 @@ With no budget (or budgets off) both compare with the month's income; with neith
 income and balance and an empty bar. A Month placed under 0.7.0's Pace · Month · Dark carries on as
 Month. Every widget opens the app when tapped, and its + opens a new bill. The figures use the Home
 header's rules for the active ledger, future bills, carryover and start of month, and count the
-budget as the budget card does. They redraw after any change, including any setting, hourly, and when a widget is
-resized, at its new size. While an app lock is set, amounts are dots and the charts are drawn empty,
+budget as the budget card does. They redraw after any change, including any setting, hourly, at
+midnight (an alarm that doesn't wake the phone), when the clock or time zone is changed, and when a
+widget is resized, at its new size. While an app lock is set, amounts are dots and the charts are drawn empty,
 and the + still works because the new bill page opens behind the lock screen.
 
 ### Currencies
@@ -326,7 +338,9 @@ On/off plus three strengths.
 ## Calendar
 
 Month grid with arrows; each day shows expense and income totals; month totals; selected day's
-bills; + adds a bill on that date.
+bills; + adds a bill on that date. A page is an accounting month (Start of Month), so with months
+from the 25th a page runs from a 25th to the next 24th, and future bills show only with Include
+future bills on, as on Home.
 
 ## Multi-currency rules
 
@@ -353,11 +367,18 @@ automatic syncing, last sync time, sync photo, and sync now. Earlier copies and 
 
 The phone sends its whole wallet as one document, a few seconds after any change and when the app
 opens. If it can't reach the server it retries by itself, and it checks every 6 hours as well. Every
-copy the server replaces is kept: the last 20, and the first of each day for 60 days.
+copy the server replaces is kept: the last 20, and the first of each day for 60 days. Earlier copies
+lists each of them once, newest first, even where a rollback on the server made two share a number.
 
 A password the server turns down is not sent again by itself: no change, opening or 6-hourly check
 syncs until the password is entered again under "Sign in again", which keeps the server and the copy
-this phone matched. After "too many wrong passwords" it waits out the server's 15 minutes. Each try
+this phone matched.
+
+A device login (`xrndev_…`, made on the server with xrn-device) can stand in for the password:
+pasted under "Device login", in the password box when connecting (no user name needed) or under
+"Sign in again". It is tried, then kept in the password's place, encrypted the same way, and sent as
+`Authorization: Bearer`; the password is forgotten. Refused, it reads "Wrong device login."; made
+for other services only, "This device login doesn't reach xrnwal." After "too many wrong passwords" it waits out the server's 15 minutes. Each try
 would count as one more wrong password, and ten lock the phone's address out.
 
 - The app lock never leaves the phone. Taking a copy from the server keeps this phone's own lock, so
