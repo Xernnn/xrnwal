@@ -91,6 +91,36 @@ class AppLockTest {
         assertEquals("From the server", now.nickname)
         assertEquals(listOf<Any?>(3L, true, true, 7L), listOf(now.activeLedger, now.hideAmounts, now.trendScroll, now.lastAccountId))
     }
+
+    @Test
+    fun theServersCopyNamesTheLedgerHomeShowedWhenAChangeLastWentUp() {
+        val store = SettingsStore(MemoryPrefs())
+        val reader = Json { ignoreUnknownKeys = true }
+        // Home on a second ledger (a trip): the copy said 0, so xrnhub counted every ledger.
+        store.update { it.copy(activeLedger = 3) }
+        val before = store.export()
+        assertEquals(0L, reader.decodeFromString<Settings>(before).homeLedger)
+
+        // As a change goes up, the copy takes it, under a name the apps before this one ignore.
+        assertTrue(store.shareHomeLedger())
+        val sent = store.export()
+        assertTrue(sent, "\"homeLedger\":3" in sent)
+        assertEquals(0L, reader.decodeFromString<Settings>(sent).activeLedger)
+        assertFalse("nothing new to send", store.shareHomeLedger())
+        assertEquals(sent, store.export())
+
+        // A switch back to All ledgers alone changes nothing the server holds until the next change.
+        store.update { it.copy(activeLedger = 0) }
+        assertEquals(sent, store.export())
+
+        // Taking a copy takes what it says Home showed, and leaves this phone's Home where it is.
+        store.update { it.copy(activeLedger = 3) }
+        store.restore(json.encodeToString(Settings(nickname = "From the server", homeLedger = 5)))
+        assertEquals(listOf(3L, 5L), listOf(store.settings.value.activeLedger, store.settings.value.homeLedger))
+        // A copy from an older app names none: all ledgers.
+        store.restore("{\"nickname\":\"Older\"}")
+        assertEquals(0L, store.settings.value.homeLedger)
+    }
 }
 
 class LockSecretTest {

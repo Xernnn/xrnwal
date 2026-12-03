@@ -69,6 +69,13 @@ data class Settings(
     val trendScroll: Boolean = false,
     /** The account of the expense or income recorded last, which a new bill starts on. */
     val lastAccountId: Long? = null,
+    /**
+     * The ledger Home showed ([activeLedger]) when this phone last sent a change to the server, for
+     * xrnhub to count what Home counts. Unlike [activeLedger] it is in the server's copy, taken from
+     * it with the rest, and set only as a change goes up ([sharingHomeLedger]), so a switch of
+     * ledger alone sends nothing. Older apps ignore it, as they ignore any setting they lack.
+     */
+    val homeLedger: Long = ALL_LEDGERS,
 ) {
     val moneyFormat: MoneyFormat
         get() = MoneyFormat(SeparatorStyle.entries[separators], DecimalMode.entries[decimals])
@@ -131,6 +138,9 @@ data class Settings(
         lastAccountId = other.lastAccountId,
     )
 
+    /** Before a change goes up to the server: its copy names the ledger Home shows now. */
+    fun sharingHomeLedger(): Settings = copy(homeLedger = activeLedger)
+
     companion object {
         const val THEME_LIGHT = 0
         const val THEME_DARK = 1
@@ -160,7 +170,8 @@ class SettingsStore(private val prefs: SharedPreferences) {
 
     /**
      * What a backup file and the server's copy hold: everything but the app lock and the view
-     * ([Settings.withViewOf]), which belong to this phone.
+     * ([Settings.withViewOf]), which belong to this phone. The ledger Home showed when a change last
+     * went up is in it, as [Settings.homeLedger].
      */
     fun export(): String = json.encodeToString(state.value.withoutLock().withViewOf(Settings()))
 
@@ -168,6 +179,13 @@ class SettingsStore(private val prefs: SharedPreferences) {
     fun restore(text: String) {
         val restored = json.decodeFromString<Settings>(text)
         update { restored.withLockOf(it).withViewOf(it) }
+    }
+
+    /** See [Settings.sharingHomeLedger]. True when that changed what [export] holds. */
+    fun shareHomeLedger(): Boolean {
+        val before = state.value.homeLedger
+        update { it.sharingHomeLedger() }
+        return state.value.homeLedger != before
     }
 
     private companion object {
