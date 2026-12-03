@@ -46,9 +46,13 @@ with a job), and the widgets from the made-up month in `ui/WidgetPreviews.kt`, w
 - **Bills:** expenses, income and transfers between accounts, with fees, tags, notes, photos and
   future dates. The keypad adds up sums as you type. Tap a bill to change it, or hold it to edit it,
   add it again today or delete it; Undo brings a deleted bill back for a few seconds. A new bill
-  starts on the account the last one was recorded on.
+  starts on the account the last one was recorded on. Save an everyday bill as a template ("Coffee
+  $5.50, Everyday, Food") and it fills the add page with one tap from the row along its top, or from
+  the app icon's long-press menu. A photo comes from the camera or the gallery. A bill in another
+  currency shows what it comes to in the base as it is typed ("≈ A$97.71" under ₫1.700.000).
 - **Home and Calendar:** expenses, income and balance for one ledger or all of them, by week, month,
-  year or a range of your own, with search, a budget card and checklists. Calendar shows each day's
+  year or a range of your own, with search, a budget card and checklists. Under Today, Upcoming
+  lists what recurring bills record in the next seven days, with their total. Calendar shows each day's
   totals. Months follow your start of month, a year is twelve of them, and future bills count only
   with Include future bills on, here, in Reports and on the widgets alike.
 - **Reports:** by week, month, year or range, with a filter by tag, ledger and account. A trend line
@@ -111,7 +115,7 @@ accepts `https://` addresses.
 ## Build and test
 
 ```sh
-./gradlew :app:testDebugUnitTest      # 212 unit tests
+./gradlew :app:testDebugUnitTest      # 224 unit tests
 ANDROID_USER_HOME=$HOME/.android ./gradlew :app:assembleRelease   # app/build/outputs/apk/release/app-release.apk
 adb install -r app/build/outputs/apk/release/app-release.apk
 ANDROID_USER_HOME=$HOME/.android ./gradlew :app:assembleDebug     # app/build/outputs/apk/debug/app-debug.apk
@@ -170,7 +174,7 @@ what it did.
 
 - One phone at a time in practice: two phones editing at once get asked which copy to keep, they
   don't merge.
-- English only; no camera on bills (the photo picker instead); no voice entry.
+- English only; no voice entry.
 - Biometric unlock and Recents on HyperOS haven't been tested ([docs/status.md](docs/status.md)).
 - The bank and wallet logos in `res/drawable-nodpi/logo_*` (Investment apart) are their owners'
   trademarks, used only to label your own accounts. The app is not affiliated with any of them.
@@ -183,13 +187,14 @@ follows its screens, flows and words, without its mascot, notebook covers, key d
 
 - **Added:** sync to your own server with Earlier copies and Disconnect, asking before anything
   is overwritten; Reports' spending pace, daily calendar and twelve-month charts; the budget switch
-  on the add page.
+  on the add page; Upcoming on Home; the base amount under a foreign one as it is typed.
 - **Done differently:** a tap on a bill opens its editor (one tap, not two); swipes only turn
   pages and a bill is deleted by holding it; Balance Correction asks for the real balance and keeps
   a correction, where Money Manager only checks its stored balance; averages use calendar days, so a
-  month with the daylight-saving change isn't a day short; one font; five accent colours instead of
+  month with the daylight-saving change isn't a day short; templates (its Bookmarks) sit along the
+  add page's top and in the app icon's menu, a tap filling the page; one font; five accent colours instead of
   whole themes; widgets of its own design.
-- **Missing:** the other 12 languages, the camera, voice entry, Google Drive sync (replaced), and
+- **Missing:** the other 12 languages, voice entry, Google Drive sync (replaced), and
   Rate, Share, Feedback, More Apps and Restore Purchase.
 
 [docs/status.md](docs/status.md) has the full list, how the comparison was made, and what moving
