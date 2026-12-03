@@ -96,6 +96,7 @@ class MainActivity : FragmentActivity() {
     private fun receive(intent: Intent?) {
         if (intent?.action == ACTION_ADD_BILL) {
             addBillTemplate = intent.getLongExtra(TemplateShortcuts.EXTRA_TEMPLATE, 0L)
+            if (addBillTemplate != 0L) TemplateShortcuts.used(this, addBillTemplate)
             addBillRevision++
         }
         if (intent?.action != Intent.ACTION_SEND) return

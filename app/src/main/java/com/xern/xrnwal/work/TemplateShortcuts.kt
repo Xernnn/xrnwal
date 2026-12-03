@@ -31,12 +31,19 @@ object TemplateShortcuts {
     fun chosen(templates: List<BillTemplate>, locked: Boolean, room: Int = MOST): List<BillTemplate> =
         if (locked) emptyList() else templates.sortedWith(compareBy({ it.sort }, { it.id })).take(room.coerceIn(0, MOST))
 
+    private fun id(template: Long) = "template-$template"
+
+    /** Tells the launcher a shortcut was taken, which it uses to rank the app's shortcuts. */
+    fun used(context: Context, template: Long) {
+        runCatching { ShortcutManagerCompat.reportShortcutUsed(context, id(template)) }
+    }
+
     fun publish(context: Context, snapshot: Snapshot, locked: Boolean) {
         val room = runCatching { ShortcutManagerCompat.getMaxShortcutCountPerActivity(context) }.getOrDefault(MOST)
         val shortcuts = chosen(snapshot.templates, locked, room).map { template ->
             val label = snapshot.templateLabel(template)
             val icon = if (template.type == BillType.TRANSFER) "🪙" else snapshot.categoryById[template.categoryId]?.icon
-            ShortcutInfoCompat.Builder(context, "template-${template.id}")
+            ShortcutInfoCompat.Builder(context, id(template.id))
                 .setShortLabel(label)
                 .setLongLabel(label)
                 .setIcon(IconCompat.createWithResource(context, icon?.let(Art::drawable) ?: R.mipmap.ic_launcher))
