@@ -166,7 +166,7 @@ object BillCsv {
                     else -> "Expense"
                 },
                 (parent ?: category)?.name.orEmpty(),
-                if (parent != null) category?.name.orEmpty() else "",
+                if (parent != null) category.name else "",
                 Money.fromCents(bill.amountCents).toPlainString(),
                 bill.currency,
                 bill.rate.toString(),
