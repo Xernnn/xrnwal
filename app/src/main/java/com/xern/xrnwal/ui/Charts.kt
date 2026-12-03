@@ -169,7 +169,7 @@ fun PaceCard(period: Period, bills: List<Bill>, rules: PeriodRules, today: Local
     var chosen by remember(period) { mutableStateOf<Int?>(null) }
     val at = (chosen ?: (elapsed - 1)).coerceIn(0, elapsed - 1)
     val monthly = period is Period.Year
-    val stepLabel = if (monthly) monthName(YearMonth.of((period as Period.Year).year, at + 1)) else Dates.short(range.start.plusDays(at.toLong()))
+    val stepLabel = if (monthly) monthName(YearMonth.of(period.year, at + 1)) else Dates.short(range.start.plusDays(at.toLong()))
     val nowLabel = period.label(rules, today)
     val thenLabel = before.label(rules, today)
 

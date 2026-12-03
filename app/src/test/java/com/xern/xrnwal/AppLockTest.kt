@@ -52,6 +52,7 @@ class MemoryPrefs : SharedPreferences {
 
 class AppLockTest {
     private val json = Json { encodeDefaults = true }
+    private val lenient = Json { ignoreUnknownKeys = true }
 
     @Test
     fun aBackupFileLeavesTheLockOutAndRestoringOneKeepsThisPhones() {
@@ -59,7 +60,7 @@ class AppLockTest {
         store.update { it.copy(nickname = "Xern", pinHash = "pinhash", patternHash = "patternhash", lockSalt = "salt", biometric = true) }
         val file = store.export()
         listOf("pinhash", "patternhash", "salt").forEach { assertFalse("$it in $file", it in file) }
-        val read = Json { ignoreUnknownKeys = true }.decodeFromString<Settings>(file)
+        val read = lenient.decodeFromString<Settings>(file)
         assertFalse(read.locked)
         assertEquals("Xern", read.nickname)
 
