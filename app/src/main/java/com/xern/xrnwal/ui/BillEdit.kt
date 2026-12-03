@@ -106,6 +106,8 @@ import com.xern.xrnwal.data.Bill
 import com.xern.xrnwal.data.BillCsv
 import com.xern.xrnwal.data.BillTemplate
 import com.xern.xrnwal.data.fill
+import com.xern.xrnwal.data.baseEstimate
+import com.xern.xrnwal.data.knownRate
 import com.xern.xrnwal.data.templateLabel
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -528,13 +530,26 @@ fun BillEditScreen(id: Long, date: Long, initialType: Int, template: Long = 0) {
                     )
                     Column(horizontalAlignment = Alignment.End) {
                         AmountText(amount, settings.moneyFormat)
-                        Text(
-                            currency,
-                            Modifier.clickable { dialog = "currency" },
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontSize = 13.sp,
-                            textDecoration = TextDecoration.Underline,
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            // What a foreign amount comes to in the base, at the rate the bill will be saved at.
+                            val rate = basis?.takeIf { it.currency == currency }?.rate ?: s.knownRate(currency)
+                            baseEstimate(amount, currency, settings.baseCurrency, rate)?.let {
+                                Text(
+                                    "≈ ${f.money(it)}",
+                                    Modifier.padding(end = 8.dp),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontSize = 13.sp,
+                                    maxLines = 1,
+                                )
+                            }
+                            Text(
+                                currency,
+                                Modifier.clickable { dialog = "currency" },
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 13.sp,
+                                textDecoration = TextDecoration.Underline,
+                            )
+                        }
                     }
                 }
                 Spacer(Modifier.height(17.dp))
