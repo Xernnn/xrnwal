@@ -302,6 +302,10 @@ fun Iterable<Bill>.totals(): Totals {
 
 fun List<Bill>.inRange(range: DateRange): List<Bill> = filter { it.date in range }
 
+/** The bills Home, Reports, Calendar and the widgets count: those after [today] only when Include future bills is on. */
+fun List<Bill>.counted(includeFuture: Boolean, today: LocalDate): List<Bill> =
+    if (includeFuture) this else filter { it.date <= today }
+
 data class BudgetStatus(
     val budgetCents: Long,
     val spentCents: Long,
@@ -345,13 +349,13 @@ object Stats {
     fun carriedBalance(bills: List<Bill>, end: LocalDate): Long =
         bills.filter { it.date <= end }.totals().balance
 
-    /** Units an average divides by. The current period counts only what has elapsed. */
-    fun averageUnits(period: Period, range: DateRange, today: LocalDate): Long {
+    /**
+     * Units an average divides by. The current period counts only what has elapsed: of a year, the
+     * accounting months begun by [today].
+     */
+    fun averageUnits(period: Period, range: DateRange, today: LocalDate, rules: PeriodRules = PeriodRules()): Long {
         if (period is Period.Year) {
-            return when {
-                today.year == period.year -> today.monthValue.toLong()
-                else -> 12
-            }
+            return if (today in range) ChronoUnit.MONTHS.between(YearMonth.of(period.year, 1), rules.monthOf(today)) + 1 else 12
         }
         val end = if (today in range) today else range.endInclusive
         return ChronoUnit.DAYS.between(range.start, end) + 1
@@ -363,16 +367,16 @@ object Stats {
     /** One step of a trend: its label under the chart, its total, and the day it starts on. */
     data class Point(val label: String, val cents: Long, val date: LocalDate)
 
-    /** Monthly points for a year, daily points otherwise. Income or expenses only. */
-    fun trend(bills: List<Bill>, period: Period, range: DateRange, type: Int): List<Point> {
+    /** Monthly points for a year, one per accounting month as [rules] place them; daily points otherwise. Income or expenses only. */
+    fun trend(bills: List<Bill>, period: Period, range: DateRange, type: Int, rules: PeriodRules = PeriodRules()): List<Point> {
         val matching = bills.filter { it.type == type && it.date in range }
         if (period is Period.Year) {
-            val byMonth = matching.groupBy { it.date.monthValue }
+            val byMonth = matching.groupBy { rules.monthOf(it.date).monthValue }
             return (1..12).map { month ->
                 Point(
                     java.time.Month.of(month).getDisplayName(TextStyle.SHORT, Locale.ENGLISH),
                     byMonth[month].orEmpty().sumOf { it.baseCents },
-                    LocalDate.of(period.year, month, 1),
+                    rules.monthRange(YearMonth.of(period.year, month)).start,
                 )
             }
         }

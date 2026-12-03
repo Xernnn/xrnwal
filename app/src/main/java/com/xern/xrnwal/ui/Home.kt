@@ -43,13 +43,14 @@ import com.xern.xrnwal.data.BudgetStatus
 import com.xern.xrnwal.data.Ledger
 import com.xern.xrnwal.data.Seed
 import com.xern.xrnwal.data.Stats
+import com.xern.xrnwal.data.counted
 import com.xern.xrnwal.data.inRange
 import com.xern.xrnwal.data.totals
+import com.xern.xrnwal.domain.DateRange
 import com.xern.xrnwal.domain.Dates
 import com.xern.xrnwal.domain.Period
 import java.time.DayOfWeek
 import java.time.LocalDate
-import java.time.YearMonth
 
 @Composable
 fun HomeScreen() {
@@ -404,10 +405,12 @@ fun CalendarScreen() {
     val settings = prefs()
     val nav = LocalNav.current
     val today = LocalDate.now()
-    val months = rememberEndlessPages(YearMonth.from(today)) { month, steps -> month.plusMonths(steps.toLong()) }
+    val rules = settings.periodRules
+    // Accounting months, counted as Home counts them: future bills only with Include future bills on.
+    val months = rememberEndlessPages(rules.monthOf(today)) { month, steps -> month.plusMonths(steps.toLong()) }
     var selected by remember { mutableStateOf(today) }
     val ledgerId = s.activeLedger(settings)
-    val bills = remember(s, ledgerId) { s.inLedger(ledgerId) }
+    val bills = remember(s, ledgerId, settings.includeFuture, today) { s.inLedger(ledgerId).counted(settings.includeFuture, today) }
     val byDay = remember(bills) { bills.groupBy { it.date } }
 
     Page(
@@ -418,14 +421,14 @@ fun CalendarScreen() {
     ) {
         ArrowHeader(monthTitle(months.current), { months.turn(-1) }, { months.turn(1) })
         EndlessPager(months, Modifier.weight(1f).padding(top = 14.dp)) { month ->
-            CalendarPage(month, bills, byDay, selected) { selected = it }
+            CalendarPage(rules.monthRange(month), bills, byDay, selected) { selected = it }
         }
     }
 }
 
 @Composable
 private fun CalendarPage(
-    month: YearMonth,
+    range: DateRange,
     bills: List<Bill>,
     byDay: Map<LocalDate, List<Bill>>,
     selected: LocalDate,
@@ -436,7 +439,7 @@ private fun CalendarPage(
     val nav = LocalNav.current
     val today = LocalDate.now()
     val firstDay = DayOfWeek.of(prefs().firstDayOfWeek)
-    val monthBills = remember(bills, month) { bills.filter { YearMonth.from(it.date) == month } }
+    val monthBills = remember(bills, range) { bills.inRange(range) }
     val totals = remember(monthBills) { monthBills.totals() }
 
     Column(Modifier.fillMaxSize()) {
@@ -456,7 +459,7 @@ private fun CalendarPage(
                     }
                 }
                 Column(Modifier.padding(8.dp)) {
-                    monthCells(month, firstDay).forEach { week ->
+                    rangeCells(range, firstDay).forEach { week ->
                         Row(Modifier.fillMaxWidth()) {
                             week.forEach { date ->
                                 Box(Modifier.weight(1f).height(62.dp).padding(1.dp)) {

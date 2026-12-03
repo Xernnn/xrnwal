@@ -19,10 +19,10 @@ object Insights {
      * How many of [period]'s steps (days, or a year's months) have begun by [today]: all of them for a
      * period that's over, none for one still to come.
      */
-    fun elapsed(period: Period, range: DateRange, today: LocalDate, steps: Int): Int = when {
+    fun elapsed(period: Period, range: DateRange, today: LocalDate, steps: Int, rules: PeriodRules = PeriodRules()): Int = when {
         today < range.start -> 0
         today > range.endInclusive -> steps
-        else -> Stats.averageUnits(period, range, today).toInt().coerceIn(0, steps)
+        else -> Stats.averageUnits(period, range, today, rules).toInt().coerceIn(0, steps)
     }
 
     /** The twelve accounting months a period's month charts cover: a year's own, else those up to the period's last month. */

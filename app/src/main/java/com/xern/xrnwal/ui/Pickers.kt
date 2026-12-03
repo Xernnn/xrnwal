@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.xern.xrnwal.domain.DateRange
 import com.xern.xrnwal.domain.Period
 import com.xern.xrnwal.domain.PeriodRules
 import com.xern.xrnwal.domain.RepeatRule
@@ -84,9 +85,13 @@ fun monthTitle(month: YearMonth): String =
     month.format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale.ENGLISH))
 
 /** Weeks of a month as seven-slot rows, with nulls padding the first and last week. */
-fun monthCells(month: YearMonth, firstDay: DayOfWeek): List<List<LocalDate?>> {
-    val offset = (month.atDay(1).dayOfWeek.value - firstDay.value + 7) % 7
-    val cells = List(offset) { null } + (1..month.lengthOfMonth()).map { month.atDay(it) }
+fun monthCells(month: YearMonth, firstDay: DayOfWeek): List<List<LocalDate?>> =
+    rangeCells(DateRange(month.atDay(1), month.atEndOfMonth()), firstDay)
+
+/** Weeks of [range], an accounting month on Calendar, as seven-slot rows, with nulls padding the first and last week. */
+fun rangeCells(range: DateRange, firstDay: DayOfWeek): List<List<LocalDate?>> {
+    val offset = (range.start.dayOfWeek.value - firstDay.value + 7) % 7
+    val cells = List(offset) { null } + generateSequence(range.start) { it.plusDays(1) }.takeWhile { it <= range.endInclusive }
     return cells.chunked(7).map { week -> week + List(7 - week.size) { null } }
 }
 
