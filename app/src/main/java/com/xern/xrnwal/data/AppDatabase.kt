@@ -153,7 +153,7 @@ interface AppDao {
         Budget::class, Recurring::class, SavingsPlan::class, SavingsDeposit::class, Checklist::class,
         ChecklistItem::class, Reminder::class, CurrencyRate::class, BalanceAdjustment::class,
     ],
-    version = 5,
+    version = 6,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -162,7 +162,7 @@ abstract class AppDatabase : RoomDatabase() {
     companion object {
         fun build(context: Context): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, "wallet.db")
-                .addMigrations(ADD_RECURRING_OPTIONS, ADD_BALANCE_ADJUSTMENTS, ADD_REMINDER_START, ADD_ENTRY_OFFSETS)
+                .addMigrations(ADD_RECURRING_OPTIONS, ADD_BALANCE_ADJUSTMENTS, ADD_REMINDER_START, ADD_ENTRY_OFFSETS, ADD_DEPOSIT_ACCOUNTS)
                 .build()
 
         /** Version 2 gives recurring rules an interval, a budget switch and tags. */
@@ -214,6 +214,17 @@ abstract class AppDatabase : RoomDatabase() {
                         }
                     }
                 }
+            }
+        }
+
+        /**
+         * Version 6 lets savings deposits come out of an account. Deposits already there came out of
+         * none and stay so, and plans have no paying account until one is chosen.
+         */
+        val ADD_DEPOSIT_ACCOUNTS = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `SavingsPlan` ADD COLUMN `fromAccountId` INTEGER")
+                db.execSQL("ALTER TABLE `SavingsDeposit` ADD COLUMN `fromAccountId` INTEGER")
             }
         }
     }

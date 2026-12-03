@@ -174,6 +174,8 @@ fun AccountDetailScreen(id: Long) {
                 if (account.currency != f.base) ListRow("In ${f.base}", f.money(s.balanceInBase(account)))
                 val saved = s.depositsInto(account)
                 if (saved != 0L) ListRow("From savings plans", f.money(saved, account.currency), chevron = false)
+                val paid = s.depositsOutOf(account)
+                if (paid != 0L) ListRow("To savings plans", f.money(-paid, account.currency), chevron = false)
             }
             val adjustments = s.adjustmentsOf(id)
             if (history.isEmpty() && adjustments.isEmpty()) EmptyNote("No bills on this account")

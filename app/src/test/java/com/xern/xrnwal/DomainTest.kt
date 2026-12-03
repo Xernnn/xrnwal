@@ -1,6 +1,11 @@
 package com.xern.xrnwal
 
 import com.xern.xrnwal.data.Account
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonArray
+import androidx.sqlite.db.SupportSQLiteDatabase
+import com.xern.xrnwal.data.AppDatabase
 import com.xern.xrnwal.data.BalanceAdjustment
 import com.xern.xrnwal.data.Bill
 import com.xern.xrnwal.data.BillCsv
@@ -928,6 +933,65 @@ class DomainTest {
         // Within one currency nothing but the accounts changes.
         val home = now.copy(accounts = listOf(cash, cash.copy(id = 4, name = "Savings")))
         assertEquals(typed.copy(accountId = 4, toAccountId = 1, toAmountCents = null), home.swapped(typed.copy(toAccountId = 4, toAmountCents = null)))
+    }
+
+    @Test
+    fun aSavingsDepositMovesMoneyOutOfThePayingAccount() {
+        // A deposit raised the plan's receive account and nothing went down, so net assets grew by
+        // every deposit.
+        val everyday = Account(id = 1, name = "Everyday", currency = "AUD")
+        val saver = Account(id = 2, name = "Saver", currency = "AUD")
+        val holiday = SavingsPlan(id = 1, name = "Holiday", targetCents = 100_000, currency = "AUD", startEpochDay = 0, accountId = 2)
+        assertTrue(holiday.needsPayingAccount)
+        // One from before deposits came out of an account stays as it was: into Saver, out of nothing.
+        val before = SavingsDeposit(id = 1, planId = 1, amountCents = 10_000, atMillis = 1_000)
+        val paying = holiday.copy(fromAccountId = 1)
+        assertFalse(paying.needsPayingAccount)
+        val made = paying.deposit(5_000, atMillis = 2_000)
+        assertEquals(SavingsDeposit(planId = 1, amountCents = 5_000, atMillis = 2_000, fromAccountId = 1), made)
+        val s = Snapshot(accounts = listOf(everyday, saver), plans = listOf(paying), deposits = listOf(before, made.copy(id = 2)))
+        assertEquals(15_000L, s.balance(saver))
+        assertEquals(-5_000L, s.balance(everyday))
+        assertEquals(5_000L, s.depositsOutOf(everyday))
+        assertEquals(0L, s.depositsOutOf(saver))
+        // Net assets grew by the old deposit only: the new one moved money.
+        assertEquals(10_000L, s.netAssets().net)
+
+        // A correction counts what goes out after it, as it counts what comes in.
+        val correction = s.correction(everyday, 20_000, atMillis = 1_500)
+        assertEquals(25_000L, correction.afterCents)
+        assertEquals(20_000L, s.copy(adjustments = listOf(correction)).balance(everyday))
+        // One made after the deposit already holds it.
+        assertEquals(20_000L, s.copy(adjustments = listOf(s.correction(everyday, 20_000, atMillis = 2_500))).balance(everyday))
+
+        // A plan in another currency takes the paying account's own, at today's rate, as it adds to the receive one.
+        val dollars = s.copy(plans = listOf(paying.copy(currency = "USD")), rates = listOf(CurrencyRate("USD", 1.5)))
+        assertEquals(-7_500L, dollars.balance(everyday))
+        // A plan into no account needs no paying account: its deposits are a tally.
+        assertFalse(holiday.copy(accountId = null).needsPayingAccount)
+    }
+
+    @Test
+    fun theDatabaseUpgradeAddsTheColumnsTheNewSchemaHas() {
+        // Room checks the tables against the schema after an upgrade and stops the app on a mismatch.
+        val run = mutableListOf<String>()
+        val db = java.lang.reflect.Proxy.newProxyInstance(javaClass.classLoader, arrayOf(SupportSQLiteDatabase::class.java)) { _, method, args ->
+            if (method.name == "execSQL") run += args[0] as String
+            null
+        } as SupportSQLiteDatabase
+        AppDatabase.ADD_DEPOSIT_ACCOUNTS.migrate(db)
+        assertEquals(
+            listOf("ALTER TABLE `SavingsPlan` ADD COLUMN `fromAccountId` INTEGER", "ALTER TABLE `SavingsDeposit` ADD COLUMN `fromAccountId` INTEGER"),
+            run,
+        )
+        val schema = kotlinx.serialization.json.Json.parseToJsonElement(File("schemas/com.xern.xrnwal.data.AppDatabase/6.json").readText())
+        val entities = schema.jsonObject["database"]!!.jsonObject["entities"]!!.jsonArray.map { it.jsonObject }
+        for (table in listOf("SavingsPlan", "SavingsDeposit")) {
+            val fields = entities.single { it["tableName"]!!.jsonPrimitive.content == table }["fields"]!!.jsonArray.map { it.jsonObject }
+            val column = fields.single { it["columnName"]!!.jsonPrimitive.content == "fromAccountId" }
+            assertEquals(table, "INTEGER", column["affinity"]!!.jsonPrimitive.content)
+            assertEquals(table, "false", column["notNull"]?.jsonPrimitive?.content ?: "false")
+        }
     }
 
     @Test

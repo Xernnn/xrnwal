@@ -226,25 +226,40 @@ data class Snapshot(
      */
     fun depositsInto(account: Account, afterMillis: Long? = null): Long = plans.filter { it.accountId == account.id }.sumOf { plan ->
         val cents = deposits.filter { it.planId == plan.id && (afterMillis == null || it.atMillis > afterMillis) }.sumOf { it.amountCents }
-        if (plan.currency == account.currency) cents
-        else Money.convert(Money.convert(cents, rate(plan.currency)), 1.0 / rate(account.currency))
+        inAccount(cents, plan, account)
     }
+
+    /**
+     * What savings plan deposits have taken out of [account], the one each came out of, in its own
+     * currency. With [afterMillis], only what was taken after then. A deposit made before deposits came
+     * out of an account took nothing out.
+     */
+    fun depositsOutOf(account: Account, afterMillis: Long? = null): Long = plans.sumOf { plan ->
+        val cents = deposits.filter {
+            it.planId == plan.id && it.fromAccountId == account.id && (afterMillis == null || it.atMillis > afterMillis)
+        }.sumOf { it.amountCents }
+        inAccount(cents, plan, account)
+    }
+
+    private fun inAccount(cents: Long, plan: SavingsPlan, account: Account): Long =
+        if (cents == 0L || plan.currency == account.currency) cents
+        else Money.convert(Money.convert(cents, rate(plan.currency)), 1.0 / rate(account.currency))
 
     /** The corrections of [accountId]'s balance, newest first. */
     fun adjustmentsOf(accountId: Long): List<BalanceAdjustment> =
         adjustments.filter { it.accountId == accountId }.sortedWith(compareByDescending<BalanceAdjustment> { it.atMillis }.thenByDescending { it.id })
 
     /**
-     * The opening balance and every bill and deposit, or, once the balance has been corrected, the
-     * latest correction and only what came after it: bills dated before a correction, edited or added
-     * later, no longer move the balance, as the reference warns. A bill at the very moment of the
-     * correction was already in it.
+     * The opening balance and every bill and deposit, in or out, or, once the balance has been
+     * corrected, the latest correction and only what came after it: bills dated before a correction,
+     * edited or added later, no longer move the balance, as the reference warns. A bill at the very
+     * moment of the correction was already in it.
      */
     fun balance(account: Account): Long {
         val latest = adjustmentsOf(account.id).firstOrNull()
-            ?: return account.openingCents + bills.sumOf { effectOn(it, account) } + depositsInto(account)
+            ?: return account.openingCents + bills.sumOf { effectOn(it, account) } + depositsInto(account) - depositsOutOf(account)
         return latest.afterCents + bills.filter { it.atMillis > latest.atMillis }.sumOf { effectOn(it, account) } +
-            depositsInto(account, latest.atMillis)
+            depositsInto(account, latest.atMillis) - depositsOutOf(account, latest.atMillis)
     }
 
     /**
@@ -254,7 +269,8 @@ data class Snapshot(
      * so the difference is the change typed, and the balance shown right after is [wanted].
      */
     fun correction(account: Account, wanted: Long, atMillis: Long): BalanceAdjustment {
-        val later = bills.filter { it.atMillis > atMillis }.sumOf { effectOn(it, account) } + depositsInto(account, atMillis)
+        val later = bills.filter { it.atMillis > atMillis }.sumOf { effectOn(it, account) } +
+            depositsInto(account, atMillis) - depositsOutOf(account, atMillis)
         return BalanceAdjustment(accountId = account.id, atMillis = atMillis, beforeCents = balance(account) - later, afterCents = wanted - later)
     }
 
