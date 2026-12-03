@@ -24,12 +24,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
@@ -111,8 +113,9 @@ fun AppIconsScreen() {
                                 .clickable(enabled = index != current) { (context as? Activity)?.let { AppIcons.choose(it, index) } }
                                 .padding(8.dp),
                         ) {
+                            val resources = LocalResources.current
                             val picture = remember(choice) {
-                                ResourcesCompat.getDrawable(context.resources, choice.icon, context.theme)?.toBitmap(192, 192)?.asImageBitmap()
+                                ResourcesCompat.getDrawable(resources, choice.icon, context.theme)?.toBitmap(192, 192)?.asImageBitmap()
                             }
                             if (picture != null) Image(picture, choice.name, Modifier.fillMaxSize())
                         }
@@ -132,12 +135,13 @@ fun AppIconsScreen() {
 @Composable
 fun AppTile(size: Dp, modifier: Modifier = Modifier, choice: AppIcons.Choice? = null) {
     val context = LocalContext.current
+    val name = stringResource(R.string.app_name)
     val shown = choice ?: remember { AppIcons.choices[AppIcons.current(context)] }
     Box(
         modifier
             .size(size)
             .clip(RoundedCornerShape(percent = 24))
-            .semantics { contentDescription = context.getString(R.string.app_name) },
+            .semantics { contentDescription = name },
         contentAlignment = Alignment.Center,
     ) {
         Image(painterResource(shown.background), null, Modifier.requiredSize(size * 1.5f))

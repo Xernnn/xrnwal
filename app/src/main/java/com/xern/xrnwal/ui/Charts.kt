@@ -20,6 +20,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -454,7 +455,7 @@ private fun WeekdayBars(weekdays: List<DayOfWeek>, averages: Map<DayOfWeek, Long
 fun FlowCard(flows: List<Insights.Flow>, focus: YearMonth) {
     val f = fmt()
     if (flows.all { it.income == 0L && it.expense == 0L }) return
-    var chosen by remember(flows) { mutableStateOf(flows.indexOfFirst { it.month == focus }.coerceAtLeast(0)) }
+    var chosen by remember(flows) { mutableIntStateOf(flows.indexOfFirst { it.month == focus }.coerceAtLeast(0)) }
     val month = flows[chosen]
     ChartCard("Income and expenses", "${monthName(month.month)} ${month.month.year}") {
         Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -537,7 +538,7 @@ private fun DrawScope.monthLabels(months: List<YearMonth>, chosen: Int, slot: Fl
 fun MixCard(slices: List<Insights.Slice>, months: List<YearMonth>, focus: YearMonth) {
     val f = fmt()
     if (slices.isEmpty()) return
-    var chosen by remember(months) { mutableStateOf(months.indexOf(focus).coerceAtLeast(0)) }
+    var chosen by remember(months) { mutableIntStateOf(months.indexOf(focus).coerceAtLeast(0)) }
     val total = slices.sumOf { it.perMonth[chosen] }
     ChartCard("Categories by month", "${monthName(months[chosen])}  ${f.money(total)}") {
         MixChart(slices, months, chosen) { chosen = it }
