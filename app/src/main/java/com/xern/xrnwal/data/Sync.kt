@@ -146,6 +146,13 @@ interface SyncedWallet {
      * the change and the new hash are one step, so no bill saved meanwhile is lost or taken as synced.
      */
     suspend fun replaceWith(body: String, expected: String): String?
+
+    /**
+     * Just before a change goes up: the [document] names the ledger Home shows now, for xrnhub. True
+     * when that changed the document. Nothing calls it for a switch of ledger alone, which would
+     * send the server a whole new copy and take one of its kept places for no new bill.
+     */
+    suspend fun shareHomeLedger(): Boolean
     fun photosIn(body: String): List<String>
     fun photoFile(name: String): File
 }
@@ -251,7 +258,10 @@ class SyncEngine(
         }
     }
 
-    private suspend fun upload(body: String, hash: String, state: SyncMeta, base: String): SyncOutcome {
+    private suspend fun upload(document: String, documentHash: String, state: SyncMeta, base: String): SyncOutcome {
+        // A change is going up anyway, so it takes the ledger Home shows with it.
+        val body = if (wallet.shareHomeLedger()) wallet.document() else document
+        val hash = if (body == document) documentHash else sha256(body)
         if (photos()) sendPhotos(body)
         // Saved before sending: the answer can be lost, or the app killed, at any point after this.
         meta.save(state.copy(unanswered = (state.unanswered + hash).distinct().takeLast(MAX_UNANSWERED)))
