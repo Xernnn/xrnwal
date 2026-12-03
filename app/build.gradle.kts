@@ -8,7 +8,10 @@ plugins {
 
 android {
     namespace = "com.xern.xrnwal"
-    compileSdk = 35
+    // Compose 1.13 asks for 37.1 or later.
+    compileSdk {
+        version = release(37) { minorApiLevel = 2 }
+    }
 
     defaultConfig {
         applicationId = "com.xern.xrnwal"
