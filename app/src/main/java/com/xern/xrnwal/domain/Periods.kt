@@ -105,8 +105,10 @@ sealed interface Period {
         override fun shifted(steps: Int) = Month(month.plusMonths(steps.toLong()))
     }
 
+    /** Twelve accounting months, January's to December's, as Start of Month places them. */
     data class Year(val year: Int) : Period {
-        override fun range(rules: PeriodRules) = DateRange(LocalDate.of(year, 1, 1), LocalDate.of(year, 12, 31))
+        override fun range(rules: PeriodRules) =
+            DateRange(rules.monthRange(YearMonth.of(year, 1)).start, rules.monthRange(YearMonth.of(year, 12)).endInclusive)
         override fun label(rules: PeriodRules, today: LocalDate) = year.toString()
 
         override fun shifted(steps: Int) = Year(year + steps)

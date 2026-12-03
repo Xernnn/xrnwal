@@ -15,8 +15,8 @@ only, plus `bcrypt` to read an htpasswd file, so the calendar password is the sy
                               412 if the copy here isn't the one the phone last saw. The body
                               may come gzipped (Content-Encoding: gzip), and /state answers
                               say so (Accept-Encoding: gzip) for a phone to know it can
-    GET  /versions            the earlier copies kept here, newest first, as a JSON list of
-                              {id, version, updated, by, bills}
+    GET  /versions            the earlier copies kept here, newest written first, as a JSON list
+                              of {id, version, updated, by, bills}
     GET  /versions/<id>       one earlier copy
     GET  /photos              the names of the photos kept here, as a JSON list
     PUT  /photos/<name>       a photo's bytes
@@ -82,7 +82,8 @@ PREFIXES = ("/xrnwal",)
 USER_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
 # The same rule as the app's isSafePhotoName: a plain file name, no path, no leading dot.
 PHOTO_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}")
-HISTORY_ID = re.compile(r"\d{1,12}")
+# <version>, or <version>-<n> for another copy with a number already filed (see keep_old).
+HISTORY_ID = re.compile(r"\d{1,12}(?:-\d{1,6})?")
 DAILY_ID = re.compile(r"\d{4}-\d{2}-\d{2}")
 PHOTO_TYPES = {
     ".jpg": "image/jpeg",
@@ -443,7 +444,7 @@ def newest_kept(user):
         names = [n for n in os.listdir(d) if n.endswith(".json") and pattern.fullmatch(n[:-5])] \
             if os.path.isdir(d) else []
         if sub == "history":
-            names.sort(key=lambda n: (os.stat(os.path.join(d, n)).st_mtime_ns, int(n[:-5])), reverse=True)
+            names.sort(key=lambda n: (os.stat(os.path.join(d, n)).st_mtime_ns, filed_number(n)), reverse=True)
         else:
             names.sort(reverse=True)
         for n in names:
@@ -507,16 +508,41 @@ def write_json(path, doc):
     os.replace(tmp, path)
 
 
+def filed_number(name):
+    """A history/ file's name as numbers, "12-2.json" as (12, 2), to sort by."""
+    return tuple(int(part) for part in name[:-5].split("-"))
+
+
+def copy_key(doc):
+    """What tells two kept copies apart. The version number alone doesn't: once the copy here is
+    put back from an older one, the same numbers come round again for other copies."""
+    return (doc.get("version"), *(str(doc.get(k, "")) for k in ("tag", "updated", "sha256")))
+
+
+def history_path(history, cur):
+    """Where [cur] is filed: <version>.json, unless that holds another copy with the same number,
+    then <version>-2.json, -3 and so on. Written over, the other copy was lost."""
+    path = os.path.join(history, f"{cur['version']}.json")
+    n = 1
+    while os.path.exists(path):
+        doc = read_doc(path)
+        if is_state(doc) and copy_key(doc) == copy_key(cur):
+            break
+        n += 1
+        path = os.path.join(history, f"{cur['version']}-{n}.json")
+    return path
+
+
 def keep_old(user, cur):
     """Files away the copy a write is about to replace, and drops what's past keeping."""
     if not cur.get("version"):
         return
     history = user_dir(user, "history")
-    write_json(os.path.join(history, f"{cur['version']}.json"), cur)
+    write_json(history_path(history, cur), cur)
     # The oldest filed go, not the lowest numbers: once state.json is put back from an older copy
     # the numbers go backwards, and the copy just filed was the lowest, so it went at once.
-    names = [n for n in os.listdir(history) if re.fullmatch(r"\d+\.json", n)]
-    names.sort(key=lambda n: (os.stat(os.path.join(history, n)).st_mtime_ns, int(n[:-5])))
+    names = [n for n in os.listdir(history) if n.endswith(".json") and HISTORY_ID.fullmatch(n[:-5])]
+    names.sort(key=lambda n: (os.stat(os.path.join(history, n)).st_mtime_ns, filed_number(n)))
     for n in names[:-KEEP_VERSIONS]:
         os.remove(os.path.join(history, n))
 
@@ -536,8 +562,10 @@ def bills_of(doc):
 
 
 def earlier_copies(user):
-    """What's kept, newest first. A copy in both folders is listed once, by its history name, since
-    that's the one that goes first and its daily twin is still there when it does."""
+    """What's kept, newest written first. A copy in both folders is listed once, by its history
+    name, since that's the one that goes first and its daily twin is still there when it does. Told
+    apart by more than their number (copy_key): after a rollback a copy with the number of another
+    was left out of the list."""
     found = {}
     for sub, pattern in (("daily", DAILY_ID), ("history", HISTORY_ID)):
         folder = user_dir(user, sub)
@@ -548,14 +576,14 @@ def earlier_copies(user):
                 continue
             doc = read_doc(os.path.join(folder, n))
             if doc and isinstance(doc.get("version"), int):
-                found[doc["version"]] = {
+                found[copy_key(doc)] = {
                     "id": n[:-5],
                     "version": doc["version"],
                     "updated": doc.get("updated", ""),
                     "by": doc.get("by", ""),
                     "bills": len(bills_of(doc)),
                 }
-    return [found[v] for v in sorted(found, reverse=True)]
+    return sorted(found.values(), key=lambda e: (str(e["updated"]), e["version"]), reverse=True)
 
 
 def earlier_path(user, name):

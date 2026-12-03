@@ -41,7 +41,6 @@ import com.xern.xrnwal.data.BillType
 import com.xern.xrnwal.data.Budget
 import com.xern.xrnwal.data.Category
 import com.xern.xrnwal.data.Recurring
-import com.xern.xrnwal.data.SavingsDeposit
 import com.xern.xrnwal.data.SavingsPlan
 import com.xern.xrnwal.data.Seed
 import com.xern.xrnwal.data.Stats
@@ -268,6 +267,7 @@ fun SavingsEditScreen(typeName: String) {
     var kind by remember { mutableStateOf(RepeatKind.WEEKLY) }
     var repetitions by remember { mutableIntStateOf(52) }
     var accountId by remember { mutableStateOf<Long?>(null) }
+    var fromAccountId by remember { mutableStateOf<Long?>(null) }
     var note by remember { mutableStateOf("") }
     var dialog by remember { mutableStateOf<String?>(null) }
     val cents = f.parse(amount.ifBlank { "0" }, currency) ?: 0
@@ -311,11 +311,17 @@ fun SavingsEditScreen(typeName: String) {
                 }
                 Divider()
                 ListRow("Receive account", s.accountById[accountId]?.name?.trim() ?: "None") { dialog = "account" }
+                Divider()
+                ListRow("Pay from", s.accountById[fromAccountId]?.name?.trim() ?: "None") { dialog = "from" }
             }
             WalletField(note, { note = it }, Modifier.fillMaxWidth(), "Notes", singleLine = false)
             PrimaryButton("Save", Modifier.fillMaxWidth()) {
                 if (name.isBlank() || cents <= 0) {
                     Toast.makeText(context, "Please enter a name and an amount", Toast.LENGTH_SHORT).show()
+                    return@PrimaryButton
+                }
+                if (fromAccountId != null && fromAccountId == accountId) {
+                    Toast.makeText(context, "Choose two different accounts", Toast.LENGTH_SHORT).show()
                     return@PrimaryButton
                 }
                 repo.save {
@@ -333,6 +339,7 @@ fun SavingsEditScreen(typeName: String) {
                             repetitions = repetitions,
                             accountId = accountId,
                             note = note.trim(),
+                            fromAccountId = fromAccountId,
                         ),
                     )
                 }
@@ -371,6 +378,10 @@ fun SavingsEditScreen(typeName: String) {
             accountId = it
             dialog = null
         }
+        "from" -> AccountDialog(s.accounts.filter { !it.archived }, allowNone = true, onDismiss = { dialog = null }) {
+            fromAccountId = it
+            dialog = null
+        }
     }
 }
 
@@ -392,6 +403,9 @@ fun SavingsDetailScreen(id: Long) {
     val plan = s.plans.firstOrNull { it.id == id }
     var confirm by remember { mutableStateOf(false) }
     var add by remember { mutableStateOf(false) }
+    var paying by remember { mutableStateOf(false) }
+    // A deposit waiting for the account it comes out of.
+    var waiting by remember { mutableStateOf<Long?>(null) }
     if (plan == null) {
         Page("Savings Plan") { EmptyNote("This plan no longer exists") }
         return
@@ -403,6 +417,15 @@ fun SavingsDetailScreen(id: Long) {
     fun amountAt(index: Int) = when (plan.planType) {
         SavingsType.INCREMENT -> Savings.incrementDeposit(plan.startCents, index)
         else -> Savings.fixedDeposit(plan.targetCents, plan.repetitions)
+    }
+
+    fun deposit(cents: Long) {
+        if (plan.needsPayingAccount) {
+            waiting = cents
+            paying = true
+        } else {
+            repo.save { put(plan.deposit(cents, System.currentTimeMillis())) }
+        }
     }
 
     Page(
@@ -421,6 +444,11 @@ fun SavingsDetailScreen(id: Long) {
                 }
             }
             if (plan.note.isNotEmpty()) Muted(plan.note)
+            Panel {
+                ListRow("Receive account", s.accountName(plan.accountId) ?: "None", chevron = false)
+                Divider()
+                ListRow("Pay from", s.accountName(plan.fromAccountId) ?: "None") { paying = true }
+            }
             if (plan.planType == SavingsType.FLEXIBLE) {
                 PrimaryButton("Add deposit", Modifier.fillMaxWidth()) { add = true }
                 deposits.forEach { deposit ->
@@ -441,11 +469,7 @@ fun SavingsDetailScreen(id: Long) {
                         Row(
                             Modifier
                                 .fillMaxWidth()
-                                .clickable(enabled = index == deposits.size) {
-                                    repo.save {
-                                        put(SavingsDeposit(planId = plan.id, amountCents = amountAt(index), atMillis = System.currentTimeMillis()))
-                                    }
-                                }
+                                .clickable(enabled = index == deposits.size) { deposit(amountAt(index)) }
                                 .padding(horizontal = 16.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -467,12 +491,33 @@ fun SavingsDetailScreen(id: Long) {
     if (add) {
         InputDialog("Deposit", numeric = true, onDismiss = { add = false }) { text ->
             val cents = f.parse(text, plan.currency) ?: 0
-            if (cents > 0) repo.save { put(SavingsDeposit(planId = plan.id, amountCents = cents, atMillis = System.currentTimeMillis())) }
             add = false
+            if (cents > 0) deposit(cents)
+        }
+    }
+    if (paying) {
+        // Never the receive account itself: a deposit from it into it would move nothing.
+        AccountDialog(
+            s.accounts.filter { !it.archived && it.id != plan.accountId },
+            allowNone = false,
+            selected = plan.fromAccountId,
+            onDismiss = {
+                paying = false
+                waiting = null
+            },
+        ) { picked ->
+            paying = false
+            val changed = plan.copy(fromAccountId = picked)
+            val cents = waiting
+            waiting = null
+            repo.save {
+                put(changed)
+                if (cents != null) put(changed.deposit(cents, System.currentTimeMillis()))
+            }
         }
     }
     if (confirm) {
-        val note = if (plan.accountId != null) "Its deposits go with it and leave the receive account's balance." else "Its deposit history goes with it."
+        val note = if (plan.accountId != null || plan.fromAccountId != null) "Its deposits go with it and leave the accounts' balances." else "Its deposit history goes with it."
         ConfirmDialog("Delete ${plan.name}?", note, onDismiss = { confirm = false }) {
             confirm = false
             repo.deletePlan(plan)

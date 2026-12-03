@@ -28,11 +28,15 @@ import com.xern.xrnwal.data.Insights
 import com.xern.xrnwal.data.Category
 import com.xern.xrnwal.data.Ledger
 import com.xern.xrnwal.data.Repository
+import com.xern.xrnwal.data.SavingsDeposit
+import com.xern.xrnwal.data.SavingsPlan
 import com.xern.xrnwal.data.Seed
 import com.xern.xrnwal.data.Settings
 import com.xern.xrnwal.data.SettingsStore
 import com.xern.xrnwal.data.Snapshot
+import com.xern.xrnwal.data.SyncStatus
 import com.xern.xrnwal.domain.Period
+import com.xern.xrnwal.domain.SavingsType
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import java.time.DayOfWeek
@@ -268,6 +272,45 @@ fun CategoryIconsPreview() = Frame { CategoryIcons() }
 @Preview(name = "Category icons light", widthDp = 393, heightDp = 170)
 @Composable
 fun CategoryIconsLightPreview() = Frame(settings = sampleSettings.copy(themeMode = Settings.THEME_LIGHT)) { CategoryIcons() }
+
+/** Calendar with months starting on the 25th: the page is the accounting month, the 25th to the 24th. */
+@Preview(name = "Calendar from the 25th", widthDp = 393, heightDp = 1100)
+@Composable
+fun CalendarStartDayPreview() = Frame(settings = sampleSettings.copy(startDay = 25)) { CalendarScreen() }
+
+private val samplePlan = SavingsPlan(
+    id = 1, type = SavingsType.FLEXIBLE.name, name = "Holiday", icon = "🏖️", targetCents = 300_000, currency = "AUD",
+    startEpochDay = today.minusMonths(2).toEpochDay(), accountId = SAVER, fromAccountId = EVERYDAY,
+)
+
+private val planSnapshot = sampleSnapshot.copy(
+    plans = listOf(samplePlan),
+    deposits = listOf(
+        // One from before deposits came out of an account, and two out of Everyday.
+        SavingsDeposit(id = 1, planId = 1, amountCents = 40_000, atMillis = today.minusDays(40).atTime(9, 0).atZone(zone).toInstant().toEpochMilli()),
+        SavingsDeposit(id = 2, planId = 1, amountCents = 25_000, atMillis = today.minusDays(12).atTime(9, 0).atZone(zone).toInstant().toEpochMilli(), fromAccountId = EVERYDAY),
+        SavingsDeposit(id = 3, planId = 1, amountCents = 25_000, atMillis = today.minusDays(2).atTime(9, 0).atZone(zone).toInstant().toEpochMilli(), fromAccountId = EVERYDAY),
+    ),
+)
+
+@Preview(name = "Savings plan", widthDp = 393, heightDp = 900)
+@Composable
+fun SavingsPlanPreview() = Frame(snapshot = planSnapshot) { SavingsDetailScreen(1) }
+
+@Preview(name = "Paying account", widthDp = 393, heightDp = 700)
+@Composable
+fun PayingAccountPreview() = Frame(snapshot = planSnapshot) { AccountDetailScreen(EVERYDAY) }
+
+@Preview(name = "Home server, device login", widthDp = 393, heightDp = 520)
+@Composable
+fun ServerRowsPreview() = Frame {
+    Column(Modifier.padding(16.dp)) {
+        ServerRows(
+            SyncStatus(address = "https://home.example/xrnwal", user = "alex", syncedAt = 1_764_700_000_000, device = true),
+            onAuto = {}, onPhotos = {}, onDeviceLogin = {}, onEarlier = {}, onDisconnect = {},
+        )
+    }
+}
 
 /** Every launcher colour as the family tile, to hold against docs/icon.svg. */
 @Preview(name = "App tiles", widthDp = 393, heightDp = 220)

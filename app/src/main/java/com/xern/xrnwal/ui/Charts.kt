@@ -160,9 +160,9 @@ fun PaceCard(period: Period, bills: List<Bill>, rules: PeriodRules, today: Local
     val range = period.range(rules)
     val before = period.shifted(-1)
     val beforeRange = before.range(rules)
-    val now = remember(bills, range) { Insights.running(Stats.trend(bills, period, range, BillType.EXPENSE).map { it.cents }) }
-    val then = remember(bills, beforeRange) { Insights.running(Stats.trend(bills, before, beforeRange, BillType.EXPENSE).map { it.cents }) }
-    val elapsed = Insights.elapsed(period, range, today, now.size)
+    val now = remember(bills, range) { Insights.running(Stats.trend(bills, period, range, BillType.EXPENSE, rules).map { it.cents }) }
+    val then = remember(bills, beforeRange) { Insights.running(Stats.trend(bills, before, beforeRange, BillType.EXPENSE, rules).map { it.cents }) }
+    val elapsed = Insights.elapsed(period, range, today, now.size, rules)
     if (elapsed == 0 || (now.lastOrNull() ?: 0L) + (then.lastOrNull() ?: 0L) == 0L) return
     val budget = budgetCents?.takeIf { period is Period.Month && it > 0 }
     var chosen by remember(period) { mutableStateOf<Int?>(null) }

@@ -75,6 +75,9 @@ object Money {
 
     /** Converts native cents to base cents with a rate meaning "one unit in base currency". */
     fun convert(cents: Long, rate: Double): Long = (cents * rate).roundToLong()
+
+    /** [cents] to the nearest whole unit, half away from zero, for a currency without cents. */
+    fun roundedToUnits(cents: Long): Long = BigDecimal.valueOf(cents, 2).setScale(0, RoundingMode.HALF_UP).movePointRight(2).longValueExact()
 }
 
 enum class SeparatorStyle(val label: String) {

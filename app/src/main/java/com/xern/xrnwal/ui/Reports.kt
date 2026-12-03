@@ -51,6 +51,7 @@ import com.xern.xrnwal.data.BillType
 import com.xern.xrnwal.data.Insights
 import com.xern.xrnwal.data.Snapshot
 import com.xern.xrnwal.data.Stats
+import com.xern.xrnwal.data.counted
 import com.xern.xrnwal.data.inRange
 import com.xern.xrnwal.data.totals
 import com.xern.xrnwal.domain.Period
@@ -141,7 +142,8 @@ fun ReportsScreen() {
     var showFilter by remember { mutableStateOf(false) }
     var filter by remember { mutableStateOf(ReportFilter()) }
     val view = remember { ReportView() }
-    val bills = remember(s, filter) { s.bills.filter { filter.matches(it, s) } }
+    // Counted as Home counts them: future bills only with Include future bills on.
+    val bills = remember(s, filter, settings.includeFuture, today) { s.bills.filter { filter.matches(it, s) }.counted(settings.includeFuture, today) }
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         Box(Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 16.dp)) {
@@ -191,9 +193,9 @@ private fun ReportPage(period: Period, bills: List<Bill>, view: ReportView, budg
     val inPeriod = remember(bills, range) { bills.inRange(range) }
     val totals = remember(inPeriod) { inPeriod.totals() }
     val total = if (view.trendType == BillType.EXPENSE) totals.expense else totals.income
-    val units = Stats.averageUnits(period, range, today)
+    val units = Stats.averageUnits(period, range, today, rules)
     val average = Stats.average(total, units)
-    val points = remember(bills, period, range, view.trendType) { Stats.trend(bills, period, range, view.trendType) }
+    val points = remember(bills, period, range, rules, view.trendType) { Stats.trend(bills, period, range, view.trendType, rules) }
     val ranks = remember(s, inPeriod, view.rankType, view.topLevel) { Stats.ranking(s, inPeriod, view.rankType, view.topLevel) }
     val top = remember(inPeriod, view.topType) { Stats.top(inPeriod, view.topType) }
     val months = remember(period, range, rules) { Insights.window(period, range, rules) }

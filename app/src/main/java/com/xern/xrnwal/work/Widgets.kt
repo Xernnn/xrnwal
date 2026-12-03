@@ -1,11 +1,14 @@
 package com.xern.xrnwal.work
 
+import android.app.AlarmManager
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
+import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import androidx.annotation.LayoutRes
 import com.xern.xrnwal.MainActivity
@@ -24,6 +27,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import java.time.LocalDate
+import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
@@ -100,7 +104,11 @@ object WalletWidgets {
         val manager = AppWidgetManager.getInstance(context) ?: return
         val placed = if (only != null) listOf(only)
         else Kind.entries.map { it to manager.getAppWidgetIds(ComponentName(context, it.provider)) }.filter { it.second.isNotEmpty() }
-        if (placed.isEmpty()) return
+        if (placed.isEmpty()) {
+            WidgetDay.cancel(context)
+            return
+        }
+        WidgetDay.schedule(context)
         val repo = (context.applicationContext as WalletApp).repository
         val snapshot = withTimeoutOrNull(LOAD_TIMEOUT_MILLIS) { repo.snapshot.first { it.ledgers.isNotEmpty() } } ?: return
         val settings = repo.store.settings.value
@@ -148,3 +156,56 @@ abstract class WalletWidget : AppWidgetProvider() {
 
 class TodayWidget : WalletWidget()
 class MonthWidget : WalletWidget()
+
+/**
+ * Turns the widgets' day when the phone's does. They are otherwise drawn again only hourly
+ * (updatePeriodMillis) and after a change, so Today went on showing yesterday for up to an hour
+ * after midnight. An alarm at the next local midnight, set again at every redraw, and the clock or
+ * the time zone being changed, each redraw them. The alarm doesn't wake a sleeping phone: it goes
+ * off when the phone next wakes, before the home screen is looked at.
+ */
+object WidgetDay {
+    const val ACTION = "com.xern.xrnwal.WIDGET_DAY"
+
+    /** What [WidgetDayReceiver] redraws on: its own alarm, and the clock or time zone changed. */
+    val ACTIONS = setOf(ACTION, Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED)
+
+    /** The next midnight after [now], in its zone; where the clocks skip that midnight, the day's first moment. */
+    fun nextTurn(now: ZonedDateTime): Long = now.toLocalDate().plusDays(1).atStartOfDay(now.zone).toInstant().toEpochMilli()
+
+    private fun intent(context: Context) = PendingIntent.getBroadcast(
+        context,
+        0,
+        Intent(context, WidgetDayReceiver::class.java).setAction(ACTION),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    )
+
+    fun schedule(context: Context) {
+        val manager = context.getSystemService(AlarmManager::class.java) ?: return
+        val at = nextTurn(ZonedDateTime.now())
+        // RTC, not RTC_WAKEUP: nothing to show on a screen that is off.
+        if (Reminders.exact(Build.VERSION.SDK_INT) { Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && manager.canScheduleExactAlarms() }) {
+            manager.setExact(AlarmManager.RTC, at, intent(context))
+        } else {
+            manager.set(AlarmManager.RTC, at, intent(context))
+        }
+    }
+
+    fun cancel(context: Context) {
+        context.getSystemService(AlarmManager::class.java)?.cancel(intent(context))
+    }
+}
+
+class WidgetDayReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action !in WidgetDay.ACTIONS) return
+        val pending = goAsync()
+        (context.applicationContext as WalletApp).scope.launch {
+            try {
+                WalletWidgets.update(context)
+            } finally {
+                pending.finish()
+            }
+        }
+    }
+}

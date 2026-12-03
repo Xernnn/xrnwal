@@ -71,14 +71,30 @@ data class Refusal(val status: Int, val at: Long) {
     }
 }
 
-fun failureText(status: Int): String = when {
-    status == 401 -> "Wrong user name or password."
+/**
+ * What a failed request says. [device] when the login was a device login, which has no user name to
+ * be wrong. A 403 is the server saying a right device login isn't for xrnwal.
+ */
+fun failureText(status: Int, device: Boolean = false): String = when {
+    status == 401 -> if (device) "Wrong device login." else "Wrong user name or password."
+    status == 403 -> "This device login doesn't reach xrnwal."
     status == 429 -> "Too many wrong passwords. Try again in 15 minutes."
     status == 404 -> "Nothing answers at that address. Check it ends in /xrnwal."
     status == 413 -> "Too large for the home server."
     status >= 500 -> "The home server had a problem. Try again later."
     status != 0 -> "The home server answered $status."
     else -> "Can't reach the home server. Check the phone is online."
+}
+
+/**
+ * A device login of this phone's own, made on the server with xrn-device: xrndev_<8 hex>_<43
+ * base64url>, the server's own pattern. It goes in the password box and is kept as the password is,
+ * and goes to the server as `Authorization: Bearer`, the user name unused. Anything else is a password.
+ */
+object DeviceLogin {
+    private val PATTERN = Regex("xrndev_[0-9a-f]{8}_[A-Za-z0-9_-]{43}")
+
+    fun of(text: String): String? = text.trim().takeIf { PATTERN.matches(it) }
 }
 
 object ServerAddress {
