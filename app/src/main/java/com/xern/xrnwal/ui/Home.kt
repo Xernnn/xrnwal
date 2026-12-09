@@ -54,7 +54,11 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import androidx.compose.material3.HorizontalDivider
 import com.xern.xrnwal.data.Upcoming
+import com.xern.xrnwal.data.UpcomingBill
+import com.xern.xrnwal.data.name
+import com.xern.xrnwal.data.nextExpense
 import com.xern.xrnwal.data.upcoming
+import com.xern.xrnwal.data.whenFrom
 
 @Composable
 fun HomeScreen() {
@@ -170,7 +174,7 @@ private fun HomePage(period: Period, counted: List<Bill>) {
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         item {
-            SummaryCard(settings.cardStyle, totals.expense, totals.income, balance, status)
+            SummaryCard(settings.cardStyle, totals.expense, totals.income, balance, status, upcoming?.nextExpense)
         }
         items(openLists, key = { "list${it.first.id}" }) { (list, open) ->
             Panel(Modifier.clickable { nav.navigate("checklist/${list.id}") }) {
@@ -318,9 +322,12 @@ private fun Stat(label: String, value: String, arrow: String?, arrowColor: Color
     }
 }
 
-/** Expenses, income and balance in the chosen style, with the budget underneath when it is on. */
+/**
+ * Expenses, income and balance in the chosen style, with the budget underneath when it is on, and
+ * under that the soonest recurring expense of the coming week ([next]), as "Rent in 3 days".
+ */
 @Composable
-fun SummaryCard(style: Int, expense: Long, income: Long, balance: Long, status: BudgetStatus?) {
+fun SummaryCard(style: Int, expense: Long, income: Long, balance: Long, status: BudgetStatus?, next: UpcomingBill? = null) {
     val f = fmt()
     val nav = LocalNav.current
     var lead by remember { mutableIntStateOf(0) }
@@ -393,7 +400,27 @@ fun SummaryCard(style: Int, expense: Long, income: Long, balance: Long, status: 
                     BudgetLine("Daily avg", f.plain(status.dailyAverageCents))
                 }
             }
+            if (next != null) NextExpenseRow(next)
         }
+    }
+}
+
+/** "🏠 Rent in 3 days  $1.650" under the budget; a tap opens its rule. */
+@Composable
+private fun NextExpenseRow(next: UpcomingBill) {
+    val s = snap()
+    val f = fmt()
+    val nav = LocalNav.current
+    val today = LocalDate.now()
+    HorizontalLine()
+    Row(
+        Modifier.fillMaxWidth().clickable { nav.navigate("recurring/view/${next.rule.id}") }.padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Glyph(s.categoryById[next.rule.categoryId]?.icon ?: "⭐", 26.dp)
+        Text(next.name(s), Modifier.padding(start = 10.dp), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Muted(" ${next.whenFrom(today)}", Modifier.weight(1f), maxLines = 1)
+        Text(f.money(next.rule.amountCents, next.rule.currency), Modifier.padding(start = 8.dp), style = MaterialTheme.typography.bodyLarge)
     }
 }
 
