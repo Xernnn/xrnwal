@@ -114,6 +114,23 @@ class NetWorthTest {
     }
 
     @Test
+    fun onReportsTheLineEndsWithTheMonthShown() {
+        val opening = 100_000L + 500_000 + 6_000
+        // November's page: November closes at its end, without December's card bill or January's rent.
+        assertEquals(
+            listOf(NetPoint(YearMonth.of(2026, 10), opening - 10_000), NetPoint(YearMonth.of(2026, 11), opening - 10_000 + 50_000 - 100)),
+            s.netWorth(PeriodRules(), today, through = YearMonth.of(2026, 11)),
+        )
+        // A window running past this month stops at now.
+        val toJanuary = s.netWorth(PeriodRules(), today, through = YearMonth.of(2027, 1))
+        assertEquals(YearMonth.of(2026, 12), toJanuary.last().month)
+        assertEquals(s.netAssets().net, toJanuary.last().cents)
+        // Next year's page, or one from before the first bill, has no line.
+        assertTrue(s.netWorth(PeriodRules(), today, through = YearMonth.of(2027, 12)).isEmpty())
+        assertTrue(s.netWorth(PeriodRules(), today, through = YearMonth.of(2026, 9)).isEmpty())
+    }
+
+    @Test
     fun aWalletWithNothingRecordedHasNoLine() {
         assertTrue(Snapshot(accounts = listOf(everyday)).netWorth(PeriodRules(), today).isEmpty())
     }
