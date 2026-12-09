@@ -36,7 +36,9 @@ twice.
 - Arrows sit either side of the period name, and tapping the name opens the picker.
 - Summary card: Expenses, Income, Balance in one of four styles (Preferences). Style 3/4 lead with
   one big figure and tapping cycles Expense/Income/Balance.
-- Budget card: ring with % remaining, Budget, Remaining (%), Daily avg. Tapping opens Budget.
+- Budget card: ring with % remaining, Budget, Carried (with rollover), Remaining (%), Daily avg.
+  Tapping opens Budget. On the period holding today it ends with the soonest expense under Upcoming,
+  "🏠 Rent in 3 days  $1.650", which opens its rule.
 - Incomplete checklists, when enabled.
 - Bills grouped by day. Day header: date + weekday, day totals with arrows (expense and/or income).
 - Today's section with "No record for today" when empty.
@@ -146,6 +148,12 @@ Our additions, between them (none is in the reference):
 
 - Net Assets card: Net Assets, Assets, Debts. Eye hides amounts (shows ****, Net Assets word
   "Prosperous").
+- Net Assets over time (our addition, after the reference's asset trend): a line of net assets at the
+  end of each accounting month, from the first with a bill, correction or deposit, at most twelve,
+  the last point being now (the figure above). Each month counts what was dated in or before it:
+  opening balances, the latest correction by then and what came after. The same accounts count in
+  every month (in the total, not archived), at today's rates, as rates keep no history. The month
+  picked (tap the line) shows its figure and the change from the month before. Hidden with the eye.
 - An account named after a known bank or wallet shows its logo: CommBank, Westpac, Revolut, Vietcombank,
   PayPal, Google Wallet, Amazon Pay, Apple. Investment and Cash get their own marks. The name is the only
   setup, so imported and restored accounts show theirs too.
@@ -156,6 +164,10 @@ Our additions, between them (none is in the reference):
   icon), Other (custom). Credit: Apple Card, Debt, Credit Card (custom), Other (custom).
 - Detail: icon, name, Included in total assets chip, Current balance, history including transfers
   and balance corrections. Menu: Edit, Archive, Balance Correction, Delete.
+- On an account's page a transfer reads as what it did to that account, in its currency: out of the
+  paying account with the fee counted ("-$101,50", "Fee $1,50" under it) in the expense colour, into
+  the receiving one ("+₫1.700.000") in the income colour. Lists of every account show it unsigned in
+  the bill's currency, as before.
 - Correcting a balance, by changing Current balance under Edit (as in the reference) or through
   Balance Correction, which asks for the real balance, keeps a correction in the account's history:
   the account's icon with a small up-and-down mark, "After adjust: 250", and the difference (+$200)
@@ -184,6 +196,13 @@ all data.
 - Monthly budget amount; Remaining; Daily avg = remaining / days left in the period, today included.
 - Category budgets: add by category, edit, delete; each shows Budget, Expenses, Remaining, %.
 - Bills with Included in budget off do not count. Budgets are global, not per ledger.
+- Rollover (our addition; off by default): from the month it is switched on (or the month chosen
+  under From), each accounting month's rest of the monthly budget carries into the next, and an
+  overspend comes off it. Carried shows it (+ or -, amber when less) between Budget and Remaining,
+  here and on Home's budget card; Remaining, Daily avg, the ring, Reports' budget line and the
+  widgets all count the budget with it. A month still running carries what it has left so far. The
+  budget amount is today's for every month, as budgets keep no history. Category budgets don't roll
+  over. The setting is synced as `rolloverFrom` ("2026-12", absent while off).
 
 ### Savings Plan
 
@@ -338,7 +357,8 @@ With no budget (or budgets off) both compare with the month's income; with neith
 income and balance and an empty bar. A Month placed under 0.7.0's Pace · Month · Dark carries on as
 Month. Every widget opens the app when tapped, and its + opens a new bill. The figures use the Home
 header's rules for the active ledger, future bills, carryover and start of month, and count the
-budget as the budget card does. They redraw after any change, including any setting, hourly, at
+budget as the budget card does, with what rollover carried in: a budget an overspend carried to
+nothing or less counts as all spent. They redraw after any change, including any setting, hourly, at
 midnight (an alarm that doesn't wake the phone), when the clock or time zone is changed, and when a
 widget is resized, at its new size. While an app lock is set, amounts are dots and the charts are drawn empty,
 and the + still works because the new bill page opens behind the lock screen.
@@ -408,6 +428,10 @@ would count as one more wrong password, and ten lock the phone's address out.
   there are none, so a wallet without them writes the same copy as before. Apps from before them
   ignore the key, as they ignore any they lack, so the copy's version stays 3; such an app that
   sends a copy back sends it without them (Earlier copies still has them). The database is version 7.
+- Rollover's start goes in the copy's settings as `rolloverFrom`, an accounting month ("2026-10"),
+  left out while it is off. Apps from before it ignore the key, so they count each month on
+  its own, and one that sends a copy back sends it with rollover off. xrnhub counts the budget the
+  same way only once it reads the key too.
 - Backup files are separate from sync. They hold everything but the app lock, so restoring one keeps
   this phone's own lock too.
 

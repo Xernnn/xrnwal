@@ -77,7 +77,8 @@ fun BudgetScreen() {
     var newCategory by remember { mutableStateOf<Category?>(null) }
 
     val overall = s.budgets.firstOrNull { it.categoryId == null }
-    val status = Stats.budget(s, month, rules, today, overall?.amountCents ?: 0, settings.includeFuture)
+    val status = Stats.overall(s, settings, month, today) ?: Stats.budget(s, month, rules, today, 0, settings.includeFuture)
+    var pickFrom by remember { mutableStateOf(false) }
     val categoryBudgets = s.budgets.filter { it.categoryId != null }
 
     Page(
@@ -106,17 +107,29 @@ fun BudgetScreen() {
                         Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                             Ring(status.remainingPercent / 100f, size = 104.dp) { Text("${status.remainingPercent}%") }
                             Column(Modifier.padding(start = 20.dp).weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                BudgetLine("Budget", f.plain(status.budgetCents)) {
+                                BudgetLine("Budget", f.plain(status.setCents)) {
                                     Icon(
                                         Icons.Filled.Edit,
                                         "Change budget",
                                         Modifier.padding(start = 4.dp).size(18.dp).clickable { editOverall = true },
                                     )
                                 }
+                                CarriedLine(status.carriedCents)
                                 RemainingLine(status.remainingCents)
                                 BudgetLine("Daily avg", f.plain(status.dailyAverageCents))
                             }
                         }
+                    }
+                }
+                val from = settings.rolloverMonth
+                Panel {
+                    SwitchRow("Rollover", from != null) { on ->
+                        val start = if (on) rules.monthOf(today).toString() else null
+                        repo.store.update { it.copy(rolloverFrom = start) }
+                    }
+                    if (from != null) {
+                        Divider()
+                        ListRow("From", Period.Month(from).label(rules, today)) { pickFrom = true }
                     }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -155,6 +168,12 @@ fun BudgetScreen() {
         PeriodDialog(Period.Month(month), monthOnly = true, onDismiss = { pick = false }) {
             month = (it as Period.Month).month
             pick = false
+        }
+    }
+    if (pickFrom) {
+        PeriodDialog(Period.Month(settings.rolloverMonth ?: rules.monthOf(today)), monthOnly = true, onDismiss = { pickFrom = false }) { picked ->
+            repo.store.update { it.copy(rolloverFrom = (picked as Period.Month).month.toString()) }
+            pickFrom = false
         }
     }
     if (editOverall) {

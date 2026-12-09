@@ -1,7 +1,9 @@
 package com.xern.xrnwal.data
 
 import com.xern.xrnwal.domain.Money
+import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.temporal.ChronoUnit
 
 /** A bill a recurring rule will record [at], for Home's Upcoming. */
 data class UpcomingBill(val rule: Recurring, val at: LocalDateTime) {
@@ -45,3 +47,16 @@ fun Snapshot.upcoming(now: LocalDateTime, ledgerId: Long, days: Long = 7): Upcom
 }
 
 private const val MAX_STEPS = 2_000
+
+/** The soonest expense to come, for "Rent in 3 days" on Home's budget card, or null for none. */
+val Upcoming.nextExpense: UpcomingBill? get() = bills.firstOrNull { it.rule.type == BillType.EXPENSE }
+
+/** What the budget card names an upcoming bill by: its note, as "Rent", else its category. */
+fun UpcomingBill.name(s: Snapshot): String = rule.note.trim().ifEmpty { s.categoryLabel(rule.categoryId) }
+
+/** "today", "tomorrow" or "in 3 days", counted in calendar days from [today]. */
+fun UpcomingBill.whenFrom(today: LocalDate): String = when (val days = ChronoUnit.DAYS.between(today, at.toLocalDate())) {
+    0L -> "today"
+    1L -> "tomorrow"
+    else -> "in $days days"
+}

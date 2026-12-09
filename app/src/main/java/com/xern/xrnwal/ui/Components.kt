@@ -87,6 +87,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.zIndex
 import androidx.navigation.NavHostController
+import com.xern.xrnwal.data.Account
 import com.xern.xrnwal.data.BalanceAdjustment
 import com.xern.xrnwal.data.Bill
 import com.xern.xrnwal.data.BillType
@@ -426,10 +427,23 @@ fun EmptyNote(text: String, modifier: Modifier = Modifier) {
     }
 }
 
-/** Category, account and note on one row; the same row is used by every list of bills. */
+/**
+ * Category, account and note on one row; the same row is used by every list of bills. On [account]'s
+ * page a transfer reads as money in or out of that account, in its currency, the fee under it on the
+ * paying side ([Snapshot.sideOf]).
+ */
 @Composable
 @OptIn(ExperimentalFoundationApi::class)
-fun BillRow(bill: Bill, snapshot: Snapshot, showDate: Boolean = false, showAccount: Boolean? = null, rank: Int? = null, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
+fun BillRow(
+    bill: Bill,
+    snapshot: Snapshot,
+    showDate: Boolean = false,
+    showAccount: Boolean? = null,
+    rank: Int? = null,
+    account: Account? = null,
+    onLongClick: (() -> Unit)? = null,
+    onClick: () -> Unit,
+) {
     val settings = prefs()
     val f = fmt()
     val source = remember { MutableInteractionSource() }
@@ -482,20 +496,30 @@ fun BillRow(bill: Bill, snapshot: Snapshot, showDate: Boolean = false, showAccou
             verticalArrangement = Arrangement.spacedBy(3.dp),
             modifier = Modifier.padding(start = 12.dp),
         ) {
-            val color = when (bill.type) {
-                BillType.EXPENSE -> f.expenseColor
-                BillType.INCOME -> f.incomeColor
-                else -> MaterialTheme.colorScheme.onSurface
+            val side = if (bill.type == BillType.TRANSFER && account != null) snapshot.sideOf(bill, account) else null
+            if (side != null) {
+                Text(
+                    f.signed(side.cents, account!!.currency),
+                    color = if (side.cents < 0) f.expenseColor else f.incomeColor,
+                    style = MaterialTheme.typography.bodyLarge,
+                )
+                if (side.feeCents != 0L) Muted("Fee ${f.money(side.feeCents, account.currency)}")
+            } else {
+                val color = when (bill.type) {
+                    BillType.EXPENSE -> f.expenseColor
+                    BillType.INCOME -> f.incomeColor
+                    else -> MaterialTheme.colorScheme.onSurface
+                }
+                val cents = when (bill.type) {
+                    BillType.EXPENSE -> -bill.amountCents
+                    else -> bill.amountCents
+                }
+                Text(
+                    if (bill.type == BillType.TRANSFER) f.money(cents, bill.currency) else f.signed(cents, bill.currency),
+                    color = color,
+                    style = MaterialTheme.typography.bodyLarge,
+                )
             }
-            val cents = when (bill.type) {
-                BillType.EXPENSE -> -bill.amountCents
-                else -> bill.amountCents
-            }
-            Text(
-                if (bill.type == BillType.TRANSFER) f.money(cents, bill.currency) else f.signed(cents, bill.currency),
-                color = color,
-                style = MaterialTheme.typography.bodyLarge,
-            )
             Muted(
                 if (showDate) Dates.full(bill.dateTime) else Dates.time(bill.dateTime),
             )
@@ -660,14 +684,14 @@ private val DeleteRed = Color(0xFFE5342B)
 
 /** A bill that answers to a long press as well as a tap. A swipe belongs to the page around it. */
 @Composable
-private fun ActionBillRow(bill: Bill, snapshot: Snapshot, showAccount: Boolean?, onOpen: (Bill) -> Unit) {
+private fun ActionBillRow(bill: Bill, snapshot: Snapshot, showAccount: Boolean?, account: Account?, onOpen: (Bill) -> Unit) {
     val undo = LocalBillUndo.current
     val nav = LocalNav.current
     val tick = rememberTick()
     var menu by remember { mutableStateOf(false) }
     val tags = snapshot.tagIdsOf(bill.id)
     Box {
-        BillRow(bill, snapshot, showAccount = showAccount, onLongClick = { tick(); menu = true }) { onOpen(bill) }
+        BillRow(bill, snapshot, showAccount = showAccount, account = account, onLongClick = { tick(); menu = true }) { onOpen(bill) }
         DropdownMenu(menu, { menu = false }, offset = DpOffset(16.dp, 0.dp)) {
             DropdownMenuItem(
                 { Text("Edit") },
@@ -688,17 +712,18 @@ private fun ActionBillRow(bill: Bill, snapshot: Snapshot, showAccount: Boolean?,
     }
 }
 
-/** Bills grouped into day cards, newest first. */
+/** Bills grouped into day cards, newest first. On [account]'s page, see [BillRow]. */
 @Composable
 fun BillDays(
     bills: List<Bill>,
     snapshot: Snapshot,
     showAccount: Boolean? = null,
     adjustments: List<BalanceAdjustment> = emptyList(),
+    account: Account? = null,
     onOpen: (Bill) -> Unit,
 ) {
     if (adjustments.isNotEmpty()) {
-        BillAndAdjustmentDays(bills, adjustments, snapshot, showAccount, onOpen)
+        BillAndAdjustmentDays(bills, adjustments, snapshot, showAccount, account, onOpen)
         return
     }
     bills.groupBy { it.date }.forEach { (date, group) ->
@@ -707,7 +732,7 @@ fun BillDays(
             Panel {
                 group.forEachIndexed { index, bill ->
                     if (index > 0) HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outline, thickness = 0.5.dp)
-                    key(bill.id) { ActionBillRow(bill, snapshot, showAccount, onOpen) }
+                    key(bill.id) { ActionBillRow(bill, snapshot, showAccount, account, onOpen) }
                 }
             }
         }
@@ -724,6 +749,7 @@ private fun BillAndAdjustmentDays(
     adjustments: List<BalanceAdjustment>,
     snapshot: Snapshot,
     showAccount: Boolean?,
+    account: Account?,
     onOpen: (Bill) -> Unit,
 ) {
     val nav = LocalNav.current
@@ -740,7 +766,7 @@ private fun BillAndAdjustmentDays(
                 rows.forEachIndexed { index, row ->
                     if (index > 0) HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outline, thickness = 0.5.dp)
                     when (row) {
-                        is Bill -> key(row.id) { ActionBillRow(row, snapshot, showAccount, onOpen) }
+                        is Bill -> key(row.id) { ActionBillRow(row, snapshot, showAccount, account, onOpen) }
                         is BalanceAdjustment -> key("adjustment-${row.id}") {
                             AdjustmentRow(row, snapshot) { nav.navigate("adjustment/${row.id}") }
                         }

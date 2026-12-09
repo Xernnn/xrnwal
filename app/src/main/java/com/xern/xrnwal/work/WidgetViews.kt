@@ -126,13 +126,13 @@ object WidgetViews {
         val pace = c.series.pace
         v.setTextViewText(R.id.widget_title, c.series.today.format(dayShort))
         v.setTextViewText(R.id.widget_hero, hero(c.money(pace.spentToday), c.decimalChar))
-        if (pace.limit > 0) {
+        if (pace.limited) {
             v.setTextViewText(R.id.widget_sub, "of ${c.money(whole(pace.allowanceToday))}")
         } else {
             v.setViewVisibility(R.id.widget_sub, View.GONE)
         }
         val share = when {
-            c.hidden || pace.limit <= 0 -> 0f
+            c.hidden || !pace.limited -> 0f
             pace.allowanceToday <= 0 -> if (pace.spentToday > 0) 1.01f else 0f
             else -> pace.spentToday.toFloat() / pace.allowanceToday
         }
@@ -150,7 +150,7 @@ object WidgetViews {
         val pace = c.series.pace
         v.setTextViewText(R.id.widget_title, monthName(c))
         v.setTextViewText(R.id.widget_hero, hero(c.money(pace.spent), c.decimalChar))
-        if (pace.limit > 0) {
+        if (pace.limited) {
             v.setTextViewText(R.id.widget_sub, "of ${c.money(pace.limit)}")
             // While locked, not even whether the budget is gone shows.
             val over = pace.left < 0 && !c.hidden
