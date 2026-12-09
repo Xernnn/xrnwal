@@ -30,6 +30,7 @@ import com.xern.xrnwal.data.BillType
 import com.xern.xrnwal.data.Budget
 import com.xern.xrnwal.data.Insights
 import com.xern.xrnwal.data.Category
+import com.xern.xrnwal.data.LastEntry
 import com.xern.xrnwal.data.Ledger
 import com.xern.xrnwal.data.Repository
 import com.xern.xrnwal.data.SavingsDeposit
@@ -39,6 +40,7 @@ import com.xern.xrnwal.data.Settings
 import com.xern.xrnwal.data.SettingsStore
 import com.xern.xrnwal.data.Snapshot
 import com.xern.xrnwal.data.SyncStatus
+import com.xern.xrnwal.data.timesOn
 import com.xern.xrnwal.domain.Period
 import com.xern.xrnwal.domain.SavingsType
 import kotlinx.coroutines.CoroutineScope
@@ -169,14 +171,25 @@ private class PreviewPrefs : SharedPreferences {
  * for one; its scope is already over, so it never opens its database.
  */
 @Composable
-private fun Frame(settings: Settings = sampleSettings, snapshot: Snapshot = sampleSnapshot, period: Period? = null, content: @Composable () -> Unit) {
+private fun Frame(
+    settings: Settings = sampleSettings,
+    snapshot: Snapshot = sampleSnapshot,
+    period: Period? = null,
+    lastEntry: LastEntry? = null,
+    content: @Composable () -> Unit,
+) {
     val context = LocalContext.current
     val nav = rememberNavController()
     val repo = remember {
         val stopped = CoroutineScope(Job().apply { cancel() })
         Repository(context, Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build(), SettingsStore(PreviewPrefs()), stopped)
     }
-    val ui = remember { AppUi(today, settings.periodRules).also { if (period != null) it.reportPeriod = period } }
+    val ui = remember {
+        AppUi(today, settings.periodRules).also {
+            if (period != null) it.reportPeriod = period
+            it.lastEntry = lastEntry
+        }
+    }
     val undo = remember { BillUndo(repo, CoroutineScope(Job().apply { cancel() })) }
     WalletTheme(settings) {
         CompositionLocalProvider(
@@ -446,3 +459,63 @@ fun AccountsNetWorthPreview() = Frame { AccountsScreen() }
 @Preview(name = "Accounts, net assets, light", widthDp = 393, heightDp = 1100)
 @Composable
 fun AccountsNetWorthLightPreview() = Frame(settings = sampleSettings.copy(themeMode = Settings.THEME_LIGHT)) { AccountsScreen() }
+
+/** The date and time of a bill entered at 12:41: the minutes turn by quarters, with 41 kept in its place. */
+@Preview(name = "Date and time", widthDp = 393, heightDp = 760)
+@Composable
+fun DateTimePreview() = Frame { DateTimeDialog(today.atTime(12, 41), latest = today, onDismiss = {}) {} }
+
+/** Today with one Coles receipt entered as two bills, groceries and household, at 12:41. */
+private val receiptSnapshot = sampleSnapshot.copy(
+    bills = listOf(
+        Bill(id = 9_101, ledgerId = 1, type = BillType.EXPENSE, categoryId = categoryId("Trans"), accountId = EVERYDAY, amountCents = 420, currency = "AUD", note = "Opal", atMillis = at(today, 8) + 12 * 60_000),
+        Bill(id = 9_102, ledgerId = 1, type = BillType.EXPENSE, categoryId = categoryId("Food"), accountId = EVERYDAY, amountCents = 3_865, currency = "AUD", note = "Coles", atMillis = at(today, 12) + 41 * 60_000),
+        Bill(id = 9_103, ledgerId = 1, type = BillType.EXPENSE, categoryId = categoryId("Daily nes."), accountId = EVERYDAY, amountCents = 1_240, currency = "AUD", note = "Coles", atMillis = at(today, 12) + 41 * 60_000),
+        Bill(id = 9_104, ledgerId = 1, type = BillType.EXPENSE, categoryId = categoryId("Snacks"), accountId = CASH, amountCents = 350, currency = "AUD", atMillis = at(today, 15) + 30 * 60_000),
+        Bill(id = 9_105, ledgerId = 1, type = BillType.EXPENSE, categoryId = categoryId("Food"), accountId = EVERYDAY, amountCents = 2_190, currency = "AUD", note = "Sushi train with the lab group", atMillis = at(today, 18) + 5 * 60_000),
+    ).plus(sampleBills.filter { it.date != today }).sortedWith(compareByDescending<Bill> { it.atMillis }.thenByDescending { it.id }),
+)
+
+/** A new bill's date and time with the other bills of the day as chips: a tap takes that time. */
+@Preview(name = "Date and time, the day's bills", widthDp = 393, heightDp = 800)
+@Composable
+fun DateTimeChipsPreview() = Frame(snapshot = receiptSnapshot) {
+    DateTimeDialog(today.atTime(19, 3), latest = today, times = { receiptSnapshot.timesOn(it, 1) }, onDismiss = {}) {}
+}
+
+@Preview(name = "Date and time, the day's bills, light", widthDp = 393, heightDp = 800)
+@Composable
+fun DateTimeChipsLightPreview() = Frame(settings = sampleSettings.copy(themeMode = Settings.THEME_LIGHT), snapshot = receiptSnapshot) {
+    DateTimeDialog(today.atTime(19, 3), latest = today, times = { receiptSnapshot.timesOn(it, 1) }, onDismiss = {}) {}
+}
+
+/** The add page a minute after the receipt's first bill was saved: its time, 12:41, is a chip beside Tags. */
+@Preview(name = "Add bill, same time as last", widthDp = 393, heightDp = 850)
+@Composable
+fun AddBillSameTimePreview() = Frame(snapshot = receiptSnapshot, lastEntry = LastEntry(today.atTime(12, 41), System.currentTimeMillis())) {
+    BillEditScreen(0, NO_DATE, BillType.EXPENSE)
+}
+
+@Preview(name = "Add bill, same time as last, light", widthDp = 393, heightDp = 850)
+@Composable
+fun AddBillSameTimeLightPreview() = Frame(
+    settings = sampleSettings.copy(themeMode = Settings.THEME_LIGHT),
+    snapshot = receiptSnapshot,
+    lastEntry = LastEntry(today.atTime(12, 41), System.currentTimeMillis()),
+) { BillEditScreen(0, NO_DATE, BillType.EXPENSE) }
+
+/** The same, for a transfer: the chip sits between Tags and Fee. */
+@Preview(name = "Add transfer, same time as last", widthDp = 393, heightDp = 850)
+@Composable
+fun AddTransferSameTimePreview() = Frame(snapshot = receiptSnapshot, lastEntry = LastEntry(today.minusDays(2).atTime(9, 30), System.currentTimeMillis())) {
+    BillEditScreen(0, NO_DATE, BillType.TRANSFER)
+}
+
+/** A long account name and a time from another day: the time is cut short, the budget switch stays. */
+@Preview(name = "Add bill, same time as last, long account", widthDp = 393, heightDp = 850)
+@Composable
+fun AddBillSameTimeLongPreview() = Frame(
+    settings = sampleSettings.copy(lastAccountId = 9_200),
+    snapshot = receiptSnapshot.copy(accounts = receiptSnapshot.accounts + Account(id = 9_200, name = "Commonwealth Bank Everyday Smart Access", sort = 9)),
+    lastEntry = LastEntry(today.minusDays(2).atTime(9, 30), System.currentTimeMillis()),
+) { BillEditScreen(0, NO_DATE, BillType.EXPENSE) }

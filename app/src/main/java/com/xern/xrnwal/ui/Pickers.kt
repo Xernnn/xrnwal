@@ -40,7 +40,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.xern.xrnwal.data.DayTime
 import com.xern.xrnwal.domain.DateRange
+import com.xern.xrnwal.domain.Dates
 import com.xern.xrnwal.domain.Period
 import com.xern.xrnwal.domain.PeriodRules
 import com.xern.xrnwal.domain.RepeatRule
@@ -159,6 +161,7 @@ fun DateDialog(
 fun DateTimeDialog(
     initial: LocalDateTime,
     latest: LocalDate? = null,
+    times: (LocalDate) -> List<DayTime> = { emptyList() },
     onDismiss: () -> Unit,
     onPick: (LocalDateTime) -> Unit,
 ) {
@@ -181,7 +184,42 @@ fun DateTimeDialog(
             Text("Time", Modifier.weight(1f))
             TimeWheels(time) { time = it }
         }
+        // The other bills of the day picked, for a receipt entered as one bill per category: a tap
+        // takes that exact time and closes, as Confirm would.
+        val others = remember(date) { times(date) }
+        if (others.isNotEmpty()) {
+            FlowRow(
+                Modifier.fillMaxWidth().padding(top = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                others.forEach { other -> TimeChip(other) { onPick(date.atTime(other.time)) } }
+            }
+        }
         CancelConfirmRow(onDismiss) { onPick(date.atTime(time)) }
+    }
+}
+
+/** "12:41 · Coles": another bill's time, with its name cut short so two fit on a line. */
+@Composable
+private fun TimeChip(other: DayTime, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .clip(RoundedCornerShape(20.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 11.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(Dates.time(other.time), fontWeight = FontWeight.SemiBold, maxLines = 1, style = MaterialTheme.typography.bodyMedium)
+        Text(
+            " · ${other.label}",
+            Modifier.widthIn(max = 72.dp),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            style = MaterialTheme.typography.bodyMedium,
+        )
     }
 }
 
@@ -199,18 +237,26 @@ fun TimeDialog(initial: LocalTime, onDismiss: () -> Unit, onPick: (LocalTime) ->
 private val TIME_ROW = 40.dp
 private const val TIME_ROWS_SHOWN = 3
 
-/** Copies of the hours or the minutes, end to end, so a wheel turns on past 59 to 00 and back. */
+/** Copies of the hours or the minutes, end to end, so a wheel turns on past 45 to 00 and back. */
 private const val TIME_LOOPS = 400
 
 /**
- * Hours and minutes on wheels, as the phone writes times: 0 to 23, or 1 to 12 with AM and PM. Each
- * number that passes the middle ticks, if haptic feedback is on.
+ * The minutes the wheel stops at: the quarters, and [kept], the minute the time already has, in its
+ * place among them, so a bill at 12:41 opens on 41 and keeps it unless the wheel is turned.
+ */
+internal fun minuteStops(kept: Int): List<Int> = (listOf(0, 15, 30, 45) + kept).distinct().sorted()
+
+/**
+ * Hours and minutes on wheels, as the phone writes times: 0 to 23, or 1 to 12 with AM and PM. The
+ * minutes step by quarters ([minuteStops]). Each number that passes the middle ticks, if haptic
+ * feedback is on.
  */
 @Composable
 fun TimeWheels(time: LocalTime, onChange: (LocalTime) -> Unit) {
     val h24 = android.text.format.DateFormat.is24HourFormat(androidx.compose.ui.platform.LocalContext.current)
     var hour by remember { mutableIntStateOf(time.hour) }
     var minute by remember { mutableIntStateOf(time.minute) }
+    val minutes = remember { minuteStops(time.minute) }
     fun send() = onChange(LocalTime.of(hour, minute))
     Box(contentAlignment = Alignment.Center) {
         Box(
@@ -222,15 +268,15 @@ fun TimeWheels(time: LocalTime, onChange: (LocalTime) -> Unit) {
         )
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (h24) {
-                LoopWheel(24, 0, hour, { "%02d".format(it) }) { hour = it; send() }
+                LoopWheel((0..23).toList(), hour, { "%02d".format(it) }) { hour = it; send() }
             } else {
                 val twelve = if (hour % 12 == 0) 12 else hour % 12
-                LoopWheel(12, 1, twelve, { it.toString() }) { picked -> hour = hourOf(picked, pm = hour >= 12); send() }
+                LoopWheel((1..12).toList(), twelve, { it.toString() }) { picked -> hour = hourOf(picked, pm = hour >= 12); send() }
             }
             Text(":", Modifier.padding(horizontal = 2.dp), fontWeight = FontWeight.Bold, fontSize = 20.sp)
-            LoopWheel(60, 0, minute, { "%02d".format(it) }) { minute = it; send() }
+            LoopWheel(minutes, minute, { "%02d".format(it) }) { minute = it; send() }
             if (!h24) {
-                LoopWheel(2, 0, if (hour >= 12) 1 else 0, { if (it == 0) "AM" else "PM" }, loops = false) { pm ->
+                LoopWheel(listOf(0, 1), if (hour >= 12) 1 else 0, { if (it == 0) "AM" else "PM" }, loops = false) { pm ->
                     hour = hourOf(if (hour % 12 == 0) 12 else hour % 12, pm = pm == 1)
                     send()
                 }
@@ -242,11 +288,12 @@ fun TimeWheels(time: LocalTime, onChange: (LocalTime) -> Unit) {
 /** The hour of the day, 0 to 23, for [twelve] o'clock (1 to 12) in the morning or, with [pm], after noon. */
 internal fun hourOf(twelve: Int, pm: Boolean): Int = twelve % 12 + if (pm) 12 else 0
 
-/** One column of [TimeWheels]: [count] values from [first], round and round unless [loops] is false. */
+/** One column of [TimeWheels]: [values], round and round unless [loops] is false. */
 @Composable
-private fun LoopWheel(count: Int, first: Int, selected: Int, label: (Int) -> String, loops: Boolean = true, onChange: (Int) -> Unit) {
+private fun LoopWheel(values: List<Int>, selected: Int, label: (Int) -> String, loops: Boolean = true, onChange: (Int) -> Unit) {
+    val count = values.size
     val copies = if (loops) TIME_LOOPS else 1
-    val state = rememberLazyListState(count * (copies / 2) + (selected - first))
+    val state = rememberLazyListState(count * (copies / 2) + values.indexOf(selected).coerceAtLeast(0))
     val scope = rememberCoroutineScope()
     val tick = rememberHaptic(android.view.HapticFeedbackConstants.CLOCK_TICK)
     val middle by remember {
@@ -261,7 +308,7 @@ private fun LoopWheel(count: Int, first: Int, selected: Int, label: (Int) -> Str
         snapshotFlow { middle }.collect {
             if (last != -1 && it != last) {
                 tick()
-                onChange(first + it % count)
+                onChange(values[it % count])
             }
             last = it
         }
@@ -283,7 +330,7 @@ private fun LoopWheel(count: Int, first: Int, selected: Int, label: (Int) -> Str
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    label(first + index % count),
+                    label(values[index % count]),
                     color = if (chosen) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
                     fontSize = if (chosen) 22.sp else 15.sp,
                     fontWeight = if (chosen) FontWeight.SemiBold else FontWeight.Normal,
