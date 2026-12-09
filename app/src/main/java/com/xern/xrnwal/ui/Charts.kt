@@ -621,3 +621,91 @@ private fun fitText(value: String, paint: Paint, width: Float): String {
     while (cut.length > 1 && paint.measureText("$cut…") > width) cut = cut.dropLast(1)
     return "$cut…"
 }
+
+// Net assets over time
+
+/**
+ * The bottom and top of a scale holding [low] to [high], on round steps; the step is returned too.
+ * Unlike [scaleTop] it can go below zero, as net assets can.
+ */
+internal fun scaleSpan(low: Long, high: Long): Triple<Long, Long, Long> {
+    // A flat line, as for a wallet with one quiet month, still gets a scale a tenth of its size (at least $100).
+    val step = (scaleTop(maxOf(high - low, abs(high) / 10, 100_00)) / 2).coerceAtLeast(1)
+    val bottom = Math.floorDiv(low, step) * step
+    var top = -Math.floorDiv(-high, step) * step
+    if (top == bottom) top += step
+    return Triple(bottom, top, step)
+}
+
+/**
+ * Net assets at each accounting month's end, the last point now ([com.xern.xrnwal.data.netWorth]),
+ * as a line. The month picked, at first this one, shows its figure and the change from the month
+ * before; a tap picks another.
+ */
+@Composable
+fun NetWorthCard(points: List<com.xern.xrnwal.data.NetPoint>, today: LocalDate) {
+    if (points.size < 2) return
+    val f = fmt()
+    var chosen by remember(points) { mutableIntStateOf(points.lastIndex) }
+    val at = chosen.coerceIn(0, points.lastIndex)
+    fun label(month: YearMonth) = if (month.year == today.year) monthName(month) else "${monthName(month)} ${month.year}"
+    ChartCard("Net Assets", label(points[at].month)) {
+        Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Figure(f.money(points[at].cents), label(points[at].month), MaterialTheme.colorScheme.primary, Modifier.weight(1f))
+            if (at > 0) Figure(f.signed(points[at].cents - points[at - 1].cents, f.base), "vs ${label(points[at - 1].month)}", null, Modifier.weight(1f))
+        }
+        NetWorthChart(points.map { it.cents }, points.map { monthName(it.month).take(3) }, at) { chosen = it }
+    }
+}
+
+@Composable
+private fun NetWorthChart(values: List<Long>, labels: List<String>, at: Int, onPick: (Int) -> Unit) {
+    val font = rememberCanvasTypeface()
+    val accent = MaterialTheme.colorScheme.primary
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val ink = MaterialTheme.colorScheme.onSurface
+    val surface = MaterialTheme.colorScheme.surface
+    val grid = MaterialTheme.colorScheme.outline
+    val (bottomValue, topValue, step) = scaleSpan(values.min(), values.max())
+    val gutter = 34.dp
+    val side = 10.dp
+    Canvas(
+        Modifier
+            .fillMaxWidth()
+            .padding(top = 14.dp)
+            .height(160.dp)
+            .pointerInput(values.size) {
+                detectTapGestures { tap ->
+                    val left = gutter.toPx()
+                    val width = size.width - side.toPx() - left
+                    onPick(Math.round((tap.x - left) / width * (values.size - 1)).coerceIn(0, values.lastIndex))
+                }
+            },
+    ) {
+        val left = gutter.toPx()
+        val right = size.width - side.toPx()
+        val chartTop = 8.dp.toPx()
+        val bottom = size.height - 20.dp.toPx()
+        fun y(cents: Long) = bottom - (bottom - chartTop) * ((cents - bottomValue).toFloat() / (topValue - bottomValue))
+        fun x(i: Int) = left + (right - left) * i / (values.size - 1)
+        val figures = textPaint(muted, 10.sp.toPx(), font, Paint.Align.RIGHT)
+        var level = bottomValue
+        while (level <= topValue) {
+            drawLine(if (level == 0L) ink.copy(alpha = 0.35f) else grid, Offset(left, y(level)), Offset(right, y(level)), 1.dp.toPx())
+            text(compact(level), left - 5.dp.toPx(), y(level) + 4.dp.toPx(), figures)
+            level += step
+        }
+        val path = Path()
+        values.forEachIndexed { i, v -> if (i == 0) path.moveTo(x(i), y(v)) else path.lineTo(x(i), y(v)) }
+        drawPath(path, accent, style = Stroke(2.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+        drawLine(ink.copy(alpha = 0.3f), Offset(x(at), chartTop), Offset(x(at), bottom), 1.dp.toPx())
+        drawCircle(surface, 6.dp.toPx(), Offset(x(at), y(values[at])))
+        drawCircle(accent, 4.dp.toPx(), Offset(x(at), y(values[at])))
+        val names = textPaint(muted, 10.sp.toPx(), font, Paint.Align.CENTER)
+        val room = ((right - left) / 30.dp.toPx()).toInt().coerceAtLeast(2)
+        val every = ceil(values.size / room.toDouble()).toInt().coerceAtLeast(1)
+        labels.forEachIndexed { i, name ->
+            if ((values.lastIndex - i) % every == 0) text(name, x(i), size.height - 4.dp.toPx(), names)
+        }
+    }
+}

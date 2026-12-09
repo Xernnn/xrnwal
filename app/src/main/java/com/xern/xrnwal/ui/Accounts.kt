@@ -29,9 +29,11 @@ import androidx.compose.ui.unit.sp
 import com.xern.xrnwal.data.Account
 import com.xern.xrnwal.data.AccountKind
 import com.xern.xrnwal.data.Seed
+import com.xern.xrnwal.data.netWorth
 import com.xern.xrnwal.domain.Calculator
 import com.xern.xrnwal.domain.Dates
 import com.xern.xrnwal.domain.Money
+import java.time.LocalDate
 
 @Composable
 fun AccountsScreen() {
@@ -42,6 +44,10 @@ fun AccountsScreen() {
     val repo = LocalRepo.current
     val hide = settings.hideAmounts
     val summary = remember(s) { s.netAssets() }
+    val rules = settings.periodRules
+    val today = LocalDate.now()
+    // Month by month, as the figure above counts; hidden with the amounts, since the line gives them away.
+    val trend = remember(s, rules, today) { s.netWorth(rules, today) }
     fun shown(text: String) = if (hide) "****" else text
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
@@ -74,6 +80,7 @@ fun AccountsScreen() {
                     }
                 }
             }
+            if (!hide) NetWorthCard(trend, today)
             AccountGroup("Savings Account", s.accounts.filter { !it.archived && it.kind == AccountKind.SAVINGS }, hide)
             AccountGroup("Credit Account", s.accounts.filter { !it.archived && it.kind == AccountKind.CREDIT }, hide)
             AccountGroup("Archived", s.accounts.filter { it.archived }, hide)
