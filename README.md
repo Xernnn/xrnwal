@@ -10,7 +10,7 @@ Your data lives on the phone. Only two things use the network: the sync, if you 
 the exchange-rate refresh, which sends the base currency code and runs only when you press the
 refresh button.
 
-Kotlin and Jetpack Compose, with Room for storage. Minimum Android 8.0. Version 1.4.0 (build 25).
+Kotlin and Jetpack Compose, with Room for storage. Minimum Android 8.0. Version 1.5.0 (build 26).
 Laid out and working like the money app it replaced, in its own code and with its own artwork; see
 [where it differs](#where-it-differs-from-money-manager). It was called xrnwallet
 (`com.xern.xrnwallet`) until 0.6.0; its backup files restore as they are.
@@ -50,6 +50,9 @@ with a job), and the widgets from the made-up month in `ui/WidgetPreviews.kt`, w
   $5.50, Everyday, Food") and it fills the add page with one tap from the row along its top, or from
   the app icon's long-press menu. A photo comes from the camera or the gallery. A bill in another
   currency shows what it comes to in the base as it is typed ("≈ A$97.71" under ₫1.700.000).
+  The time's minutes turn by quarters, and the other bills of the day are one tap away ("12:41 ·
+  Coles"), for a receipt entered as a bill per category; for a few minutes after a bill is saved,
+  the next one also offers its time beside Tags.
 - **Home and Calendar:** expenses, income and balance for one ledger or all of them, by week, month,
   year or a range of your own, with search, a budget card and checklists. Under Today, Upcoming
   lists what recurring bills record in the next seven days, with their total, and the budget card
@@ -59,8 +62,8 @@ with a job), and the widgets from the made-up month in `ui/WidgetPreviews.kt`, w
 - **Reports:** by week, month, year or range, with a filter by tag, ledger and account. A trend line
   against its average, fitted to the card or scrolling, read by touch; spending pace against the
   period before and the budget; daily spending as a shaded calendar with the average per weekday;
-  twelve months of income, expenses and net, and of the five largest categories; categories
-  ranked as a pie and rows, each row opening its bills; and the ten largest bills.
+  twelve months of income, expenses and net, of the five largest categories and of net assets;
+  categories ranked as a pie and rows, each row opening its bills; and the ten largest bills.
 - **Accounts:** each balance in its own currency, converted for net assets, a line of net assets
   at the end of each of the last twelve months, and amounts hidden when you'd rather not show them.
   On an account's page a transfer reads as money in or out of that account, in its currency, the
@@ -119,7 +122,7 @@ accepts `https://` addresses.
 ## Build and test
 
 ```sh
-./gradlew :app:testDebugUnitTest      # 248 unit tests
+./gradlew :app:testDebugUnitTest      # 255 unit tests
 ANDROID_USER_HOME=$HOME/.android ./gradlew :app:assembleRelease   # app/build/outputs/apk/release/app-release.apk
 adb install -r app/build/outputs/apk/release/app-release.apk
 ANDROID_USER_HOME=$HOME/.android ./gradlew :app:assembleDebug     # app/build/outputs/apk/debug/app-debug.apk
@@ -197,8 +200,8 @@ follows its screens, flows and words, without its mascot, notebook covers, key d
   pages and a bill is deleted by holding it; Balance Correction asks for the real balance and keeps
   a correction, where Money Manager only checks its stored balance; averages use calendar days, so a
   month with the daylight-saving change isn't a day short; net assets over time is a twelve-month
-  line on Accounts, where Money Manager has its asset trend; templates (its Bookmarks) sit along the
-  add page's top and in the app icon's menu, a tap filling the page; one font; five accent colours instead of
+  line on Accounts and Reports, where Money Manager has its asset trend; templates (its Bookmarks)
+  sit along the add page's top and in the app icon's menu, a tap filling the page; one font; five accent colours instead of
   whole themes; widgets of its own design.
 - **Missing:** the other 12 languages, voice entry, Google Drive sync (replaced), and
   Rate, Share, Feedback, More Apps and Restore Purchase.

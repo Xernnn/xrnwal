@@ -638,15 +638,15 @@ internal fun scaleSpan(low: Long, high: Long): Triple<Long, Long, Long> {
 }
 
 /**
- * Net assets at each accounting month's end, the last point now ([com.xern.xrnwal.data.netWorth]),
- * as a line. The month picked, at first this one, shows its figure and the change from the month
- * before; a tap picks another.
+ * Net assets at each accounting month's end, the month holding today being now
+ * ([com.xern.xrnwal.data.netWorth]), as a line. The month picked, at first [focus] or else the last,
+ * shows its figure and the change from the month before; a tap picks another.
  */
 @Composable
-fun NetWorthCard(points: List<com.xern.xrnwal.data.NetPoint>, today: LocalDate) {
+fun NetWorthCard(points: List<com.xern.xrnwal.data.NetPoint>, today: LocalDate, focus: YearMonth? = null) {
     if (points.size < 2) return
     val f = fmt()
-    var chosen by remember(points) { mutableIntStateOf(points.lastIndex) }
+    var chosen by remember(points, focus) { mutableIntStateOf(points.indexOfFirst { it.month == focus }.takeIf { it >= 0 } ?: points.lastIndex) }
     val at = chosen.coerceIn(0, points.lastIndex)
     fun label(month: YearMonth) = if (month.year == today.year) monthName(month) else "${monthName(month)} ${month.year}"
     ChartCard("Net Assets", label(points[at].month)) {

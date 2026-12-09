@@ -53,6 +53,7 @@ import com.xern.xrnwal.data.Snapshot
 import com.xern.xrnwal.data.Stats
 import com.xern.xrnwal.data.counted
 import com.xern.xrnwal.data.inRange
+import com.xern.xrnwal.data.netWorth
 import com.xern.xrnwal.data.totals
 import com.xern.xrnwal.domain.Period
 import java.time.LocalDate
@@ -202,6 +203,8 @@ private fun ReportPage(period: Period, bills: List<Bill>, view: ReportView, with
     val months = remember(period, range, rules) { Insights.window(period, range, rules) }
     val flows = remember(bills, months, rules) { Insights.flows(bills, months, rules) }
     val mix = remember(s, bills, months, rules) { Insights.mix(s, bills, months, rules) }
+    // Net assets over the same twelve months, as Accounts draws them, up to now at the latest.
+    val netWorth = remember(s, months, rules, today) { s.netWorth(rules, today, through = months.last()) }
     val focus = when {
         period !is Period.Year -> months.last()
         period.year == today.year -> rules.monthOf(today).let { if (it.year == period.year) it else months.last() }
@@ -280,6 +283,8 @@ private fun ReportPage(period: Period, bills: List<Bill>, view: ReportView, with
         }
         FlowCard(flows, focus)
         MixCard(mix, months, focus)
+        // Not for a filtered few, which net assets don't follow, and not past Accounts' eye.
+        if (withBudget && !settings.hideAmounts) NetWorthCard(netWorth, today, focus)
         Panel {
             Column(Modifier.padding(top = 16.dp, bottom = 8.dp)) {
                 Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
