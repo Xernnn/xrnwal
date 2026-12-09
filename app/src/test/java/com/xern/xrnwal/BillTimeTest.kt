@@ -1,11 +1,72 @@
 package com.xern.xrnwal
 
+import com.xern.xrnwal.data.Account
+import com.xern.xrnwal.data.Bill
+import com.xern.xrnwal.data.BillCsv
+import com.xern.xrnwal.data.BillType
+import com.xern.xrnwal.data.Category
+import com.xern.xrnwal.data.DayTime
+import com.xern.xrnwal.data.Snapshot
+import com.xern.xrnwal.data.timesOn
 import com.xern.xrnwal.ui.minuteStops
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.LocalTime
 
-/** The time of a bill: the minute wheel's quarters. */
+/** The time of a bill: the other bills' times on its day, and the minute wheel's quarters. */
 class BillTimeTest {
+    private val day = LocalDate.of(2026, 12, 8)
+    private val groceries = Category(id = 1, name = "Groceries", icon = "🛒", type = BillType.EXPENSE)
+    private val home = Category(id = 2, name = "Household", icon = "🧻", type = BillType.EXPENSE)
+    private val everyday = Account(id = 1, name = "Everyday")
+    private val saver = Account(id = 2, name = "Saver")
+
+    private fun bill(id: Long, at: LocalDateTime, note: String = "", category: Long? = groceries.id, ledger: Long = 1, rule: Long? = null, type: Int = BillType.EXPENSE) = Bill(
+        id = id, ledgerId = ledger, type = type, categoryId = if (type == BillType.TRANSFER) null else category, accountId = everyday.id,
+        toAccountId = if (type == BillType.TRANSFER) saver.id else null, amountCents = 1_000, currency = "AUD", note = note,
+        atMillis = BillCsv.millisOf(at), recurringId = rule,
+    )
+
+    private fun wallet(vararg bills: Bill) = Snapshot(accounts = listOf(everyday, saver), categories = listOf(groceries, home), bills = bills.toList())
+
+    @Test
+    fun theDaysOtherBillsOfferTheirTimesEnteredLastFirst() {
+        val s = wallet(
+            bill(1, day.atTime(8, 5, 30), note = "Coffee"),
+            bill(2, day.atTime(12, 41, 12), note = "Coles"),
+            // The same receipt's second part: its time is offered once, named after the one entered last.
+            bill(3, day.atTime(12, 41, 50), category = home.id),
+            bill(4, day.atTime(18, 20), type = BillType.TRANSFER),
+            // The day before and the day after, another ledger and a recurring rule's are not offered.
+            bill(5, day.minusDays(1).atTime(9, 0), note = "Bakery"),
+            bill(6, day.plusDays(1).atTime(0, 0), note = "Train"),
+            bill(7, day.atTime(10, 0), note = "Trip", ledger = 2),
+            bill(8, day.atTime(0, 0), note = "Rent", rule = 1),
+        )
+        assertEquals(
+            listOf(
+                DayTime(LocalTime.of(18, 20), "Everyday » Saver"),
+                DayTime(LocalTime.of(12, 41), "Household"),
+                DayTime(LocalTime.of(8, 5), "Coffee"),
+            ),
+            s.timesOn(day, ledger = 1),
+        )
+    }
+
+    @Test
+    fun theBillBeingEditedIsNotOfferedItsOwnTime() {
+        val s = wallet(bill(1, day.atTime(12, 41), note = "Coles"), bill(2, day.atTime(12, 50), note = "Chemist"))
+        assertEquals(listOf(DayTime(LocalTime.of(12, 41), "Coles")), s.timesOn(day, ledger = 1, except = 2))
+    }
+
+    @Test
+    fun atMostFourTimesAreOffered() {
+        val s = wallet(*(1L..6L).map { bill(it, day.atTime(9 + it.toInt(), 0), note = "Shop $it") }.toTypedArray())
+        assertEquals(listOf("Shop 6", "Shop 5", "Shop 4", "Shop 3"), s.timesOn(day, ledger = 1).map { it.label })
+        assertEquals(emptyList<DayTime>(), wallet().timesOn(day, ledger = 1))
+    }
     @Test
     fun theMinuteWheelStepsByQuarters() {
         assertEquals(listOf(0, 15, 30, 45), minuteStops(0))

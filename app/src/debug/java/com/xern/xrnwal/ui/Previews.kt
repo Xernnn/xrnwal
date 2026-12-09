@@ -39,6 +39,7 @@ import com.xern.xrnwal.data.Settings
 import com.xern.xrnwal.data.SettingsStore
 import com.xern.xrnwal.data.Snapshot
 import com.xern.xrnwal.data.SyncStatus
+import com.xern.xrnwal.data.timesOn
 import com.xern.xrnwal.domain.Period
 import com.xern.xrnwal.domain.SavingsType
 import kotlinx.coroutines.CoroutineScope
@@ -451,3 +452,28 @@ fun AccountsNetWorthLightPreview() = Frame(settings = sampleSettings.copy(themeM
 @Preview(name = "Date and time", widthDp = 393, heightDp = 760)
 @Composable
 fun DateTimePreview() = Frame { DateTimeDialog(today.atTime(12, 41), latest = today, onDismiss = {}) {} }
+
+/** Today with one Coles receipt entered as two bills, groceries and household, at 12:41. */
+private val receiptSnapshot = sampleSnapshot.copy(
+    bills = listOf(
+        Bill(id = 9_101, ledgerId = 1, type = BillType.EXPENSE, categoryId = categoryId("Trans"), accountId = EVERYDAY, amountCents = 420, currency = "AUD", note = "Opal", atMillis = at(today, 8) + 12 * 60_000),
+        Bill(id = 9_102, ledgerId = 1, type = BillType.EXPENSE, categoryId = categoryId("Food"), accountId = EVERYDAY, amountCents = 3_865, currency = "AUD", note = "Coles", atMillis = at(today, 12) + 41 * 60_000),
+        Bill(id = 9_103, ledgerId = 1, type = BillType.EXPENSE, categoryId = categoryId("Daily nes."), accountId = EVERYDAY, amountCents = 1_240, currency = "AUD", note = "Coles", atMillis = at(today, 12) + 41 * 60_000),
+        Bill(id = 9_104, ledgerId = 1, type = BillType.EXPENSE, categoryId = categoryId("Snacks"), accountId = CASH, amountCents = 350, currency = "AUD", atMillis = at(today, 15) + 30 * 60_000),
+        Bill(id = 9_105, ledgerId = 1, type = BillType.EXPENSE, categoryId = categoryId("Food"), accountId = EVERYDAY, amountCents = 2_190, currency = "AUD", note = "Sushi train with the lab group", atMillis = at(today, 18) + 5 * 60_000),
+    ).plus(sampleBills.filter { it.date != today }).sortedWith(compareByDescending<Bill> { it.atMillis }.thenByDescending { it.id }),
+)
+
+/** A new bill's date and time with the other bills of the day as chips: a tap takes that time. */
+@Preview(name = "Date and time, the day's bills", widthDp = 393, heightDp = 800)
+@Composable
+fun DateTimeChipsPreview() = Frame(snapshot = receiptSnapshot) {
+    DateTimeDialog(today.atTime(19, 3), latest = today, times = { receiptSnapshot.timesOn(it, 1) }, onDismiss = {}) {}
+}
+
+@Preview(name = "Date and time, the day's bills, light", widthDp = 393, heightDp = 800)
+@Composable
+fun DateTimeChipsLightPreview() = Frame(settings = sampleSettings.copy(themeMode = Settings.THEME_LIGHT), snapshot = receiptSnapshot) {
+    DateTimeDialog(today.atTime(19, 3), latest = today, times = { receiptSnapshot.timesOn(it, 1) }, onDismiss = {}) {}
+}
+

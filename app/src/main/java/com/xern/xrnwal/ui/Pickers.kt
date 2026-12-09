@@ -40,7 +40,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.xern.xrnwal.data.DayTime
 import com.xern.xrnwal.domain.DateRange
+import com.xern.xrnwal.domain.Dates
 import com.xern.xrnwal.domain.Period
 import com.xern.xrnwal.domain.PeriodRules
 import com.xern.xrnwal.domain.RepeatRule
@@ -159,6 +161,7 @@ fun DateDialog(
 fun DateTimeDialog(
     initial: LocalDateTime,
     latest: LocalDate? = null,
+    times: (LocalDate) -> List<DayTime> = { emptyList() },
     onDismiss: () -> Unit,
     onPick: (LocalDateTime) -> Unit,
 ) {
@@ -181,7 +184,42 @@ fun DateTimeDialog(
             Text("Time", Modifier.weight(1f))
             TimeWheels(time) { time = it }
         }
+        // The other bills of the day picked, for a receipt entered as one bill per category: a tap
+        // takes that exact time and closes, as Confirm would.
+        val others = remember(date) { times(date) }
+        if (others.isNotEmpty()) {
+            FlowRow(
+                Modifier.fillMaxWidth().padding(top = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                others.forEach { other -> TimeChip(other) { onPick(date.atTime(other.time)) } }
+            }
+        }
         CancelConfirmRow(onDismiss) { onPick(date.atTime(time)) }
+    }
+}
+
+/** "12:41 · Coles": another bill's time, with its name cut short so two fit on a line. */
+@Composable
+private fun TimeChip(other: DayTime, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .clip(RoundedCornerShape(20.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 11.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(Dates.time(other.time), fontWeight = FontWeight.SemiBold, maxLines = 1, style = MaterialTheme.typography.bodyMedium)
+        Text(
+            " · ${other.label}",
+            Modifier.widthIn(max = 72.dp),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            style = MaterialTheme.typography.bodyMedium,
+        )
     }
 }
 
