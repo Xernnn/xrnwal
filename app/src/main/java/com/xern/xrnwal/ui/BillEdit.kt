@@ -109,6 +109,7 @@ import com.xern.xrnwal.data.fill
 import com.xern.xrnwal.data.baseEstimate
 import com.xern.xrnwal.data.knownRate
 import com.xern.xrnwal.data.templateLabel
+import com.xern.xrnwal.data.timesOn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.outlined.BookmarkAdd
@@ -617,7 +618,12 @@ fun BillEditScreen(id: Long, date: Long, initialType: Int, template: Long = 0) {
             currency = it
             dialog = null
         }
-        "date" -> DateTimeDialog(at, latest = LocalDate.now(), onDismiss = { dialog = null }) {
+        "date" -> DateTimeDialog(
+            at,
+            latest = LocalDate.now(),
+            times = { day -> s.timesOn(day, ledgerId, except = existing?.id ?: 0) },
+            onDismiss = { dialog = null },
+        ) {
             at = it
             dialog = null
         }
