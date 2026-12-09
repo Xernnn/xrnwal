@@ -16,7 +16,8 @@ import java.time.temporal.ChronoUnit
 
 /**
  * This month's spending against what it may spend: the overall budget when one is set and budgets are
- * on, else the month's income. [limit] is 0 when there is neither.
+ * on, with what rollover carried in, else the month's income. [limit] is 0 when there is neither. A
+ * budget after a carried overspend can be nothing or less, and still a limit ([limited]).
  */
 data class Pace(
     val spent: Long,
@@ -29,14 +30,21 @@ data class Pace(
     /** Days from today to the month's end, today included. */
     val daysLeft: Int get() = (days - day + 1).coerceAtLeast(1)
 
-    /** Share of the limit spent, which may pass 1. */
-    val share: Float get() = if (limit <= 0) 0f else spent.toFloat() / limit
+    /** Whether there is a limit to spend against: a budget, even one an overspend carried to nothing, or income. */
+    val limited: Boolean get() = limit > 0 || fromBudget
+
+    /** Share of the limit spent, which may pass 1. A budget of nothing or less is all spent. */
+    val share: Float get() = when {
+        limit > 0 -> spent.toFloat() / limit
+        fromBudget && (spent > 0 || limit < 0) -> OVER
+        else -> 0f
+    }
 
     /** Share of the month's days gone, today included. */
     val elapsed: Float get() = if (days <= 0) 0f else day.toFloat() / days
 
     /** Spending faster than the days pass. */
-    val ahead: Boolean get() = limit > 0 && share > elapsed
+    val ahead: Boolean get() = limited && share > elapsed
 
     val left: Long get() = limit - spent
 
@@ -45,6 +53,11 @@ data class Pace(
 
     /** What today may spend: what the limit had left this morning, shared over the days still to come. */
     val allowanceToday: Long get() = (limit - (spent - spentToday)).coerceAtLeast(0) / daysLeft
+
+    private companion object {
+        /** Twice the limit: the Month widget's red line across the whole bar. */
+        const val OVER = 2f
+    }
 }
 
 /** A formatted amount split so the whole number can be set larger than its symbol and decimals. */
@@ -86,11 +99,10 @@ data class WidgetSeries(
         /** The month's pace, counted as the Home page's budget card counts it when there is a budget. */
         fun pace(s: Snapshot, settings: Settings, counted: List<Bill>, range: DateRange, today: LocalDate): Pace {
             val day = (ChronoUnit.DAYS.between(range.start, today) + 1).toInt().coerceIn(1, range.days.toInt())
-            val budget = s.budgets.firstOrNull { it.categoryId == null }?.amountCents ?: 0
-            if (settings.budgetEnabled && budget > 0) {
-                val status = Stats.budget(s, settings.periodRules.monthOf(today), settings.periodRules, today, budget, settings.includeFuture)
+            val status = Stats.overall(s, settings, settings.periodRules.monthOf(today), today)
+            if (status != null) {
                 val spentToday = s.bills.filter { it.type == BillType.EXPENSE && it.inBudget && it.date == today }.sumOf { it.baseCents }
-                return Pace(status.spentCents, budget, true, day, range.days.toInt(), spentToday)
+                return Pace(status.spentCents, status.budgetCents, true, day, range.days.toInt(), spentToday)
             }
             val month = counted.inRange(range).totals()
             val spentToday = counted.filter { it.date == today }.totals().expense
