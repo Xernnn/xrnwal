@@ -446,3 +446,8 @@ fun AccountsNetWorthPreview() = Frame { AccountsScreen() }
 @Preview(name = "Accounts, net assets, light", widthDp = 393, heightDp = 1100)
 @Composable
 fun AccountsNetWorthLightPreview() = Frame(settings = sampleSettings.copy(themeMode = Settings.THEME_LIGHT)) { AccountsScreen() }
+
+/** The date and time of a bill entered at 12:41: the minutes turn by quarters, with 41 kept in its place. */
+@Preview(name = "Date and time", widthDp = 393, heightDp = 760)
+@Composable
+fun DateTimePreview() = Frame { DateTimeDialog(today.atTime(12, 41), latest = today, onDismiss = {}) {} }
