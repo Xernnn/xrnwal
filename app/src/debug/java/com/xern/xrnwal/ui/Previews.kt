@@ -385,3 +385,64 @@ fun HomeUpcomingPreview() = Frame(snapshot = templateSnapshot) { HomeScreen() }
 @Preview(name = "Home, upcoming, light", widthDp = 393, heightDp = 1400)
 @Composable
 fun HomeUpcomingLightPreview() = Frame(settings = sampleSettings.copy(themeMode = Settings.THEME_LIGHT), snapshot = templateSnapshot) { HomeScreen() }
+
+private fun at(day: LocalDate, hour: Int): Long = day.atTime(hour, 0).atZone(zone).toInstant().toEpochMilli()
+
+/** Transfers between Everyday, Saver and the dong wallet: one with a fee, one across currencies. */
+private val transferSnapshot = templateSnapshot.copy(
+    bills = templateSnapshot.bills + listOf(
+        Bill(id = 9_001, ledgerId = 1, type = BillType.TRANSFER, accountId = EVERYDAY, toAccountId = SAVER, amountCents = 20_000, currency = "AUD", atMillis = at(today, 7)),
+        Bill(
+            id = 9_002, ledgerId = 1, type = BillType.TRANSFER, accountId = EVERYDAY, toAccountId = DONG, amountCents = 10_000, currency = "AUD",
+            feeCents = 150, toAmountCents = 170_000_000, note = "Top up", atMillis = at(today, 6),
+        ),
+        Bill(id = 9_003, ledgerId = 1, type = BillType.TRANSFER, accountId = SAVER, toAccountId = EVERYDAY, amountCents = 5_000, currency = "AUD", atMillis = at(today.minusDays(1), 18)),
+    ).sortedWith(compareByDescending<Bill> { it.atMillis }.thenByDescending { it.id }),
+)
+
+/** Everyday's page: transfers out with the fee under one, and one in. */
+@Preview(name = "Account, transfers", widthDp = 393, heightDp = 900)
+@Composable
+fun AccountTransfersPreview() = Frame(snapshot = transferSnapshot) { AccountDetailScreen(EVERYDAY) }
+
+/** The dong wallet's page: the top-up in dong, without the fee. */
+@Preview(name = "Account, transfers, dong", widthDp = 393, heightDp = 600)
+@Composable
+fun AccountTransfersDongPreview() = Frame(snapshot = transferSnapshot) { AccountDetailScreen(DONG) }
+
+/** Rollover from three months back: what those months left, or overspent, of the $3.800 budget. */
+private val rollingSettings = sampleSettings.copy(rolloverFrom = YearMonth.from(today).minusMonths(3).toString())
+
+@Preview(name = "Budget, rollover", widthDp = 393, heightDp = 700)
+@Composable
+fun BudgetRolloverPreview() = Frame(settings = rollingSettings) { BudgetScreen() }
+
+@Preview(name = "Budget, rollover, light", widthDp = 393, heightDp = 700)
+@Composable
+fun BudgetRolloverLightPreview() = Frame(settings = rollingSettings.copy(themeMode = Settings.THEME_LIGHT)) { BudgetScreen() }
+
+@Preview(name = "Budget, rollover off", widthDp = 393, heightDp = 700)
+@Composable
+fun BudgetPreview() = Frame { BudgetScreen() }
+
+@Preview(name = "Home, rollover", widthDp = 393, heightDp = 700)
+@Composable
+fun HomeRolloverPreview() = Frame(settings = rollingSettings) { HomeScreen() }
+
+/** Home's budget card with rent, the soonest recurring expense of the week, under it. */
+@Preview(name = "Home, budget card, rent to come", widthDp = 393, heightDp = 520)
+@Composable
+fun HomeBudgetUpcomingPreview() = Frame(snapshot = templateSnapshot) { HomeScreen() }
+
+@Preview(name = "Home, budget card, rent to come, light", widthDp = 393, heightDp = 520)
+@Composable
+fun HomeBudgetUpcomingLightPreview() = Frame(settings = sampleSettings.copy(themeMode = Settings.THEME_LIGHT), snapshot = templateSnapshot) { HomeScreen() }
+
+/** Accounts with net assets month by month under the ticket. */
+@Preview(name = "Accounts, net assets", widthDp = 393, heightDp = 1100)
+@Composable
+fun AccountsNetWorthPreview() = Frame { AccountsScreen() }
+
+@Preview(name = "Accounts, net assets, light", widthDp = 393, heightDp = 1100)
+@Composable
+fun AccountsNetWorthLightPreview() = Frame(settings = sampleSettings.copy(themeMode = Settings.THEME_LIGHT)) { AccountsScreen() }

@@ -162,8 +162,7 @@ fun ReportsScreen() {
             )
         }
         // The monthly budget, when it applies to what's shown: not to a filtered few.
-        val budget = if (filter.active || !settings.budgetEnabled) null else s.budgets.firstOrNull { it.categoryId == null }?.amountCents
-        EndlessPager(pages, Modifier.weight(1f)) { ReportPage(it, bills, view, budget) }
+        EndlessPager(pages, Modifier.weight(1f)) { ReportPage(it, bills, view, withBudget = !filter.active) }
     }
 
     if (pick) {
@@ -181,7 +180,7 @@ fun ReportsScreen() {
 }
 
 @Composable
-private fun ReportPage(period: Period, bills: List<Bill>, view: ReportView, budget: Long?) {
+private fun ReportPage(period: Period, bills: List<Bill>, view: ReportView, withBudget: Boolean) {
     val s = snap()
     val f = fmt()
     val nav = LocalNav.current
@@ -190,6 +189,8 @@ private fun ReportPage(period: Period, bills: List<Bill>, view: ReportView, budg
     val today = LocalDate.now()
     val rules = settings.periodRules
     val range = period.range(rules)
+    // A month's budget with what rollover carried into it, as Home's card has it.
+    val budget = if (withBudget && period is Period.Month) Stats.overall(s, settings, period.month, today)?.budgetCents else null
     val inPeriod = remember(bills, range) { bills.inRange(range) }
     val totals = remember(inPeriod) { inPeriod.totals() }
     val total = if (view.trendType == BillType.EXPENSE) totals.expense else totals.income

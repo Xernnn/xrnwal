@@ -10,7 +10,7 @@ Your data lives on the phone. Only two things use the network: the sync, if you 
 the exchange-rate refresh, which sends the base currency code and runs only when you press the
 refresh button.
 
-Kotlin and Jetpack Compose, with Room for storage. Minimum Android 8.0. Version 1.3.0 (build 24).
+Kotlin and Jetpack Compose, with Room for storage. Minimum Android 8.0. Version 1.4.0 (build 25).
 Laid out and working like the money app it replaced, in its own code and with its own artwork; see
 [where it differs](#where-it-differs-from-money-manager). It was called xrnwallet
 (`com.xern.xrnwallet`) until 0.6.0; its backup files restore as they are.
@@ -52,7 +52,8 @@ with a job), and the widgets from the made-up month in `ui/WidgetPreviews.kt`, w
   currency shows what it comes to in the base as it is typed ("≈ A$97.71" under ₫1.700.000).
 - **Home and Calendar:** expenses, income and balance for one ledger or all of them, by week, month,
   year or a range of your own, with search, a budget card and checklists. Under Today, Upcoming
-  lists what recurring bills record in the next seven days, with their total. Calendar shows each day's
+  lists what recurring bills record in the next seven days, with their total, and the budget card
+  names the soonest expense among them ("Rent in 3 days"). Calendar shows each day's
   totals. Months follow your start of month, a year is twelve of them, and future bills count only
   with Include future bills on, here, in Reports and on the widgets alike.
 - **Reports:** by week, month, year or range, with a filter by tag, ledger and account. A trend line
@@ -60,13 +61,16 @@ with a job), and the widgets from the made-up month in `ui/WidgetPreviews.kt`, w
   period before and the budget; daily spending as a shaded calendar with the average per weekday;
   twelve months of income, expenses and net, and of the five largest categories; categories
   ranked as a pie and rows, each row opening its bills; and the ten largest bills.
-- **Accounts:** each balance in its own currency, converted for net assets, and amounts hidden when
-  you'd rather not show them. Balance Correction (or editing Current balance) records the real
+- **Accounts:** each balance in its own currency, converted for net assets, a line of net assets
+  at the end of each of the last twelve months, and amounts hidden when you'd rather not show them.
+  On an account's page a transfer reads as money in or out of that account, in its currency, the
+  fee on the paying side. Balance Correction (or editing Current balance) records the real
   balance as a correction in the account's history, and the balance counts from it; deleting it
   undoes it. An account named after a known bank or wallet shows that brand's logo.
 - **Welcome:** a fresh install opens on three first steps (add an account, a first bill, a budget),
   each ticked once done, plus importing from another app or restoring a backup.
-- **Planning:** a monthly budget and budgets per category, recurring bills that record themselves
+- **Planning:** a monthly budget, with Rollover carrying a month's rest (or overspend) into the
+  next, and budgets per category, recurring bills that record themselves
   (and ask what to do about dates already past), and savings plans that are fixed, growing or open,
   each deposit moving money from the account it is paid from into the plan's.
 - **Currencies:** a base currency, others with their rates, and a converter. A bill keeps the rate it
@@ -115,7 +119,7 @@ accepts `https://` addresses.
 ## Build and test
 
 ```sh
-./gradlew :app:testDebugUnitTest      # 224 unit tests
+./gradlew :app:testDebugUnitTest      # 248 unit tests
 ANDROID_USER_HOME=$HOME/.android ./gradlew :app:assembleRelease   # app/build/outputs/apk/release/app-release.apk
 adb install -r app/build/outputs/apk/release/app-release.apk
 ANDROID_USER_HOME=$HOME/.android ./gradlew :app:assembleDebug     # app/build/outputs/apk/debug/app-debug.apk
@@ -187,11 +191,13 @@ follows its screens, flows and words, without its mascot, notebook covers, key d
 
 - **Added:** sync to your own server with Earlier copies and Disconnect, asking before anything
   is overwritten; Reports' spending pace, daily calendar and twelve-month charts; the budget switch
-  on the add page; Upcoming on Home; the base amount under a foreign one as it is typed.
+  on the add page; Upcoming on Home, and the soonest expense on the budget card; budget rollover;
+  the base amount under a foreign one as it is typed.
 - **Done differently:** a tap on a bill opens its editor (one tap, not two); swipes only turn
   pages and a bill is deleted by holding it; Balance Correction asks for the real balance and keeps
   a correction, where Money Manager only checks its stored balance; averages use calendar days, so a
-  month with the daylight-saving change isn't a day short; templates (its Bookmarks) sit along the
+  month with the daylight-saving change isn't a day short; net assets over time is a twelve-month
+  line on Accounts, where Money Manager has its asset trend; templates (its Bookmarks) sit along the
   add page's top and in the app icon's menu, a tap filling the page; one font; five accent colours instead of
   whole themes; widgets of its own design.
 - **Missing:** the other 12 languages, voice entry, Google Drive sync (replaced), and
