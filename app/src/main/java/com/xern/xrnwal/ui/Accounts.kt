@@ -179,7 +179,7 @@ fun AccountDetailScreen(id: Long) {
             }
             val adjustments = s.adjustmentsOf(id)
             if (history.isEmpty() && adjustments.isEmpty()) EmptyNote("No bills on this account")
-            else BillDays(history, s, showAccount = false, adjustments = adjustments) { nav.openBill(it.id) }
+            else BillDays(history, s, showAccount = false, adjustments = adjustments, account = account) { nav.openBill(it.id) }
         }
     }
     if (corrected) {
