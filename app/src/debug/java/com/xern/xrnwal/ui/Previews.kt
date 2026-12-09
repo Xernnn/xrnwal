@@ -437,3 +437,12 @@ fun HomeBudgetUpcomingPreview() = Frame(snapshot = templateSnapshot) { HomeScree
 @Preview(name = "Home, budget card, rent to come, light", widthDp = 393, heightDp = 520)
 @Composable
 fun HomeBudgetUpcomingLightPreview() = Frame(settings = sampleSettings.copy(themeMode = Settings.THEME_LIGHT), snapshot = templateSnapshot) { HomeScreen() }
+
+/** Accounts with net assets month by month under the ticket. */
+@Preview(name = "Accounts, net assets", widthDp = 393, heightDp = 1100)
+@Composable
+fun AccountsNetWorthPreview() = Frame { AccountsScreen() }
+
+@Preview(name = "Accounts, net assets, light", widthDp = 393, heightDp = 1100)
+@Composable
+fun AccountsNetWorthLightPreview() = Frame(settings = sampleSettings.copy(themeMode = Settings.THEME_LIGHT)) { AccountsScreen() }
