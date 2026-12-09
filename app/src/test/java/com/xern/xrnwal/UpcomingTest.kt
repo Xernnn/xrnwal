@@ -8,9 +8,13 @@ import com.xern.xrnwal.data.CurrencyRate
 import com.xern.xrnwal.data.Ledger
 import com.xern.xrnwal.data.Recurring
 import com.xern.xrnwal.data.Snapshot
+import com.xern.xrnwal.data.name
+import com.xern.xrnwal.data.nextExpense
 import com.xern.xrnwal.data.upcoming
+import com.xern.xrnwal.data.whenFrom
 import com.xern.xrnwal.domain.RepeatKind
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -77,5 +81,36 @@ class UpcomingTest {
         assertEquals(7, snapshot.copy(recurring = listOf(trip)).upcoming(now, 2).bills.size)
         // Later today counts.
         assertEquals(LocalDateTime.of(2026, 12, 4, 9, 0), snapshot.copy(recurring = listOf(daily)).upcoming(LocalDateTime.of(2026, 12, 4, 8, 0), ALL_LEDGERS).bills.first().at)
+    }
+
+    @Test
+    fun theBudgetCardNamesTheSoonestExpenseAndWhenItComes() {
+        val now = LocalDateTime.of(2026, 12, 4, 12, 0)
+        // Pay comes first, on the 5th, but it isn't an expense; rent on the 7th is.
+        val salary = rule(1, 300_000, value = 5) { it.copy(type = BillType.INCOME, categoryId = pay.id) }
+        val rent = rule(2, 165_000, value = 7) { it.copy(note = " Rent ") }
+        val gym = rule(3, 1_500, value = 9)
+        val s = snapshot.copy(recurring = listOf(gym, rent, salary))
+        val next = s.upcoming(now, ALL_LEDGERS).nextExpense!!
+        assertEquals(2L, next.rule.id)
+        assertEquals("Rent", next.name(s))
+        assertEquals("in 3 days", next.whenFrom(now.toLocalDate()))
+        // With no note, its category names it.
+        assertEquals("Food", s.upcoming(now, ALL_LEDGERS).bills.first { it.rule.id == 3L }.name(s))
+    }
+
+    @Test
+    fun laterTodayAndTomorrowReadAsWords() {
+        val now = LocalDateTime.of(2026, 12, 7, 6, 0)
+        val s = snapshot.copy(recurring = listOf(rule(1, 165_000, value = 7), rule(2, 1_500, value = 8)))
+        val bills = s.upcoming(now, ALL_LEDGERS).bills
+        assertEquals(listOf("today", "tomorrow"), bills.map { it.whenFrom(now.toLocalDate()) })
+    }
+
+    @Test
+    fun onlyIncomeToComeLeavesTheBudgetCardWithoutALine() {
+        val now = LocalDateTime.of(2026, 12, 4, 12, 0)
+        val s = snapshot.copy(recurring = listOf(rule(1, 300_000, value = 5) { it.copy(type = BillType.INCOME, categoryId = pay.id) }))
+        assertNull(s.upcoming(now, ALL_LEDGERS).nextExpense)
     }
 }

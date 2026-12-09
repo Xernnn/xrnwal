@@ -428,3 +428,12 @@ fun BudgetPreview() = Frame { BudgetScreen() }
 @Preview(name = "Home, rollover", widthDp = 393, heightDp = 700)
 @Composable
 fun HomeRolloverPreview() = Frame(settings = rollingSettings) { HomeScreen() }
+
+/** Home's budget card with rent, the soonest recurring expense of the week, under it. */
+@Preview(name = "Home, budget card, rent to come", widthDp = 393, heightDp = 520)
+@Composable
+fun HomeBudgetUpcomingPreview() = Frame(snapshot = templateSnapshot) { HomeScreen() }
+
+@Preview(name = "Home, budget card, rent to come, light", widthDp = 393, heightDp = 520)
+@Composable
+fun HomeBudgetUpcomingLightPreview() = Frame(settings = sampleSettings.copy(themeMode = Settings.THEME_LIGHT), snapshot = templateSnapshot) { HomeScreen() }
