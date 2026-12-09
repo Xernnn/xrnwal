@@ -6,16 +6,19 @@ import com.xern.xrnwal.data.BillCsv
 import com.xern.xrnwal.data.BillType
 import com.xern.xrnwal.data.Category
 import com.xern.xrnwal.data.DayTime
+import com.xern.xrnwal.data.LastEntry
 import com.xern.xrnwal.data.Snapshot
+import com.xern.xrnwal.data.sameTimeFor
 import com.xern.xrnwal.data.timesOn
 import com.xern.xrnwal.ui.minuteStops
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
 
-/** The time of a bill: the other bills' times on its day, and the minute wheel's quarters. */
+/** The time of a bill: the other bills' times on its day, the last one saved, and the minute wheel's quarters. */
 class BillTimeTest {
     private val day = LocalDate.of(2026, 12, 8)
     private val groceries = Category(id = 1, name = "Groceries", icon = "🛒", type = BillType.EXPENSE)
@@ -67,6 +70,24 @@ class BillTimeTest {
         assertEquals(listOf("Shop 6", "Shop 5", "Shop 4", "Shop 3"), s.timesOn(day, ledger = 1).map { it.label })
         assertEquals(emptyList<DayTime>(), wallet().timesOn(day, ledger = 1))
     }
+    @Test
+    fun aBillSavedAMomentAgoOffersItsTimeToTheNext() {
+        // Groceries saved at 19:02 for a receipt of 12:41; household opens at 19:03.
+        val saved = 1_000_000_000L
+        val last = LastEntry(day.atTime(12, 41, 37), savedMillis = saved)
+        val page = day.atTime(19, 3, 20)
+        assertEquals(day.atTime(12, 41), last.sameTimeFor(page, saved + 60_000))
+        assertEquals(day.atTime(12, 41), last.sameTimeFor(page, saved + 5 * 60_000))
+        // Not after five minutes, nor before the save (the clock was put back), nor with nothing saved yet.
+        assertNull(last.sameTimeFor(page, saved + 5 * 60_000 + 1))
+        assertNull(last.sameTimeFor(page, saved - 1))
+        assertNull((null as LastEntry?).sameTimeFor(page, saved))
+        // A page already at that minute is offered nothing.
+        assertNull(last.sameTimeFor(day.atTime(12, 41, 5), saved + 60_000))
+        // From another day, the day comes with it.
+        assertEquals(day.minusDays(2).atTime(9, 30), LastEntry(day.minusDays(2).atTime(9, 30), saved).sameTimeFor(page, saved + 60_000))
+    }
+
     @Test
     fun theMinuteWheelStepsByQuarters() {
         assertEquals(listOf(0, 15, 30, 45), minuteStops(0))

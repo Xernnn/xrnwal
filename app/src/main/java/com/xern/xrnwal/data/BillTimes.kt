@@ -1,6 +1,7 @@
 package com.xern.xrnwal.data
 
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.temporal.ChronoUnit
 
@@ -29,3 +30,20 @@ fun Snapshot.timesOn(date: LocalDate, ledger: Long, except: Long = 0, limit: Int
         .take(limit)
         .toList()
 
+/** The time of the bill this phone saved last as a new one, and when it was saved ([AppUi][com.xern.xrnwal.ui.AppUi]). */
+data class LastEntry(val at: LocalDateTime, val savedMillis: Long)
+
+/** How long after a bill is saved the next one is offered its time. */
+const val SAME_TIME_WINDOW_MILLIS = 5 * 60_000L
+
+/**
+ * The time of the bill saved last, to the minute, for a new bill opened at [nowMillis] whose time is
+ * [page]: only within [SAME_TIME_WINDOW_MILLIS] of that save, as the next part of the same receipt,
+ * and only when the page doesn't have that minute already. Null otherwise.
+ */
+fun LastEntry?.sameTimeFor(page: LocalDateTime, nowMillis: Long): LocalDateTime? {
+    val last = this ?: return null
+    if (nowMillis - last.savedMillis !in 0..SAME_TIME_WINDOW_MILLIS) return null
+    val at = last.at.truncatedTo(ChronoUnit.MINUTES)
+    return at.takeUnless { it == page.truncatedTo(ChronoUnit.MINUTES) }
+}
