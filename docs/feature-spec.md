@@ -90,7 +90,17 @@ twice.
   the save key shows =, which evaluates.
 - Date and time picker: the month, with the time on hour and minute wheels below it in the same
   card (as the reference), 24-hour or with AM/PM as the phone is set. Each step ticks. Future dates
-  are selectable only through recurring items.
+  are selectable only through recurring items. The minutes step by quarters (00, 15, 30, 45; our
+  change); a time off them, as a bill's own 12:41 or a new bill's now, is one more stop in its place,
+  so confirming without turning keeps it. The same wheels set reminders' and recurring rules' times.
+- The other bills of the day picked (our addition, for one receipt entered as a bill per category):
+  chips under the time, "12:41 · Coles" (the note, else the category, else "From » To"), entered
+  last first, each minute once, at most four, in the page's ledger; not the bill being edited nor
+  those recurring rules recorded. A tap takes that time and closes the picker.
+- Same time as last (our addition): for five minutes after a new bill is saved, the next new bill
+  shows that bill's time as a chip beside Tags (with its date when not today). A tap gives the page
+  that date and time, lit; a second tap puts the page's own back. Kept while the app runs, never
+  stored or synced.
 - Transfer: one card with Payment account and Receive account side by side, each a 54 dp square
   button (+ until an account is chosen, then its logo with its name below), a swap between them.
   A transfer is typed in its paying account's currency. Swapping the accounts takes the currency
@@ -143,6 +153,8 @@ Our additions, between them (none is in the reference):
   income above the line and expenses below, the net as a line. Tap a month for its three figures.
 - Categories by month: the same twelve months stacked by the five largest top-level categories and
   the rest (uncategorised included), the chosen month naming each share.
+- Net Assets: Accounts' line (below) over the same twelve months, up to now at the latest, opening
+  on the chosen month. Not shown while a filter is on, or while Accounts' eye hides amounts.
 
 ## Accounts
 
