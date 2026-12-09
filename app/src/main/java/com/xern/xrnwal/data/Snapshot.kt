@@ -31,6 +31,7 @@ data class Snapshot(
     val rates: List<CurrencyRate> = emptyList(),
     val baseCurrency: String = "AUD",
     val adjustments: List<BalanceAdjustment> = emptyList(),
+    val templates: List<BillTemplate> = emptyList(),
 ) {
     val categoryById = categories.associateBy { it.id }
     val accountById = accounts.associateBy { it.id }

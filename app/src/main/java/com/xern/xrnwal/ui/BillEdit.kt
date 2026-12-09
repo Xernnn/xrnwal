@@ -22,7 +22,10 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.Animatable
+import android.content.ActivityNotFoundException
 import android.content.Context
+import androidx.core.content.FileProvider
+import com.xern.xrnwal.data.PhotoFiles
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
@@ -101,6 +104,14 @@ import com.xern.xrnwal.data.ALL_LEDGERS
 import com.xern.xrnwal.data.Account
 import com.xern.xrnwal.data.Bill
 import com.xern.xrnwal.data.BillCsv
+import com.xern.xrnwal.data.BillTemplate
+import com.xern.xrnwal.data.fill
+import com.xern.xrnwal.data.baseEstimate
+import com.xern.xrnwal.data.knownRate
+import com.xern.xrnwal.data.templateLabel
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.outlined.BookmarkAdd
 import com.xern.xrnwal.data.BillType
 import com.xern.xrnwal.data.Category
 import com.xern.xrnwal.data.Snapshot
@@ -118,8 +129,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** Copies a picked image into private storage so it survives the source being deleted. */
-private const val PHOTO_LONG_EDGE = 1600
+/**
+ * Where the camera writes its full-size picture, through the app's FileProvider ("camera" in
+ * res/xml/file_paths.xml), before [savePhoto] shrinks it into the photos folder.
+ */
+private fun cameraShot(context: Context): File =
+    File(File(context.cacheDir, PhotoFiles.CAMERA_FOLDER).apply { mkdirs() }, "shot.jpg")
 
 /**
  * Stores a shrunken JPEG, which keeps receipts readable while keeping backups a sensible size.
@@ -129,8 +144,7 @@ private fun savePhoto(context: Context, uri: Uri): String? = runCatching {
     val resolver = context.contentResolver
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-    var sample = 1
-    while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= PHOTO_LONG_EDGE) sample *= 2
+    val sample = PhotoFiles.sample(bounds.outWidth, bounds.outHeight)
     val decoded = resolver.openInputStream(uri)?.use {
         BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
     } ?: return@runCatching null
@@ -140,7 +154,7 @@ private fun savePhoto(context: Context, uri: Uri): String? = runCatching {
         ExifInterface.ORIENTATION_ROTATE_270 -> 270f
         else -> 0f
     }
-    val scale = minOf(1f, PHOTO_LONG_EDGE.toFloat() / maxOf(decoded.width, decoded.height))
+    val scale = PhotoFiles.scale(decoded.width, decoded.height)
     val matrix = Matrix().apply {
         postScale(scale, scale)
         postRotate(turn)
@@ -168,7 +182,7 @@ fun Snapshot.billStart(base: String, remembered: Long? = null): BillStart {
 }
 
 @Composable
-fun BillEditScreen(id: Long, date: Long, initialType: Int) {
+fun BillEditScreen(id: Long, date: Long, initialType: Int, template: Long = 0) {
     val s = snap()
     val settings = prefs()
     val f = fmt()
@@ -177,9 +191,11 @@ fun BillEditScreen(id: Long, date: Long, initialType: Int) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val existing = remember { s.bills.firstOrNull { it.id == id } }
+    // A new bill opened from a template (the app icon's menu) starts filled from it.
+    val filled = remember { if (existing == null) s.templates.firstOrNull { it.id == template }?.let(s::fill) else null }
 
-    var tab by remember { mutableIntStateOf(existing?.type ?: initialType) }
-    var categoryId by remember { mutableStateOf(existing?.categoryId) }
+    var tab by remember { mutableIntStateOf(existing?.type ?: filled?.type ?: initialType) }
+    var categoryId by remember { mutableStateOf(existing?.categoryId ?: filled?.categoryId) }
     var ledgerId by remember {
         mutableLongStateOf(
             existing?.ledgerId
@@ -190,12 +206,12 @@ fun BillEditScreen(id: Long, date: Long, initialType: Int) {
     }
     val usable = s.accounts.filter { !it.archived }
     val start = remember { s.billStart(settings.baseCurrency, settings.lastAccountId) }
-    var accountId by remember { mutableStateOf(if (existing != null) existing.accountId else start.accountId) }
-    var toAccountId by remember { mutableStateOf(existing?.toAccountId) }
-    var note by remember { mutableStateOf(existing?.note.orEmpty()) }
-    var amount by remember { mutableStateOf(existing?.let { Calculator.format(Money.fromCents(it.amountCents)) } ?: "0") }
-    var currency by remember { mutableStateOf(existing?.currency ?: start.currency) }
-    var feeCents by remember { mutableLongStateOf(existing?.feeCents ?: 0) }
+    var accountId by remember { mutableStateOf(if (existing != null) existing.accountId else filled?.accountId ?: start.accountId) }
+    var toAccountId by remember { mutableStateOf(existing?.toAccountId ?: filled?.toAccountId) }
+    var note by remember { mutableStateOf(existing?.note ?: filled?.note.orEmpty()) }
+    var amount by remember { mutableStateOf(existing?.let { Calculator.format(Money.fromCents(it.amountCents)) } ?: filled?.amount ?: "0") }
+    var currency by remember { mutableStateOf(existing?.currency ?: filled?.currency ?: start.currency) }
+    var feeCents by remember { mutableLongStateOf(existing?.feeCents ?: filled?.feeCents ?: 0) }
     var photo by remember { mutableStateOf(existing?.photo) }
     var at by remember {
         mutableStateOf(
@@ -203,8 +219,8 @@ fun BillEditScreen(id: Long, date: Long, initialType: Int) {
                 ?: if (date != NO_DATE) LocalDate.ofEpochDay(date).atTime(LocalTime.now()) else LocalDateTime.now(),
         )
     }
-    var tagIds by remember { mutableStateOf(if (existing != null) s.tagIdsOf(existing.id) else emptyList()) }
-    var inBudget by remember { mutableStateOf(existing?.inBudget ?: true) }
+    var tagIds by remember { mutableStateOf(if (existing != null) s.tagIdsOf(existing.id) else filled?.tagIds.orEmpty()) }
+    var inBudget by remember { mutableStateOf(existing?.inBudget ?: filled?.inBudget ?: true) }
     // The bill as stored, or as a swap of its accounts left it: saving keeps its rate and fixed amount where they still fit.
     var basis by remember { mutableStateOf(existing) }
     val undo = LocalBillUndo.current
@@ -214,9 +230,52 @@ fun BillEditScreen(id: Long, date: Long, initialType: Int) {
     LaunchedEffect(tabs) { snapshotFlow { tabs.currentPage }.collect { tab = it } }
 
     var dialog by remember { mutableStateOf<String?>(null) }
+
+    /** Fills the page from [t], as [fill] checks it against the wallet; the date and photo stay the page's. */
+    fun use(t: BillTemplate) {
+        val page = s.fill(t)
+        tab = page.type
+        page.categoryId?.let { categoryId = it }
+        page.accountId?.let { accountId = it }
+        if (page.type == BillType.TRANSFER) page.toAccountId?.let { toAccountId = it }
+        amount = page.amount
+        currency = page.currency
+        feeCents = page.feeCents
+        note = page.note
+        inBudget = page.inBudget
+        tagIds = page.tagIds
+        basis = null
+        scope.launch { tabs.scrollToPage(page.type) }
+    }
+
+    // Opened from the icon's menu as the app starts, the wallet may load after the page opens.
+    var pendingTemplate by remember { mutableLongStateOf(if (existing == null && filled == null) template else 0) }
+    LaunchedEffect(pendingTemplate, s.templates) {
+        val wanted = s.templates.firstOrNull { it.id == pendingTemplate } ?: return@LaunchedEffect
+        pendingTemplate = 0
+        use(wanted)
+    }
+
     val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) {
             scope.launch { photo = withContext(Dispatchers.IO) { savePhoto(context, uri) } ?: photo }
+        }
+    }
+    // A receipt at the till: the camera's picture goes through the same shrink as one from the gallery.
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { taken ->
+        scope.launch {
+            photo = withContext(Dispatchers.IO) {
+                val shot = cameraShot(context)
+                (if (taken && shot.length() > 0) savePhoto(context, Uri.fromFile(shot)) else null).also { shot.delete() }
+            } ?: photo
+        }
+    }
+    fun takePhoto() {
+        val shot = cameraShot(context).apply { delete() }
+        try {
+            camera.launch(FileProvider.getUriForFile(context, "${context.packageName}.files", shot))
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(context, "No camera app", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -289,6 +348,15 @@ fun BillEditScreen(id: Long, date: Long, initialType: Int) {
             Spacer(Modifier.weight(1f))
             // A bill opens straight into this page, so what its details page offered is here: the
             // stored bill again for today, or gone, each with Undo on the page underneath.
+            IconButton({
+                val cents = Calculator.cents(amount)
+                if (cents == null || cents <= 0) {
+                    toast("Please enter the amount")
+                } else {
+                    val kept = BillTemplate.of(draft(tab, cents), tagIds, sort = 0)
+                    scope.launch { toast(if (repo.saveTemplate(kept)) "Template saved" else "Already a template") }
+                }
+            }) { Icon(Icons.Outlined.BookmarkAdd, "Save as template") }
             if (existing != null) {
                 IconButton({
                     undo.copyToToday(existing, s.tagIdsOf(existing.id))
@@ -306,6 +374,9 @@ fun BillEditScreen(id: Long, date: Long, initialType: Int) {
             )
         }
         UnderlineTabs(listOf("Expenses", "Income", "Transfer"), tab, onSelect = { scope.launch { tabs.animateScrollToPage(it) } })
+        if (existing == null && s.templates.isNotEmpty()) {
+            TemplateRow(s, s.templates, onUse = ::use, onHold = { dialog = "template:${it.id}" })
+        }
         HorizontalPager(tabs, Modifier.weight(1f).fillMaxWidth(), verticalAlignment = Alignment.Top) { page ->
             if (page == BillType.TRANSFER) {
                 TransferForm(
@@ -439,9 +510,7 @@ fun BillEditScreen(id: Long, date: Long, initialType: Int) {
                         Icon(
                             Icons.Outlined.PhotoCamera,
                             "Attach photo",
-                            Modifier.size(28.dp).clickable {
-                                photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                            },
+                            Modifier.size(28.dp).clickable { dialog = "source" },
                         )
                     }
                     // Camera | pencil, then the note, as the reference lays its note line out.
@@ -461,13 +530,26 @@ fun BillEditScreen(id: Long, date: Long, initialType: Int) {
                     )
                     Column(horizontalAlignment = Alignment.End) {
                         AmountText(amount, settings.moneyFormat)
-                        Text(
-                            currency,
-                            Modifier.clickable { dialog = "currency" },
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontSize = 13.sp,
-                            textDecoration = TextDecoration.Underline,
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            // What a foreign amount comes to in the base, at the rate the bill will be saved at.
+                            val rate = basis?.takeIf { it.currency == currency }?.rate ?: s.knownRate(currency)
+                            baseEstimate(amount, currency, settings.baseCurrency, rate)?.let {
+                                Text(
+                                    "≈ ${f.money(it)}",
+                                    Modifier.padding(end = 8.dp),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontSize = 13.sp,
+                                    maxLines = 1,
+                                )
+                            }
+                            Text(
+                                currency,
+                                Modifier.clickable { dialog = "currency" },
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 13.sp,
+                                textDecoration = TextDecoration.Underline,
+                            )
+                        }
                     }
                 }
                 Spacer(Modifier.height(17.dp))
@@ -483,7 +565,23 @@ fun BillEditScreen(id: Long, date: Long, initialType: Int) {
         }
     }
 
+    val held = dialog?.removePrefix("template:")?.toLongOrNull()?.let { heldId -> s.templates.firstOrNull { it.id == heldId } }
+    if (held != null) {
+        ConfirmDialog(
+            "Delete template",
+            "${s.templateLabel(held)}  ${f.money(held.amountCents, held.currency)}",
+            onDismiss = { dialog = null },
+        ) {
+            repo.deleteTemplate(held)
+            dialog = null
+        }
+    }
+
     when (dialog) {
+        "source" -> OptionDialog("Photo", listOf("Camera", "Gallery"), null, { it }, { dialog = null }) {
+            dialog = null
+            if (it == "Camera") takePhoto() else photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+        }
         "photo" -> PhotoDialog(photo, onDismiss = { dialog = null }) {
             photo = null
             dialog = null
@@ -538,6 +636,51 @@ fun BillEditScreen(id: Long, date: Long, initialType: Int) {
             OptionDialog(parent?.name ?: "Category", options, s.categoryById[categoryId], { it.name }, { dialog = null }) {
                 categoryId = it.id
                 dialog = null
+            }
+        }
+    }
+}
+
+/**
+ * The saved templates, one chip each: the category's icon, the name and the amount. A tap fills the
+ * page; a long press offers to delete one.
+ */
+@Composable
+@OptIn(ExperimentalFoundationApi::class)
+private fun TemplateRow(s: Snapshot, templates: List<BillTemplate>, onUse: (BillTemplate) -> Unit, onHold: (BillTemplate) -> Unit) {
+    val f = fmt()
+    val tick = rememberTick()
+    LazyRow(
+        Modifier.fillMaxWidth().padding(top = 8.dp),
+        contentPadding = PaddingValues(horizontal = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        items(templates, key = { it.id }) { template ->
+            val source = remember { MutableInteractionSource() }
+            Row(
+                Modifier
+                    .springPress(source)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                    .combinedClickable(source, ripple(), onLongClick = { tick(); onHold(template) }) { onUse(template) }
+                    .padding(start = 8.dp, end = 14.dp, top = 6.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Glyph(if (template.type == BillType.TRANSFER) "🪙" else s.categoryById[template.categoryId]?.icon ?: "⭐", 22.dp)
+                Text(
+                    s.templateLabel(template),
+                    Modifier.padding(start = 6.dp).widthIn(max = 120.dp),
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    f.money(template.amountCents, template.currency),
+                    Modifier.padding(start = 6.dp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 1,
+                )
             }
         }
     }

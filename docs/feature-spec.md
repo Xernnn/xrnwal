@@ -40,12 +40,25 @@ twice.
 - Incomplete checklists, when enabled.
 - Bills grouped by day. Day header: date + weekday, day totals with arrows (expense and/or income).
 - Today's section with "No record for today" when empty.
+- Upcoming, under Today on the period holding today: the bills recurring rules will record in the
+  next seven days, soonest first, as bill rows with their date and time, under a header with their
+  expense and income totals in the base currency at today's rates. Only the ledger shown (or all);
+  a rule that would record nothing (its account or ledger deleted, or its times used up) shows
+  nothing, nor does a step already due, which the next start records. A tap opens the rule.
 - Bill row: category icon, category name, account + note, amount, time, tag chips.
 
 ## Add / edit bill
 
-- Close, ledger picker. Editing a bill, also Add again today and Delete (each with Undo on the
-  page underneath). Tabs: Expenses, Income, Transfer.
+- Close, Save as template, ledger picker. Editing a bill, also Add again today and Delete (each with
+  Undo on the page underneath). Tabs: Expenses, Income, Transfer.
+- Templates (the reference's Bookmarks): Save as template keeps what the page holds but its date,
+  photo and ledger (type, category, account or both accounts and the fee, amount, currency, note,
+  tags, the budget switch); the same bill twice is kept once. On a new bill they are a row of chips
+  under the tabs, each the category's icon, the note (else the category, else "From » To") and the
+  amount. A tap fills the page, leaving out a category, account or tag deleted since and an archived
+  account; Save then records it. Holding one offers to delete it. The first four are also in the app
+  icon's long-press menu, each opening the add page filled from it; a widget can't answer a long
+  press, so its + stays a tap. None are offered there while an app lock is set.
 - Category grid of in-use categories; choosing a parent with subcategories offers them. Income has
   an Edit tile that opens the category editor.
 - Account chip. Its picker is a page of cards grouped Savings / Credit, each with "Balance" over the
@@ -62,8 +75,11 @@ twice.
 - Keypad and note box at the reference's size, measured on the phone: keys 117 px tall and 15 px
   apart, the note box 159 px, 43 px margins (46.8 dp, 6 dp, 63 dp and 17 dp at the phone's 2.5 px
   per dp). The categories get the rest.
-- Photo attachment (tap the thumbnail to see it large, or remove it), note, amount with currency
-  switch (billing currencies only). The amount changes in place as digits are typed, with no motion,
+- Photo attachment: Camera or Gallery. The camera writes its picture into the cache through the
+  app's FileProvider, and either picture is shrunk to 1600 px on the long edge as below. Tap the
+  thumbnail to see it large, or remove it. Note, amount with currency switch (billing currencies
+  only); in another currency than the base, "≈ A$97.71" beside it, at the rate the bill will be
+  saved at, as the amount or sum is typed (nothing for a currency with no rate). The amount changes in place as digits are typed, with no motion,
   and is grouped in threes as it is typed ("1.234,5+6.789"), each number of a sum on its own, as the
   reference's is. Full size is 24 sp, the reference's digit size ("12.345" is 180 x 47 px there). It
   stays at full size until it is 111 dp wide (the reference's 277 px), then gets smaller to keep that
@@ -388,6 +404,10 @@ would count as one more wrong password, and ten lock the phone's address out.
   sends no new copy. Each change that goes up names the ledger Home shows as `homeLedger`, for
   xrnhub's money to match Home; taking a copy leaves this phone's Home on its own ledger.
 - The login is kept encrypted with a key held in the phone's keystore. Addresses must be `https://`.
+- Templates go in the copy as `templates`, a list of rows like the other tables', left out while
+  there are none, so a wallet without them writes the same copy as before. Apps from before them
+  ignore the key, as they ignore any they lack, so the copy's version stays 3; such an app that
+  sends a copy back sends it without them (Earlier copies still has them). The database is version 7.
 - Backup files are separate from sync. They hold everything but the app lock, so restoring one keeps
   this phone's own lock too.
 
