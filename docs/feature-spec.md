@@ -36,7 +36,9 @@ twice.
 - Arrows sit either side of the period name, and tapping the name opens the picker.
 - Summary card: Expenses, Income, Balance in one of four styles (Preferences). Style 3/4 lead with
   one big figure and tapping cycles Expense/Income/Balance.
-- Budget card: ring with % remaining, Budget, Remaining (%), Daily avg. Tapping opens Budget.
+- Budget card: ring with % remaining, Budget, Carried (with rollover), Remaining (%), Daily avg.
+  Tapping opens Budget. On the period holding today it ends with the soonest expense under Upcoming,
+  "🏠 Rent in 3 days  $1.650", which opens its rule.
 - Incomplete checklists, when enabled.
 - Bills grouped by day. Day header: date + weekday, day totals with arrows (expense and/or income).
 - Today's section with "No record for today" when empty.
@@ -146,6 +148,12 @@ Our additions, between them (none is in the reference):
 
 - Net Assets card: Net Assets, Assets, Debts. Eye hides amounts (shows ****, Net Assets word
   "Prosperous").
+- Net Assets over time (our addition, after the reference's asset trend): a line of net assets at the
+  end of each accounting month, from the first with a bill, correction or deposit, at most twelve,
+  the last point being now (the figure above). Each month counts what was dated in or before it:
+  opening balances, the latest correction by then and what came after. The same accounts count in
+  every month (in the total, not archived), at today's rates, as rates keep no history. The month
+  picked (tap the line) shows its figure and the change from the month before. Hidden with the eye.
 - An account named after a known bank or wallet shows its logo: CommBank, Westpac, Revolut, Vietcombank,
   PayPal, Google Wallet, Amazon Pay, Apple. Investment and Cash get their own marks. The name is the only
   setup, so imported and restored accounts show theirs too.
