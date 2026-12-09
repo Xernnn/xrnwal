@@ -32,6 +32,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
 import com.xern.xrnwal.R
 import com.xern.xrnwal.data.ALL_LEDGERS
+import com.xern.xrnwal.data.LastEntry
 import com.xern.xrnwal.data.Repository
 import com.xern.xrnwal.data.Settings
 import com.xern.xrnwal.data.Snapshot
@@ -53,6 +54,9 @@ class AppUi(today: LocalDate, rules: PeriodRules) {
     var tab by mutableIntStateOf(0)
     var homePeriod by mutableStateOf<Period>(Period.Month(rules.monthOf(today)))
     var reportPeriod by mutableStateOf<Period>(Period.Month(rules.monthOf(today)))
+
+    /** The bill saved last as a new one, whose time the next new bill is offered for a few minutes. */
+    var lastEntry: LastEntry? = null
 }
 
 /** Data held still, for drawing pages with no database behind them: the debug build's previews. */

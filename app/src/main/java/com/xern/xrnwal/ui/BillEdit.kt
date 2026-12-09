@@ -110,9 +110,12 @@ import com.xern.xrnwal.data.baseEstimate
 import com.xern.xrnwal.data.knownRate
 import com.xern.xrnwal.data.templateLabel
 import com.xern.xrnwal.data.timesOn
+import com.xern.xrnwal.data.LastEntry
+import com.xern.xrnwal.data.sameTimeFor
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.outlined.BookmarkAdd
+import androidx.compose.material.icons.outlined.History
 import com.xern.xrnwal.data.BillType
 import com.xern.xrnwal.data.Category
 import com.xern.xrnwal.data.Snapshot
@@ -220,6 +223,11 @@ fun BillEditScreen(id: Long, date: Long, initialType: Int, template: Long = 0) {
                 ?: if (date != NO_DATE) LocalDate.ofEpochDay(date).atTime(LocalTime.now()) else LocalDateTime.now(),
         )
     }
+    // The bill saved a moment ago, for the next part of the same receipt: one tap gives this one its
+    // time, and a second puts back the page's own.
+    val ui = LocalAppUi.current
+    val sameTime = remember { if (existing == null) ui.lastEntry.sameTimeFor(at, System.currentTimeMillis()) else null }
+    var timeBefore by remember { mutableStateOf<LocalDateTime?>(null) }
     var tagIds by remember { mutableStateOf(if (existing != null) s.tagIdsOf(existing.id) else filled?.tagIds.orEmpty()) }
     var inBudget by remember { mutableStateOf(existing?.inBudget ?: filled?.inBudget ?: true) }
     // The bill as stored, or as a swap of its accounts left it: saving keeps its rate and fixed amount where they still fit.
@@ -333,6 +341,7 @@ fun BillEditScreen(id: Long, date: Long, initialType: Int, template: Long = 0) {
         scope.launch {
             repo.saveBill(bill, tagIds)
             repo.store.update { it.recorded(bill, new = existing == null) }
+            if (existing == null) ui.lastEntry = LastEntry(at, System.currentTimeMillis())
             nav.leavePage()
         }
     }
@@ -411,51 +420,74 @@ fun BillEditScreen(id: Long, date: Long, initialType: Int, template: Long = 0) {
                 }
             }
         }
-        val chips = remember { List(4) { MutableInteractionSource() } }
+        val chips = remember { List(5) { MutableInteractionSource() } }
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (tab != BillType.TRANSFER) {
-                Box(
-                    Modifier
-                        .widthIn(max = 200.dp)
-                        .springPress(chips[0])
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(MaterialTheme.colorScheme.primary)
-                        .clickable(chips[0], ripple()) { dialog = "account" }
-                        .padding(horizontal = 14.dp, vertical = 6.dp),
-                ) {
-                    Text(
-                        s.accountById[accountId]?.name?.trim() ?: "No account",
-                        color = Color.Black,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+            // The chips on the left; the budget switch stays at the right edge.
+            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                if (tab != BillType.TRANSFER) {
+                    // Measured last, so a long name is what gets cut short, not the time beside Tags.
+                    Box(
+                        Modifier
+                            .weight(1f, fill = false)
+                            .widthIn(max = 200.dp)
+                            .springPress(chips[0])
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(MaterialTheme.colorScheme.primary)
+                            .clickable(chips[0], ripple()) { dialog = "account" }
+                            .padding(horizontal = 14.dp, vertical = 6.dp),
+                    ) {
+                        Text(
+                            s.accountById[accountId]?.name?.trim() ?: "No account",
+                            color = Color.Black,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
                 }
-                Spacer(Modifier.width(8.dp))
-            }
-            ChipIcon(Icons.AutoMirrored.Filled.Label, "Tags", lit = tagIds.isNotEmpty(), source = chips[1]) { dialog = "tags" }
-            if (tab == BillType.TRANSFER) {
-                Spacer(Modifier.width(8.dp))
-                Box(
-                    Modifier
-                        .springPress(chips[3])
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(MaterialTheme.colorScheme.primary)
-                        .clickable(chips[3], ripple()) { if (accountId == null) toast("Please select an account") else dialog = "fee" }
-                        .padding(horizontal = 14.dp, vertical = 6.dp),
-                ) {
-                    // In the bill's currency, which the fee is typed and kept in, not the paying account's.
-                    Text(
-                        if (feeCents == 0L) "Fee" else "Fee ${f.money(feeCents, currency)}",
-                        color = Color.Black,
-                        maxLines = 1,
-                    )
+                ChipIcon(Icons.AutoMirrored.Filled.Label, "Tags", lit = tagIds.isNotEmpty(), source = chips[1]) { dialog = "tags" }
+                if (sameTime != null) {
+                    Spacer(Modifier.width(8.dp))
+                    val taken = at == sameTime
+                    ChipIcon(
+                        Icons.Outlined.History,
+                        "Same time as last",
+                        lit = taken,
+                        source = chips[4],
+                        text = if (sameTime.toLocalDate() == LocalDate.now()) Dates.time(sameTime) else Dates.full(sameTime),
+                    ) {
+                        if (taken) {
+                            timeBefore?.let { at = it }
+                        } else {
+                            timeBefore = at
+                            at = sameTime
+                        }
+                    }
+                }
+                if (tab == BillType.TRANSFER) {
+                    Spacer(Modifier.width(8.dp))
+                    Box(
+                        Modifier
+                            .springPress(chips[3])
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(MaterialTheme.colorScheme.primary)
+                            .clickable(chips[3], ripple()) { if (accountId == null) toast("Please select an account") else dialog = "fee" }
+                            .padding(horizontal = 14.dp, vertical = 6.dp),
+                    ) {
+                        // In the bill's currency, which the fee is typed and kept in, not the paying account's.
+                        Text(
+                            if (feeCents == 0L) "Fee" else "Fee ${f.money(feeCents, currency)}",
+                            color = Color.Black,
+                            maxLines = 1,
+                        )
+                    }
                 }
             }
-            Spacer(Modifier.weight(1f))
             if (tab != BillType.TRANSFER) {
+                Spacer(Modifier.width(8.dp))
                 // An icon like the tag one, lit when the bill is left out, as tags light when set.
                 ChipIcon(
                     Icons.Filled.DonutLarge,
@@ -898,18 +930,19 @@ private fun ChipIcon(
     lit: Boolean,
     source: MutableInteractionSource,
     struck: Boolean = false,
+    text: String? = null,
     onClick: () -> Unit,
 ) {
     val ink = if (lit) Color.Black else MaterialTheme.colorScheme.onSurface
-    Box(
+    Row(
         Modifier
             .springPress(source)
             .clip(RoundedCornerShape(12.dp))
             .background(if (lit) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant)
             .clickable(source, ripple(), onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 6.dp)
-            .semantics { contentDescription = label },
-        contentAlignment = Alignment.Center,
+            .semantics(mergeDescendants = true) { contentDescription = label },
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
             icon,
@@ -921,6 +954,9 @@ private fun ChipIcon(
             },
             tint = ink,
         )
+        if (text != null) {
+            Text(text, Modifier.padding(start = 6.dp), color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+        }
     }
 }
 
