@@ -222,6 +222,21 @@ data class Snapshot(
     }
 
     /**
+     * [bill] as [account]'s page shows it: what it moved in (positive) or out (negative), in the
+     * account's own currency, the fee counted on the paying side, and that fee in the same currency (0
+     * on the receiving side). A transfer's amount alone, unsigned and in the bill's currency, read the
+     * same on both its accounts' pages.
+     */
+    fun sideOf(bill: Bill, account: Account): AccountSide = AccountSide(
+        effectOn(bill, account),
+        if (bill.type == BillType.TRANSFER && bill.accountId == account.id && bill.feeCents != 0L) {
+            inAccountCurrency(bill, account, bill.feeCents)
+        } else {
+            0
+        },
+    )
+
+    /**
      * What savings plans have paid into [account], their receive account, in its own currency. With
      * [afterMillis], only what was paid in after then.
      */
@@ -293,6 +308,9 @@ data class Snapshot(
 
 /** What [Snapshot.accountName] calls an account that was deleted. */
 const val DELETED_ACCOUNT = "Deleted"
+
+/** See [Snapshot.sideOf]. */
+data class AccountSide(val cents: Long, val feeCents: Long)
 
 /** The rows [Snapshot.changeCurrency] rewrites. */
 data class CurrencyChange(val account: Account, val bills: List<Bill>, val adjustments: List<BalanceAdjustment>)
