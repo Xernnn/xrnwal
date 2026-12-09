@@ -341,11 +341,18 @@ fun List<Bill>.inRange(range: DateRange): List<Bill> = filter { it.date in range
 fun List<Bill>.counted(includeFuture: Boolean, today: LocalDate): List<Bill> =
     if (includeFuture) this else filter { it.date <= today }
 
+/**
+ * A month against its budget. [budgetCents] is what the month may spend: the budget set, plus with
+ * rollover on what the months before left of theirs ([carriedCents], less when they overspent).
+ */
 data class BudgetStatus(
     val budgetCents: Long,
     val spentCents: Long,
     val dailyAverageCents: Long,
+    val carriedCents: Long = 0,
 ) {
+    /** The budget as set, without what was carried in. */
+    val setCents: Long get() = budgetCents - carriedCents
     val remainingCents: Long get() = budgetCents - spentCents
     val remainingPercent: Int
         get() = if (budgetCents <= 0) 0
@@ -378,6 +385,45 @@ object Stats {
         val daysLeft = if (today in range) ChronoUnit.DAYS.between(today, range.endInclusive) + 1 else 0
         val remaining = (budgetCents - spent).coerceAtLeast(0)
         return BudgetStatus(budgetCents, spent, if (daysLeft > 0) remaining / daysLeft else 0)
+    }
+
+    /**
+     * The monthly budget for [month] as Home's card, the Budget page, Reports and the widgets count it,
+     * or null with Budget off or no monthly budget set. With rollover on ([Settings.rolloverMonth]),
+     * what [carried] brings in is added: the month may spend that much more, or less after an overspend.
+     */
+    fun overall(snapshot: Snapshot, settings: Settings, month: YearMonth, today: LocalDate): BudgetStatus? {
+        val set = snapshot.budgets.firstOrNull { it.categoryId == null }?.amountCents ?: 0
+        if (!settings.budgetEnabled || set <= 0) return null
+        val rules = settings.periodRules
+        val carry = carried(snapshot, month, rules, today, set, settings.includeFuture, settings.rolloverMonth)
+        return budget(snapshot, month, rules, today, set + carry, settings.includeFuture).copy(carriedCents = carry)
+    }
+
+    /**
+     * Rollover: what the accounting months from [from] up to, but not including, [month] left of a
+     * [budgetCents] budget each, less what they spent over it. Spending is counted as [budget] counts
+     * it (every ledger, only bills in the budget, future ones only with [includeFuture]), so a month
+     * still running carries what it has left so far. Nothing is carried into [from] itself or a month
+     * before it, or with no [from] (rollover off). The budget is today's for every month, as budgets
+     * keep no history.
+     */
+    fun carried(
+        snapshot: Snapshot,
+        month: YearMonth,
+        rules: PeriodRules,
+        today: LocalDate,
+        budgetCents: Long,
+        includeFuture: Boolean,
+        from: YearMonth?,
+    ): Long {
+        if (from == null || month <= from) return 0
+        val range = DateRange(rules.monthRange(from).start, rules.monthRange(month.minusMonths(1)).endInclusive)
+        val spent = snapshot.bills.asSequence()
+            .filter { it.type == BillType.EXPENSE && it.inBudget && it.date in range }
+            .filter { includeFuture || it.date <= today }
+            .sumOf { it.baseCents }
+        return budgetCents * ChronoUnit.MONTHS.between(from, month) - spent
     }
 
     /** Income minus expenses for everything up to the period's end. */

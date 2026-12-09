@@ -155,14 +155,7 @@ private fun HomePage(period: Period, counted: List<Bill>) {
     }
     val (fromToday, beforeToday) = remember(days, today) { days.partition { it >= today } }
     val month = (period as? Period.Month)?.month
-    val budgetCents = s.budgets.firstOrNull { it.categoryId == null }?.amountCents ?: 0
-    val status = remember(s, month, rules, today, budgetCents, settings.budgetEnabled, settings.includeFuture) {
-        if (settings.budgetEnabled && month != null && budgetCents > 0) {
-            Stats.budget(s, month, rules, today, budgetCents, settings.includeFuture)
-        } else {
-            null
-        }
-    }
+    val status = remember(s, month, settings, today) { month?.let { Stats.overall(s, settings, it, today) } }
     val openLists = if (settings.checklistOnHome) {
         s.checklists.mapNotNull { list ->
             s.checklistItems.filter { it.checklistId == list.id && !it.done }.takeIf { it.isNotEmpty() }?.let { list to it }
@@ -394,7 +387,8 @@ fun SummaryCard(style: Int, expense: Long, income: Long, balance: Long, status: 
                     }
                 }
                 Column(Modifier.padding(start = 20.dp).weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    BudgetLine("Budget", f.plain(status.budgetCents))
+                    BudgetLine("Budget", f.plain(status.setCents))
+                    CarriedLine(status.carriedCents)
                     RemainingLine(status.remainingCents, "(${status.remainingPercent}%)")
                     BudgetLine("Daily avg", f.plain(status.dailyAverageCents))
                 }
@@ -438,6 +432,14 @@ fun budgetFace(remainingCents: Long, remainingPercent: Int): String = when {
 
 /** Over budget is a warning, not an error, so it's amber; red stays for money going out. */
 val ExceededAmber = Color(0xFFF5A33A)
+
+/** With rollover on, what earlier months left (+) or overspent (-), when there is any. */
+@Composable
+fun CarriedLine(cents: Long) {
+    val f = fmt()
+    if (cents == 0L) return
+    BudgetLine("Carried", f.signed(cents, ""), valueColor = if (cents < 0) ExceededAmber else Color.Unspecified)
+}
 
 /** "Remaining" with a negative number makes people do sums, so an overspend is named and shown as positive. */
 @Composable

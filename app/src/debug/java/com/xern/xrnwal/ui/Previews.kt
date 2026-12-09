@@ -409,3 +409,22 @@ fun AccountTransfersPreview() = Frame(snapshot = transferSnapshot) { AccountDeta
 @Preview(name = "Account, transfers, dong", widthDp = 393, heightDp = 600)
 @Composable
 fun AccountTransfersDongPreview() = Frame(snapshot = transferSnapshot) { AccountDetailScreen(DONG) }
+
+/** Rollover from three months back: what those months left, or overspent, of the $3.800 budget. */
+private val rollingSettings = sampleSettings.copy(rolloverFrom = YearMonth.from(today).minusMonths(3).toString())
+
+@Preview(name = "Budget, rollover", widthDp = 393, heightDp = 700)
+@Composable
+fun BudgetRolloverPreview() = Frame(settings = rollingSettings) { BudgetScreen() }
+
+@Preview(name = "Budget, rollover, light", widthDp = 393, heightDp = 700)
+@Composable
+fun BudgetRolloverLightPreview() = Frame(settings = rollingSettings.copy(themeMode = Settings.THEME_LIGHT)) { BudgetScreen() }
+
+@Preview(name = "Budget, rollover off", widthDp = 393, heightDp = 700)
+@Composable
+fun BudgetPreview() = Frame { BudgetScreen() }
+
+@Preview(name = "Home, rollover", widthDp = 393, heightDp = 700)
+@Composable
+fun HomeRolloverPreview() = Frame(settings = rollingSettings) { HomeScreen() }

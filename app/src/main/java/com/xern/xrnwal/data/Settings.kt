@@ -10,13 +10,17 @@ import com.xern.xrnwal.domain.SeparatorStyle
 import com.xern.xrnwal.domain.WeekendRule
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.time.DayOfWeek
+import java.time.YearMonth
 
 /** A ledger choice meaning every ledger at once. */
 const val ALL_LEDGERS = 0L
 
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
 data class Settings(
     val nickname: String = "Me",
@@ -76,7 +80,20 @@ data class Settings(
      * ledger alone sends nothing. Older apps ignore it, as they ignore any setting they lack.
      */
     val homeLedger: Long = ALL_LEDGERS,
+    /**
+     * Rollover: the accounting month, as "2026-12", from which each month's rest of the monthly budget
+     * carries into the next, or an overspend comes off it ([Stats.carried]). Null while it is off, as it
+     * is until switched on. Synced with the other settings, and left out while off, so a wallet
+     * without rollover writes the same copy as before it and an update alone sends nothing. Older apps
+     * ignore it, as they ignore any setting they lack, and count each month alone.
+     */
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val rolloverFrom: String? = null,
 ) {
+    /** [rolloverFrom] as a month, or null while rollover is off. One that can't be read counts as off. */
+    val rolloverMonth: YearMonth?
+        get() = rolloverFrom?.let { runCatching { YearMonth.parse(it) }.getOrNull() }
+
     val moneyFormat: MoneyFormat
         get() = MoneyFormat(SeparatorStyle.entries[separators], DecimalMode.entries[decimals])
 
