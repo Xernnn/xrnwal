@@ -83,7 +83,6 @@ server, was wiped, and restored them all with the same totals.
 ## Missing from the reference app
 
 - More than one language. The reference has 13.
-- The camera on bills. The button opens the photo picker.
 - The mascot, and everything drawn around it.
 - Voice entry, if there is any. The reference asks for the microphone, but no screen that uses it
   was found, including a long press on the add button, and the phone studied had never granted it.

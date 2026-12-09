@@ -78,7 +78,8 @@ import com.xern.xrnwal.WalletApp
 import kotlinx.coroutines.flow.first
 import java.time.LocalDate
 
-fun NavHostController.addBill(date: LocalDate? = null) = navigate("edit?date=${date?.toEpochDay() ?: NO_DATE}")
+fun NavHostController.addBill(date: LocalDate? = null, template: Long = 0) =
+    navigate("edit?date=${date?.toEpochDay() ?: NO_DATE}" + if (template != 0L) "&template=$template" else "")
 /** A bill opens straight into its edit page, as one tap is all it should take to change it. */
 fun NavHostController.openBill(id: Long) = navigate("edit?id=$id")
 
@@ -167,7 +168,7 @@ fun WalletRoot(activity: MainActivity) {
                 if (activity.inboxRevision > 0) nav.navigate("import")
             }
             LaunchedEffect(activity.addBillRevision) {
-                if (activity.addBillRevision > 0) nav.addBill()
+                if (activity.addBillRevision > 0) nav.addBill(template = activity.addBillTemplate)
             }
             // Waits for the database, so someone updating the app with records already in it never sees this.
             LaunchedEffect(Unit) {
@@ -184,15 +185,16 @@ private fun NavGraphBuilder.routes() {
     composable("main") { MainShell() }
     composable("welcome") { WelcomeScreen() }
     composable(
-        "edit?id={id}&date={date}&type={type}",
+        "edit?id={id}&date={date}&type={type}&template={template}",
         listOf(
             navArgument("id") { type = NavType.LongType; defaultValue = 0L },
             navArgument("date") { type = NavType.LongType; defaultValue = NO_DATE },
             navArgument("type") { type = NavType.IntType; defaultValue = 0 },
+            navArgument("template") { type = NavType.LongType; defaultValue = 0L },
         ),
     ) {
         val args = it.arguments!!
-        BillEditScreen(args.getLong("id"), args.getLong("date"), args.getInt("type"))
+        BillEditScreen(args.getLong("id"), args.getLong("date"), args.getInt("type"), args.getLong("template"))
     }
     composable(
         "filter?category={category}&start={start}&end={end}&type={type}",

@@ -18,6 +18,7 @@ import androidx.core.content.IntentCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.lifecycleScope
 import com.xern.xrnwal.ui.WalletRoot
+import com.xern.xrnwal.work.TemplateShortcuts
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -36,6 +37,10 @@ class MainActivity : FragmentActivity() {
 
     /** Bumped each time a widget's add button is pressed, so the new bill page can open. */
     var addBillRevision by mutableIntStateOf(0)
+        private set
+
+    /** The template a launcher shortcut opened the new bill page with, or 0. */
+    var addBillTemplate = 0L
         private set
 
     private var stoppedAt = 0L
@@ -89,7 +94,11 @@ class MainActivity : FragmentActivity() {
 
     /** Keeps a shared file byte for byte, so nothing is lost before the user reviews the import. */
     private fun receive(intent: Intent?) {
-        if (intent?.action == ACTION_ADD_BILL) addBillRevision++
+        if (intent?.action == ACTION_ADD_BILL) {
+            addBillTemplate = intent.getLongExtra(TemplateShortcuts.EXTRA_TEMPLATE, 0L)
+            if (addBillTemplate != 0L) TemplateShortcuts.used(this, addBillTemplate)
+            addBillRevision++
+        }
         if (intent?.action != Intent.ACTION_SEND) return
         val uri = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Parcelable::class.java) as? Uri ?: return
         lifecycleScope.launch {

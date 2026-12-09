@@ -7,6 +7,7 @@ import com.xern.xrnwal.data.SettingsStore
 import com.xern.xrnwal.data.SyncManager
 import com.xern.xrnwal.work.RecurringWorker
 import com.xern.xrnwal.work.Reminders
+import com.xern.xrnwal.work.TemplateShortcuts
 import com.xern.xrnwal.work.WalletWidgets
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -15,6 +16,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
 
 private const val WIDGET_REFRESH_DELAY_MILLIS = 1_000L
@@ -48,6 +51,14 @@ class WalletApp : Application() {
             combine(repository.snapshot, repository.store.settings) { _, _ -> }
                 .debounce(WIDGET_REFRESH_DELAY_MILLIS)
                 .collectLatest { WalletWidgets.update(this@WalletApp) }
+        }
+        scope.launch {
+            // Once the wallet has loaded, so the menu isn't emptied for a moment at each start.
+            combine(repository.snapshot.filter { it.ledgers.isNotEmpty() }, repository.store.settings) { snapshot, settings ->
+                snapshot to settings.locked
+            }
+                .distinctUntilChangedBy { (snapshot, locked) -> Triple(snapshot.templates, snapshot.categories, snapshot.accounts) to locked }
+                .collectLatest { (snapshot, locked) -> TemplateShortcuts.publish(this@WalletApp, snapshot, locked) }
         }
     }
 }

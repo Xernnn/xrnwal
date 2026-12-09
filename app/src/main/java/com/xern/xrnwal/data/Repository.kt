@@ -14,6 +14,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -35,6 +37,7 @@ import java.util.Base64
  */
 const val BACKUP_VERSION = 3
 
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
 data class Backup(
     val version: Int = BACKUP_VERSION,
@@ -57,6 +60,13 @@ data class Backup(
     val photos: Map<String, String> = emptyMap(),
     /** Since version 2. An older app would drop them and send the copy back without, so it refuses one. */
     val adjustments: List<BalanceAdjustment> = emptyList(),
+    /**
+     * Left out while there are none, so a wallet without templates writes the same copy as before
+     * them, and an update alone sends nothing. Apps from before them ignore it, as they ignore any key
+     * they lack, so [BACKUP_VERSION] stays: such an app that sends a copy back sends it without them.
+     */
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val templates: List<BillTemplate> = emptyList(),
 )
 
 /** A backup or server copy this app can read but couldn't use. The message says why, for the owner. */
@@ -79,6 +89,7 @@ object BackupReader {
             ?: backup.recurring.firstNotNullOfOrNull { it.problem() }
             ?: backup.plans.firstNotNullOfOrNull { it.problem() }
             ?: backup.reminders.firstNotNullOfOrNull { it.problem() }
+            ?: backup.templates.firstNotNullOfOrNull { it.problem() }
             // A rate is divided by. Zero gives infinity, which the Currencies page can't show and sync can't send.
             ?: backup.rates.firstOrNull { !(it.rate.isFinite() && it.rate > 0) }?.let { "${it.code} has a rate of ${it.rate}" }
             // Every list of bills works out their dates, which no offset beyond a zone's can give.
@@ -99,6 +110,22 @@ object BackupReader {
 }
 
 object PhotoFiles {
+    /** The longest side a bill's photo is kept at: receipts stay readable, backups a sensible size. */
+    const val LONG_EDGE = 1600
+
+    /** The cache folder the camera writes into, shared through the FileProvider (res/xml/file_paths.xml). */
+    const val CAMERA_FOLDER = "camera"
+
+    /** The power of two a picture of [width] by [height] is decoded at: the smallest still at least [LONG_EDGE]. */
+    fun sample(width: Int, height: Int): Int {
+        var sample = 1
+        while (maxOf(width, height) / (sample * 2) >= LONG_EDGE) sample *= 2
+        return sample
+    }
+
+    /** What a decoded picture is scaled by to bring its longest side down to [LONG_EDGE]; never up. */
+    fun scale(width: Int, height: Int): Float = minOf(1f, LONG_EDGE.toFloat() / maxOf(width, height, 1))
+
     /** As the server's own grace: a photo just picked for a bill not saved yet, or just come down, stays. */
     private const val GRACE_MILLIS = 24 * 60 * 60 * 1000L
 
@@ -194,7 +221,7 @@ class Repository(
         val flows: List<Flow<List<*>>> = listOf(
             dao.ledgers(), dao.accounts(), dao.categories(), dao.tags(), dao.bills(), dao.billTags(),
             dao.budgets(), dao.recurring(), dao.plans(), dao.deposits(), dao.checklists(),
-            dao.checklistItems(), dao.reminders(), dao.rates(), dao.adjustments(),
+            dao.checklistItems(), dao.reminders(), dao.rates(), dao.adjustments(), dao.templates(),
         )
         val tables = combine(flows) { it.toList() }
         @Suppress("UNCHECKED_CAST")
@@ -216,6 +243,7 @@ class Repository(
                 rates = t[13] as List<CurrencyRate>,
                 baseCurrency = settings.baseCurrency,
                 adjustments = t[14] as List<BalanceAdjustment>,
+                templates = t[15] as List<BillTemplate>,
             )
         }.stateIn(scope, SharingStarted.Eagerly, Snapshot())
     }
@@ -294,6 +322,21 @@ class Repository(
     }
 
     fun deleteAdjustment(adjustment: BalanceAdjustment) = launchIo { dao.delete(adjustment) }
+
+    /**
+     * Keeps [template] at the end of the row, unless one already fills the add page the same way.
+     * True when it was added.
+     */
+    suspend fun saveTemplate(template: BillTemplate): Boolean = withContext(Dispatchers.IO) {
+        db.withTransaction {
+            val kept = dao.templatesNow()
+            if (kept.any { it.sameAs(template) }) return@withTransaction false
+            dao.put(template.copy(id = 0, sort = (kept.maxOfOrNull { it.sort } ?: -1) + 1))
+            true
+        }
+    }
+
+    fun deleteTemplate(template: BillTemplate) = launchIo { dao.delete(template) }
 
     fun deleteChecklist(checklist: Checklist) = launchIo {
         db.withTransaction {
@@ -478,6 +521,7 @@ class Repository(
                 reminders = dao.remindersNow(),
                 rates = dao.ratesNow(),
                 adjustments = dao.adjustmentsNow(),
+                templates = dao.templatesNow(),
             ),
             bills.mapNotNull { it.photo }.map(::File).filter(File::exists),
         )
@@ -525,6 +569,7 @@ class Repository(
             reminders = dao.remindersNow().sortedBy { it.id },
             rates = dao.ratesNow().sortedBy { it.code },
             adjustments = dao.adjustmentsNow().sortedBy { it.id },
+            templates = dao.templatesNow().sortedBy { it.id },
         ),
     )
 
@@ -589,6 +634,7 @@ class Repository(
             dao.putReminders(backup.reminders)
             dao.putRates(backup.rates)
             dao.putAdjustments(backup.adjustments)
+            dao.putTemplates(backup.templates)
             store.restore(backup.settings)
             sha256(document())
         } ?: return@withContext null
