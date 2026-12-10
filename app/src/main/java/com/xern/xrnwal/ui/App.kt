@@ -76,6 +76,7 @@ import androidx.navigation.navArgument
 import com.xern.xrnwal.MainActivity
 import com.xern.xrnwal.WalletApp
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.mapNotNull
 import java.time.LocalDate
 
 fun NavHostController.addBill(date: LocalDate? = null, template: Long = 0) =
@@ -153,7 +154,7 @@ fun WalletRoot(activity: MainActivity) {
                 Box(if (lockShown) Modifier.fillMaxSize().clearAndSetSemantics {} else Modifier.fillMaxSize()) {
                     NavHost(
                         navController = nav,
-                        startDestination = "main",
+                        startDestination = START,
                         modifier = Modifier.ignoreTouchesDuringSlides(nav),
                         enterTransition = { fadeIn(pageIn) + scaleIn(pageIn, initialScale = 0.98f) },
                         exitTransition = { fadeOut(pageOut) },
@@ -170,6 +171,19 @@ fun WalletRoot(activity: MainActivity) {
             LaunchedEffect(activity.addBillRevision) {
                 if (activity.addBillRevision > 0) nav.addBill(template = activity.addBillTemplate)
             }
+            // Only once the lock is passed: until then linkRoute gives nothing, and the page would be composed behind it.
+            LaunchedEffect(activity.link, lockShown) {
+                val link = activity.link ?: return@LaunchedEffect
+                val route = repo.snapshot.mapNotNull { linkRoute(link, lockShown, it) }.first()
+                // It goes over what is open, so Back leads there. A page a link opened before is there once.
+                if (route == START) {
+                    ui.tab = 0
+                    nav.navigate(route) { launchSingleTop = true }
+                } else {
+                    nav.navigate(route) { popUpTo(route) { inclusive = true } }
+                }
+                activity.linkFollowed()
+            }
             // Waits for the database, so someone updating the app with records already in it never sees this.
             LaunchedEffect(Unit) {
                 if (settings.welcomeSeen) return@LaunchedEffect
@@ -182,7 +196,7 @@ fun WalletRoot(activity: MainActivity) {
 }
 
 private fun NavGraphBuilder.routes() {
-    composable("main") { MainShell() }
+    composable(START) { MainShell() }
     composable("welcome") { WelcomeScreen() }
     composable(
         "edit?id={id}&date={date}&type={type}&template={template}",
