@@ -36,6 +36,12 @@
                 <data android:mimeType="text/plain" />
                 <data android:mimeType="application/octet-stream" />
             </intent-filter>
+            <!-- xrnhub's search opens what it found here (ui/Links.kt). Not BROWSABLE: web pages have no use for it. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="xrnwal" />
+            </intent-filter>
         </activity>
 
         <!-- The launcher entries, one per choice on the App Icons page. Exactly one is enabled. -->

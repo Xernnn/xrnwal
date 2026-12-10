@@ -288,6 +288,13 @@ session being unlocked changes neither. Screenshots stay allowed on Android 13
 and later. Older versions have no way to leave out only the Recents picture, so screenshots are
 blocked there.
 
+### Links from xrnhub's search
+
+`xrnwal://bill/<id>`, `xrnwal://account/<id>` and `xrnwal://plan/<id>` open a bill, an account or a savings
+plan as a tap on it does, over the page that was open. They only show something. With a lock set the page opens once the app is
+unlocked, and nothing is built behind the lock screen before that. An id that isn't in the wallet
+opens Home. Web pages can't open these links.
+
 ### Exchange Rate
 
 Converter: editing one currency's amount updates all others. Amounts are typed as anywhere else in

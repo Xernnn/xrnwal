@@ -18,6 +18,7 @@ import androidx.core.content.IntentCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.lifecycleScope
 import com.xern.xrnwal.ui.WalletRoot
+import com.xern.xrnwal.ui.isLink
 import com.xern.xrnwal.work.TemplateShortcuts
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -41,6 +42,10 @@ class MainActivity : FragmentActivity() {
 
     /** The template a launcher shortcut opened the new bill page with, or 0. */
     var addBillTemplate = 0L
+        private set
+
+    /** The xrnwal: address the app was opened with, until [linkFollowed]: it waits out the lock screen. */
+    var link by mutableStateOf<String?>(null)
         private set
 
     private var stoppedAt = 0L
@@ -75,6 +80,10 @@ class MainActivity : FragmentActivity() {
         locked = false
     }
 
+    fun linkFollowed() {
+        link = null
+    }
+
     /**
      * Recents sits outside the lock screen, so with a lock set it must not keep a picture of these pages.
      * Android 13 can leave out just that picture. Older versions can only block all screenshots.
@@ -94,6 +103,10 @@ class MainActivity : FragmentActivity() {
 
     /** Keeps a shared file byte for byte, so nothing is lost before the user reviews the import. */
     private fun receive(intent: Intent?) {
+        // Opened any other way, a link still waiting behind the lock is dropped. Recents can hand over the
+        // intent the app was first started with, which was followed then.
+        val fromRecents = intent != null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+        link = intent?.takeIf { it.action == Intent.ACTION_VIEW && !fromRecents }?.dataString?.takeIf(::isLink)
         if (intent?.action == ACTION_ADD_BILL) {
             addBillTemplate = intent.getLongExtra(TemplateShortcuts.EXTRA_TEMPLATE, 0L)
             if (addBillTemplate != 0L) TemplateShortcuts.used(this, addBillTemplate)
