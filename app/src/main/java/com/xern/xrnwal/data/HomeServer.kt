@@ -224,9 +224,11 @@ class SyncStore(private val prefs: SharedPreferences) : SyncMetaStore {
             .apply()
     }
 
-    /** Forgets the login and which server copy this phone matched. The phone's data stays. */
+    /** Forgets the login and which server copy this phone matched. The phone's data stays, and so do its two switches. */
     fun forget() {
-        prefs.edit().clear().commit()
+        val auto = auto
+        val photos = photos
+        prefs.edit().clear().putBoolean(AUTO, auto).putBoolean(PHOTOS, photos).commit()
     }
 
     override fun load() = SyncMeta(
