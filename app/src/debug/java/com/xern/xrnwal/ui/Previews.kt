@@ -24,6 +24,9 @@ import com.xern.xrnwal.data.AppDatabase
 import com.xern.xrnwal.data.Bill
 import com.xern.xrnwal.data.BillTemplate
 import com.xern.xrnwal.data.CurrencyRate
+import com.xern.xrnwal.data.Draft
+import com.xern.xrnwal.data.DraftState
+import com.xern.xrnwal.data.Shop
 import com.xern.xrnwal.data.Recurring
 import com.xern.xrnwal.domain.RepeatKind
 import com.xern.xrnwal.data.BillType
@@ -37,6 +40,9 @@ import com.xern.xrnwal.data.SavingsDeposit
 import com.xern.xrnwal.data.SavingsPlan
 import com.xern.xrnwal.data.Seed
 import com.xern.xrnwal.data.Settings
+import com.xern.xrnwal.data.AppChoice
+import com.xern.xrnwal.data.NoticeSettings
+import com.xern.xrnwal.data.NoticeStore
 import com.xern.xrnwal.data.SettingsStore
 import com.xern.xrnwal.data.Snapshot
 import com.xern.xrnwal.data.SyncStatus
@@ -176,13 +182,14 @@ private fun Frame(
     snapshot: Snapshot = sampleSnapshot,
     period: Period? = null,
     lastEntry: LastEntry? = null,
+    notices: NoticeSettings = NoticeSettings(),
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
     val nav = rememberNavController()
     val repo = remember {
         val stopped = CoroutineScope(Job().apply { cancel() })
-        Repository(context, Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build(), SettingsStore(PreviewPrefs()), stopped)
+        Repository(context, Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build(), SettingsStore(PreviewPrefs()), NoticeStore(PreviewPrefs()).apply { update { notices } }, stopped)
     }
     val ui = remember {
         AppUi(today, settings.periodRules).also {
@@ -519,3 +526,66 @@ fun AddBillSameTimeLongPreview() = Frame(
     snapshot = receiptSnapshot.copy(accounts = receiptSnapshot.accounts + Account(id = 9_200, name = "Commonwealth Bank Everyday Smart Access", sort = 9)),
     lastEntry = LastEntry(today.minusDays(2).atTime(9, 30), System.currentTimeMillis()),
 ) { BillEditScreen(0, NO_DATE, BillType.EXPENSE) }
+
+// Bills read from banks' notices: waiting on Home, and the pages under Bank notices.
+
+private fun draft(id: Long, cents: Long, shop: String, category: String? = null, minutesAgo: Long = 20, currency: String = "AUD", state: Int = DraftState.WAITING, text: String = "") =
+    Draft(
+        id = id, apps = "com.commbank.netbank", seen = "", atMillis = System.currentTimeMillis() - minutesAgo * 60_000, amountCents = cents, currency = currency,
+        accountId = EVERYDAY, categoryId = category?.let(::categoryId), note = shop, shop = shop, state = state, text = text,
+    )
+
+private val bankSnapshot = sampleSnapshot.copy(
+    drafts = listOf(
+        draft(6, 1500, "Sandwich Co", "Food"),
+        draft(5, 550, "Corner Coffee", "Food", minutesAgo = 250),
+        draft(4, 6392, "Harbour Grocer", minutesAgo = 1_500),
+        draft(3, 1980, "Café Lune", minutesAgo = 1_700, currency = "CHF"),
+        draft(7, 4200, "", state = DraftState.UNREAD, text = "CommBank\nA hold of $42.00 was placed on your card ending 1234. Limit $500."),
+        draft(8, 1299, "Harbour Music", "Fun", minutesAgo = 3_000, state = DraftState.MATCHED).copy(billIds = sampleSnapshot.bills.first().id.toString()),
+    ),
+    shops = listOf(
+        Shop(id = 1, key = "cornercoffee", name = "Corner Coffee", type = BillType.EXPENSE, recent = "${categoryId("Food")}", unchanged = 3),
+        Shop(id = 2, key = "harbourgrocer", name = "Harbour Grocer", type = BillType.EXPENSE, recent = "${categoryId("Food")},${categoryId("Daily nes.")}"),
+        Shop(id = 3, key = "harbourbooks", name = "Harbour Books", type = BillType.EXPENSE, recent = "${categoryId("Fun")}", byItself = true),
+    ),
+)
+
+@Preview(name = "To confirm", widthDp = 393, heightDp = 1200)
+@Composable
+fun ToConfirmPreview() = Frame(snapshot = bankSnapshot) { HomeScreen() }
+
+@Preview(name = "To confirm light", widthDp = 393, heightDp = 1200)
+@Composable
+fun ToConfirmLightPreview() = Frame(settings = sampleSettings.copy(themeMode = Settings.THEME_LIGHT), snapshot = bankSnapshot) { HomeScreen() }
+
+@Preview(name = "Add page from a notice", widthDp = 393, heightDp = 873)
+@Composable
+fun DraftEditPreview() = Frame(snapshot = bankSnapshot) { BillEditScreen(0, NO_DATE, BillType.EXPENSE, draftId = 6) }
+
+@Preview(name = "Bank notices", widthDp = 393, heightDp = 1300)
+@Composable
+fun BankNoticesPreview() = Frame(
+    snapshot = bankSnapshot,
+    notices = NoticeSettings(
+        apps = mapOf("com.commbank.netbank" to AppChoice(accountId = EVERYDAY), "com.revolut.revolut" to AppChoice(on = false), "com.google.android.apps.walletnfcrel" to AppChoice()),
+        cards = mapOf("1234" to EVERYDAY),
+        readAtMillis = System.currentTimeMillis(),
+    ),
+) { BankNoticesScreen() }
+
+@Preview(name = "Shops", widthDp = 393, heightDp = 500)
+@Composable
+fun ShopsPreview() = Frame(snapshot = bankSnapshot) { ShopsScreen() }
+
+@Preview(name = "A shop", widthDp = 393, heightDp = 620)
+@Composable
+fun ShopPreview() = Frame(snapshot = bankSnapshot) { ShopScreen(2) }
+
+@Preview(name = "Not read", widthDp = 393, heightDp = 420)
+@Composable
+fun NotReadPreview() = Frame(snapshot = bankSnapshot) { NotReadScreen() }
+
+@Preview(name = "Already in", widthDp = 393, heightDp = 420)
+@Composable
+fun AlreadyInPreview() = Frame(snapshot = bankSnapshot) { AlreadyInScreen() }

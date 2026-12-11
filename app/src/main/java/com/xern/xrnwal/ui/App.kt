@@ -65,12 +65,14 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.xern.xrnwal.MainActivity
@@ -184,6 +186,15 @@ fun WalletRoot(activity: MainActivity) {
                 }
                 activity.linkFollowed()
             }
+            // Seen on Home, the bills to confirm need no notification any more.
+            val page by nav.currentBackStackEntryAsState()
+            val newest = repo.snapshot.collectAsStateWithLifecycle().value.waiting.maxOfOrNull { it.id } ?: 0L
+            if (!lockShown && ui.tab == 0 && page?.destination?.route == START) {
+                LifecycleResumeEffect(newest) {
+                    repo.notices.update { it.copy(clearedId = maxOf(it.clearedId, newest)) }
+                    onPauseOrDispose {}
+                }
+            }
             // Waits for the database, so someone updating the app with records already in it never sees this.
             LaunchedEffect(Unit) {
                 if (settings.welcomeSeen) return@LaunchedEffect
@@ -199,16 +210,19 @@ private fun NavGraphBuilder.routes() {
     composable(START) { MainShell() }
     composable("welcome") { WelcomeScreen() }
     composable(
-        "edit?id={id}&date={date}&type={type}&template={template}",
+        "edit?id={id}&date={date}&type={type}&template={template}&draft={draft}&cents={cents}&code={code}",
         listOf(
             navArgument("id") { type = NavType.LongType; defaultValue = 0L },
             navArgument("date") { type = NavType.LongType; defaultValue = NO_DATE },
             navArgument("type") { type = NavType.IntType; defaultValue = 0 },
             navArgument("template") { type = NavType.LongType; defaultValue = 0L },
+            navArgument("draft") { type = NavType.LongType; defaultValue = 0L },
+            navArgument("cents") { type = NavType.LongType; defaultValue = 0L },
+            navArgument("code") { type = NavType.StringType; nullable = true; defaultValue = null },
         ),
     ) {
         val args = it.arguments!!
-        BillEditScreen(args.getLong("id"), args.getLong("date"), args.getInt("type"), args.getLong("template"))
+        BillEditScreen(args.getLong("id"), args.getLong("date"), args.getInt("type"), args.getLong("template"), args.getLong("draft"), args.getLong("cents"), args.getString("code"))
     }
     composable(
         "filter?category={category}&start={start}&end={end}&type={type}",
@@ -251,6 +265,12 @@ private fun NavGraphBuilder.routes() {
 
     composable("appearance") { AppearanceScreen() }
     composable("reminders") { RemindersScreen() }
+    composable("notices") { BankNoticesScreen() }
+    composable("notices/add") { NoticeAppsScreen() }
+    composable("notices/shops") { ShopsScreen() }
+    idRoute("notices/shop") { ShopScreen(it) }
+    composable("notices/unread") { NotReadScreen() }
+    composable("notices/matched") { AlreadyInScreen() }
     editRoute("reminder/edit") { ReminderEditScreen(it) }
     composable("password") { PasswordScreen() }
     composable("exchange") { ExchangeScreen() }

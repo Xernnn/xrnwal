@@ -10,7 +10,7 @@ Your data lives on the phone. Only two things use the network: the sync, if you 
 the exchange-rate refresh, which sends the base currency code and runs only when you press the
 refresh button.
 
-Kotlin and Jetpack Compose, with Room for storage. Minimum Android 8.0. Version 1.6.0 (build 27).
+Kotlin and Jetpack Compose, with Room for storage. Minimum Android 8.0. Version 1.7.0 (build 28).
 Laid out and working like the money app it replaced, in its own code and with its own artwork; see
 [where it differs](#where-it-differs-from-money-manager). It was called xrnwallet
 (`com.xern.xrnwallet`) until 0.6.0; its backup files restore as they are.
@@ -53,6 +53,12 @@ with a job), and the widgets from the made-up month in `ui/WidgetPreviews.kt`, w
   The time's minutes turn by quarters, and the other bills of the day are one tap away ("12:41 ·
   Coles"), for a receipt entered as a bill per category; for a few minutes after a bill is saved,
   the next one also offers its time beside Tags.
+- **Bank notices:** the notification CommBank, Westpac, Revolut, Vietcombank, Google Wallet or another
+  app of your choice shows for a purchase becomes a bill to confirm: one tap on "Food ✓" in xrnwal's own
+  notification, or on Home. Amount, shop, account, card and currency are read on the phone, in English
+  and Vietnamese, and nothing read leaves it. A shop remembers its category, and after three unchanged
+  bills can record by itself. A purchase told by two apps, typed by hand, or due from a recurring bill
+  stays one bill ([docs/bank-notices.md](docs/bank-notices.md)).
 - **Home and Calendar:** expenses, income and balance for one ledger or all of them, by week, month,
   year or a range of your own, with search, a budget card and checklists. Under Today, Upcoming
   lists what recurring bills record in the next seven days, with their total, and the budget card
@@ -122,7 +128,7 @@ accepts `https://` addresses.
 ## Build and test
 
 ```sh
-./gradlew :app:testDebugUnitTest      # 261 unit tests
+./gradlew :app:testDebugUnitTest      # 348 unit tests
 ANDROID_USER_HOME=$HOME/.android ./gradlew :app:assembleRelease   # app/build/outputs/apk/release/app-release.apk
 adb install -r app/build/outputs/apk/release/app-release.apk
 ANDROID_USER_HOME=$HOME/.android ./gradlew :app:assembleDebug     # app/build/outputs/apk/debug/app-debug.apk
@@ -131,12 +137,13 @@ android preview render "?:app" --fqn=com.xern.xrnwal.ui.PreviewsKt.ReportsMonthP
 
 The unit tests cover adding bills and sums, dates, the domain rules (balances, corrections,
 budgets, recurring rules, currencies), Reports' figures, CSV, backup files, the sync engine and the
-phone's side of the server, the app lock, reminders, the widgets' figures and the look's colours. CI
+phone's side of the server, the app lock, reminders, reading banks' notices and matching them, the
+widgets' figures and the look's colours. CI
 (`.github/workflows/ci.yml`) runs them with a debug build and lint, and the server and deploy tests
 on Python 3.12 and 3.14, on every push to `main` and every pull request.
 
 The debug build's `ui/Previews.kt` draws Reports (every period and both chart looks), the add page,
-Welcome, twelve months, the category icons and the app tiles from made-up bills, with no phone,
+Welcome, twelve months, the bank notices' pages, the category icons and the app tiles from made-up bills, with no phone,
 through Google's `android` command.
 
 Use the release build day to day. A debug build responds about three times slower, because Android
@@ -192,7 +199,7 @@ xrnwal (then xrnwallet) replaced Money Manager (an Android expense tracker) on t
 with every bill imported from its CSV export and the totals, balances and net assets matching. It
 follows its screens, flows and words, without its mascot, notebook covers, key doodles or icons.
 
-- **Added:** sync to your own server with Earlier copies and Disconnect, asking before anything
+- **Added:** bills from banks' notifications; sync to your own server with Earlier copies and Disconnect, asking before anything
   is overwritten; Reports' spending pace, daily calendar and twelve-month charts; the budget switch
   on the add page; Upcoming on Home, and the soonest expense on the budget card; budget rollover;
   the base amount under a foreign one as it is typed.

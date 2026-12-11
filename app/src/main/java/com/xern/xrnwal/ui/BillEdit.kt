@@ -105,6 +105,9 @@ import com.xern.xrnwal.data.Account
 import com.xern.xrnwal.data.Bill
 import com.xern.xrnwal.data.BillCsv
 import com.xern.xrnwal.data.BillTemplate
+import com.xern.xrnwal.data.DraftState
+import com.xern.xrnwal.data.billOf
+import com.xern.xrnwal.data.newBillLedger
 import com.xern.xrnwal.data.fill
 import com.xern.xrnwal.data.baseEstimate
 import com.xern.xrnwal.data.knownRate
@@ -186,8 +189,11 @@ fun Snapshot.billStart(base: String, remembered: Long? = null): BillStart {
 }
 
 @Composable
-fun BillEditScreen(id: Long, date: Long, initialType: Int, template: Long = 0) {
+fun BillEditScreen(id: Long, date: Long, initialType: Int, template: Long = 0, draftId: Long = 0, cents: Long = 0, code: String? = null) {
     val s = snap()
+    // Android may have stopped the app behind this page and bring it back before the wallet has loaded.
+    // Filled now, it would be a new, empty bill.
+    if (s.ledgers.isEmpty()) return
     val settings = prefs()
     val f = fmt()
     val nav = LocalNav.current
@@ -195,14 +201,23 @@ fun BillEditScreen(id: Long, date: Long, initialType: Int, template: Long = 0) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val existing = remember { s.bills.firstOrNull { it.id == id } }
+    // A bill read from a bank's notice, which saving records. One the reader couldn't make out comes with
+    // the amount picked for it.
+    val notice = remember {
+        s.drafts.firstOrNull { existing == null && it.id == draftId }
+            ?.let { if (cents > 0 && code != null) it.copy(amountCents = cents, currency = code) else it }
+    }
+    val opened = remember {
+        existing ?: notice?.let { s.billOf(it, s.newBillLedger(settings)) }
+    }
     // A new bill opened from a template (the app icon's menu) starts filled from it.
     val filled = remember { if (existing == null) s.templates.firstOrNull { it.id == template }?.let(s::fill) else null }
 
-    var tab by remember { mutableIntStateOf(existing?.type ?: filled?.type ?: initialType) }
-    var categoryId by remember { mutableStateOf(existing?.categoryId ?: filled?.categoryId) }
+    var tab by remember { mutableIntStateOf(opened?.type ?: filled?.type ?: initialType) }
+    var categoryId by remember { mutableStateOf(opened?.categoryId ?: filled?.categoryId) }
     var ledgerId by remember {
         mutableLongStateOf(
-            existing?.ledgerId
+            opened?.ledgerId
                 ?: s.activeLedger(settings).takeIf { it != ALL_LEDGERS }
                 ?: s.ledgers.firstOrNull()?.id
                 ?: 0,
@@ -210,26 +225,26 @@ fun BillEditScreen(id: Long, date: Long, initialType: Int, template: Long = 0) {
     }
     val usable = s.accounts.filter { !it.archived }
     val start = remember { s.billStart(settings.baseCurrency, settings.lastAccountId) }
-    var accountId by remember { mutableStateOf(if (existing != null) existing.accountId else filled?.accountId ?: start.accountId) }
-    var toAccountId by remember { mutableStateOf(existing?.toAccountId ?: filled?.toAccountId) }
-    var note by remember { mutableStateOf(existing?.note ?: filled?.note.orEmpty()) }
-    var amount by remember { mutableStateOf(existing?.let { Calculator.format(Money.fromCents(it.amountCents)) } ?: filled?.amount ?: "0") }
-    var currency by remember { mutableStateOf(existing?.currency ?: filled?.currency ?: start.currency) }
+    var accountId by remember { mutableStateOf(if (opened != null) opened.accountId else filled?.accountId ?: start.accountId) }
+    var toAccountId by remember { mutableStateOf(opened?.toAccountId ?: filled?.toAccountId) }
+    var note by remember { mutableStateOf(opened?.note ?: filled?.note.orEmpty()) }
+    var amount by remember { mutableStateOf(opened?.let { Calculator.format(Money.fromCents(it.amountCents)) } ?: filled?.amount ?: "0") }
+    var currency by remember { mutableStateOf(opened?.currency ?: filled?.currency ?: start.currency) }
     var feeCents by remember { mutableLongStateOf(existing?.feeCents ?: filled?.feeCents ?: 0) }
     var photo by remember { mutableStateOf(existing?.photo) }
     var at by remember {
         mutableStateOf(
-            existing?.dateTime
+            opened?.dateTime
                 ?: if (date != NO_DATE) LocalDate.ofEpochDay(date).atTime(LocalTime.now()) else LocalDateTime.now(),
         )
     }
     // The bill saved a moment ago, for the next part of the same receipt: one tap gives this one its
     // time, and a second puts back the page's own.
     val ui = LocalAppUi.current
-    val sameTime = remember { if (existing == null) ui.lastEntry.sameTimeFor(at, System.currentTimeMillis()) else null }
+    val sameTime = remember { if (opened == null) ui.lastEntry.sameTimeFor(at, System.currentTimeMillis()) else null }
     var timeBefore by remember { mutableStateOf<LocalDateTime?>(null) }
-    var tagIds by remember { mutableStateOf(if (existing != null) s.tagIdsOf(existing.id) else filled?.tagIds.orEmpty()) }
-    var inBudget by remember { mutableStateOf(existing?.inBudget ?: filled?.inBudget ?: true) }
+    var tagIds by remember { mutableStateOf(if (existing != null) s.tagIdsOf(existing.id) else notice?.tags ?: filled?.tagIds.orEmpty()) }
+    var inBudget by remember { mutableStateOf(opened?.inBudget ?: filled?.inBudget ?: true) }
     // The bill as stored, or as a swap of its accounts left it: saving keeps its rate and fixed amount where they still fit.
     var basis by remember { mutableStateOf(existing) }
     val undo = LocalBillUndo.current
@@ -339,8 +354,13 @@ fun BillEditScreen(id: Long, date: Long, initialType: Int, template: Long = 0) {
         val bill = draft(tab, cents)
         saving = true
         scope.launch {
-            repo.saveBill(bill, tagIds)
-            repo.store.update { it.recorded(bill, new = existing == null) }
+            if (notice != null) {
+                val recorded = repo.recordDraftAs(notice, bill, tagIds)
+                if (recorded != null) undo.recorded(listOf(recorded)) else toast("Already recorded")
+            } else {
+                repo.saveBill(bill, tagIds)
+                repo.store.update { it.recorded(bill, new = existing == null) }
+            }
             if (existing == null) ui.lastEntry = LastEntry(at, System.currentTimeMillis())
             nav.leavePage()
         }
@@ -376,6 +396,19 @@ fun BillEditScreen(id: Long, date: Long, initialType: Int, template: Long = 0) {
                     undo.delete(existing, s.tagIdsOf(existing.id))
                     nav.leavePage()
                 }) { Icon(Icons.Outlined.Delete, "Delete", tint = Color(0xFFFF3B30)) }
+            }
+            if (notice != null && notice.state != DraftState.MATCHED) {
+                Text(
+                    "Not a bill",
+                    Modifier
+                        .clickable {
+                            undo.close(notice, DraftState.TURNED_DOWN)
+                            nav.leavePage()
+                        }
+                        .padding(12.dp),
+                    color = Color(0xFFFF3B30),
+                    style = MaterialTheme.typography.bodyLarge,
+                )
             }
             Text(
                 s.ledgerById[ledgerId]?.name ?: "No ledger",

@@ -68,7 +68,8 @@ object OemAutostart {
         start(context, listOf(ask, Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)))
     }
 
-    private fun start(context: Context, intents: List<Intent>) {
+    /** Opens the first of [intents] the phone has. */
+    fun start(context: Context, intents: List<Intent>) {
         for (intent in intents) {
             try {
                 context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))

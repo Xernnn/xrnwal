@@ -47,6 +47,13 @@ match the reference app. xrnwal has since replaced it: the reference app is no l
   carry on recording afterwards.
 - App icons: all eight, the restart after choosing one, and the choice surviving an app update.
 
+- Bank notices (1.7.0), on an Android 15 emulator with made-up notifications posted under the banks'
+  names: a purchase, Google Wallet's and the bank's as one bill, the notification's buttons, Undo and
+  swiping it away, a receipt in parts, a hand-typed bill closing its draft, a shop that records by itself,
+  the app lock, Not read, a reboot, the app stopped behind the add page, and the upgrade from 1.5.0. No
+  real notice from a bank has been through it yet: CommBank's and Google Wallet's wording is from their
+  help page and other apps, Westpac's is unknown, and HyperOS may stop the listener.
+
 Biometric unlock has not been tested, because the emulator has no enrolled fingerprint.
 
 Sync was tested from the emulator to the real server program running on the computer, over plain
