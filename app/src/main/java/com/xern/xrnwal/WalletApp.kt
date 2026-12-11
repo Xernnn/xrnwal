@@ -2,9 +2,12 @@ package com.xern.xrnwal
 
 import android.app.Application
 import com.xern.xrnwal.data.AppDatabase
+import com.xern.xrnwal.data.NoticeStore
 import com.xern.xrnwal.data.Repository
 import com.xern.xrnwal.data.SettingsStore
 import com.xern.xrnwal.data.SyncManager
+import com.xern.xrnwal.data.answersSome
+import com.xern.xrnwal.work.DraftNotes
 import com.xern.xrnwal.work.RecurringWorker
 import com.xern.xrnwal.work.Reminders
 import com.xern.xrnwal.work.TemplateShortcuts
@@ -26,7 +29,7 @@ class WalletApp : Application() {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     val repository: Repository by lazy {
-        Repository(this, AppDatabase.build(this), SettingsStore(this), scope)
+        Repository(this, AppDatabase.build(this), SettingsStore(this), NoticeStore(this), scope)
     }
 
     val sync: SyncManager by lazy { SyncManager(this, repository, scope) }
@@ -42,6 +45,15 @@ class WalletApp : Application() {
             // Alarms go when the app is force-stopped, as some phones do to apps swiped away.
             Reminders.scheduleAll(this@WalletApp, repository.dao.remindersNow())
         }
+        // The bills drafted from banks' notices: what has had its time goes, and one typed by hand, synced or
+        // recorded by a rule meanwhile closes its draft.
+        scope.launch {
+            repository.expireDrafts()
+            repository.snapshot.filter { it.waiting.isNotEmpty() }
+                .distinctUntilChangedBy { Triple(it.bills, it.recurring, it.waiting) }
+                .collectLatest { if (it.answersSome()) repository.closeAnswered() }
+        }
+        scope.launch { DraftNotes.follow(this@WalletApp) }
         // As the app starts, before a deleted bill's Undo can be on offer, and between syncs.
         scope.launch { sync.unlessSyncing { repository.sweepPhotos() } }
         RecurringWorker.schedule(this)

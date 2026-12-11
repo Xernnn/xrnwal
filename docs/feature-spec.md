@@ -40,6 +40,9 @@ twice.
   Tapping opens Budget. On the period holding today it ends with the soonest expense under Upcoming,
   "🏠 Rent in 3 days  $1.650", which opens its rule.
 - Incomplete checklists, when enabled.
+- To confirm, above Today on the period holding today: the bills read from banks' notices that wait
+  ([bank-notices.md](bank-notices.md)), each with a ✓ that records it, or asks for a category first. A
+  row counts the notices that couldn't be read since Not read was last open.
 - Bills grouped by day. Day header: date + weekday, day totals with arrows (expense and/or income).
 - Today's section with "No record for today" when empty.
 - Upcoming, under Today on the period holding today: the bills recurring rules will record in the
@@ -196,7 +199,7 @@ Profile (avatar picker, nickname), all-time Expenses, Income, Records, then:
 **Commonly used**: Budget, Savings Plan, Recurring Transactions, Calendar, My Ledgers, Category,
 Tags, Checklist.
 
-**Assistive**: Appearance, Reminders, Password Protection, Exchange Rate, Filter, Data
+**Assistive**: Appearance, Reminders, Bank notices, Password Protection, Exchange Rate, Filter, Data
 synchronization, Export Data, Import Data, Start of Month, Balance Carryover, Preference Settings.
 
 **Other**: Currencies and exchange rates, Languages, Haptic feedback, App Icons, Getting started, Delete
@@ -276,6 +279,11 @@ settings), "Autostart off" (HyperOS turns it off at every install, and then a re
 back after a reboot until the app is opened) and "Battery optimised" (Android's question to let the
 app run in the background).
 
+### Bank notices
+
+Notification access and what can stop it, whose notices are read and into which account, cards, shops,
+and what couldn't be read or was in already: [bank-notices.md](bank-notices.md).
+
 ### Password Protection
 
 Digital (PIN of 4 to 8 digits), Gesture (pattern), Biometric unlock. Hint to set two methods. A PIN
@@ -289,6 +297,8 @@ and later. Older versions have no way to leave out only the Recents picture, so 
 blocked there.
 
 ### Links from xrnhub's search
+
+`xrnwal://draft/<id>` is the app's own, for its notification of a bill to confirm.
 
 `xrnwal://bill/<id>`, `xrnwal://account/<id>` and `xrnwal://plan/<id>` open a bill, an account or a savings
 plan as a tap on it does, over the page that was open. They only show something. With a lock set the page opens once the app is
@@ -446,7 +456,9 @@ would count as one more wrong password, and ten lock the phone's address out.
 - Templates go in the copy as `templates`, a list of rows like the other tables', left out while
   there are none, so a wallet without them writes the same copy as before. Apps from before them
   ignore the key, as they ignore any they lack, so the copy's version stays 3; such an app that
-  sends a copy back sends it without them (Earlier copies still has them). The database is version 7.
+  sends a copy back sends it without them (Earlier copies still has them).
+- Shops learned from bank notices go in the copy as `shops`, on the same terms as `templates`. The bills
+  to confirm, the notices' text and the switches stay on the phone. The database is version 8.
 - Rollover's start goes in the copy's settings as `rolloverFrom`, an accounting month ("2026-10"),
   left out while it is off. Apps from before it ignore the key, so they count each month on
   its own, and one that sends a copy back sends it with rollover off. xrnhub counts the budget the

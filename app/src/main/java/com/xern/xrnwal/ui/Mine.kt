@@ -44,6 +44,7 @@ private val commonlyUsed = listOf(
 private val assistive = listOf(
     Tile("🎨", "Appearance", "appearance"),
     Tile("⏰", "Reminders", "reminders"),
+    Tile("🏦", "Bank notices", "notices"),
     Tile("🔒", "Password Protection", "password"),
     Tile("💱", "Exchange Rate", "exchange"),
     Tile("🔍", "Filter", "filter"),
