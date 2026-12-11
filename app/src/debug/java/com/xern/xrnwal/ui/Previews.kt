@@ -37,6 +37,7 @@ import com.xern.xrnwal.data.SavingsDeposit
 import com.xern.xrnwal.data.SavingsPlan
 import com.xern.xrnwal.data.Seed
 import com.xern.xrnwal.data.Settings
+import com.xern.xrnwal.data.NoticeStore
 import com.xern.xrnwal.data.SettingsStore
 import com.xern.xrnwal.data.Snapshot
 import com.xern.xrnwal.data.SyncStatus
@@ -182,7 +183,7 @@ private fun Frame(
     val nav = rememberNavController()
     val repo = remember {
         val stopped = CoroutineScope(Job().apply { cancel() })
-        Repository(context, Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build(), SettingsStore(PreviewPrefs()), stopped)
+        Repository(context, Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build(), SettingsStore(PreviewPrefs()), NoticeStore(PreviewPrefs()), stopped)
     }
     val ui = remember {
         AppUi(today, settings.periodRules).also {

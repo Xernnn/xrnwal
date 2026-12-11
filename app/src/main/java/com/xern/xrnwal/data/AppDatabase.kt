@@ -33,6 +33,8 @@ interface AppDao {
     @Query("SELECT * FROM CurrencyRate ORDER BY sort, code") fun rates(): Flow<List<CurrencyRate>>
     @Query("SELECT * FROM BalanceAdjustment ORDER BY atMillis DESC, id DESC") fun adjustments(): Flow<List<BalanceAdjustment>>
     @Query("SELECT * FROM BillTemplate ORDER BY sort, id") fun templates(): Flow<List<BillTemplate>>
+    @Query("SELECT * FROM Shop ORDER BY name COLLATE NOCASE, id") fun shops(): Flow<List<Shop>>
+    @Query("SELECT * FROM Draft ORDER BY atMillis DESC, id DESC") fun drafts(): Flow<List<Draft>>
 
     @Query("SELECT * FROM Recurring") suspend fun recurringNow(): List<Recurring>
     @Query("SELECT * FROM Reminder") suspend fun remindersNow(): List<Reminder>
@@ -50,6 +52,8 @@ interface AppDao {
     @Query("SELECT * FROM ChecklistItem") suspend fun checklistItemsNow(): List<ChecklistItem>
     @Query("SELECT * FROM BalanceAdjustment") suspend fun adjustmentsNow(): List<BalanceAdjustment>
     @Query("SELECT * FROM BillTemplate") suspend fun templatesNow(): List<BillTemplate>
+    @Query("SELECT * FROM Shop") suspend fun shopsNow(): List<Shop>
+    @Query("SELECT * FROM Draft") suspend fun draftsNow(): List<Draft>
     @Query("SELECT COUNT(*) FROM Ledger") suspend fun ledgerCount(): Int
 
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun put(value: Ledger): Long
@@ -67,6 +71,8 @@ interface AppDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun put(value: CurrencyRate)
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun put(value: BalanceAdjustment): Long
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun put(value: BillTemplate): Long
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun put(value: Shop): Long
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun put(value: Draft): Long
 
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putBillTags(values: List<BillTag>)
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putBills(values: List<Bill>)
@@ -84,6 +90,8 @@ interface AppDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putReminders(values: List<Reminder>)
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putAdjustments(values: List<BalanceAdjustment>)
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putTemplates(values: List<BillTemplate>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putShops(values: List<Shop>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putDrafts(values: List<Draft>)
 
     @Delete suspend fun delete(value: Ledger)
     @Delete suspend fun delete(value: Account)
@@ -101,6 +109,8 @@ interface AppDao {
     @Delete suspend fun delete(value: CurrencyRate)
     @Delete suspend fun delete(value: BalanceAdjustment)
     @Delete suspend fun delete(value: BillTemplate)
+    @Delete suspend fun delete(value: Shop)
+    @Delete suspend fun deleteDrafts(values: List<Draft>)
 
     @Query("DELETE FROM Bill WHERE id = :id") suspend fun deleteBill(id: Long)
     @Query("DELETE FROM Category WHERE id = :id OR parentId = :id") suspend fun deleteCategory(id: Long)
@@ -133,6 +143,8 @@ interface AppDao {
     @Query("DELETE FROM CurrencyRate") suspend fun clearRates()
     @Query("DELETE FROM BalanceAdjustment") suspend fun clearAdjustments()
     @Query("DELETE FROM BillTemplate") suspend fun clearTemplates()
+    @Query("DELETE FROM Shop") suspend fun clearShops()
+    @Query("DELETE FROM Draft") suspend fun clearDrafts()
 
     /**
      * An account, with the bills whose fixed amounts were re-expressed for a change of its currency and
@@ -145,11 +157,12 @@ interface AppDao {
         put(account)
     }
 
+    /** All of the wallet, to be replaced or begun again. The drafts are the phone's, so a restore keeps them. */
     @Transaction
     suspend fun clearEverything() {
         clearBillTags(); clearBills(); clearLedgers(); clearAccounts(); clearCategories(); clearTags()
         clearBudgets(); clearRecurring(); clearDeposits(); clearPlans(); clearChecklistItems()
-        clearChecklists(); clearReminders(); clearRates(); clearAdjustments(); clearTemplates()
+        clearChecklists(); clearReminders(); clearRates(); clearAdjustments(); clearTemplates(); clearShops()
     }
 }
 
@@ -158,8 +171,9 @@ interface AppDao {
         Ledger::class, Account::class, Category::class, Tag::class, Bill::class, BillTag::class,
         Budget::class, Recurring::class, SavingsPlan::class, SavingsDeposit::class, Checklist::class,
         ChecklistItem::class, Reminder::class, CurrencyRate::class, BalanceAdjustment::class, BillTemplate::class,
+        Shop::class, Draft::class,
     ],
-    version = 7,
+    version = 8,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -168,7 +182,7 @@ abstract class AppDatabase : RoomDatabase() {
     companion object {
         fun build(context: Context): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, "wallet.db")
-                .addMigrations(ADD_RECURRING_OPTIONS, ADD_BALANCE_ADJUSTMENTS, ADD_REMINDER_START, ADD_ENTRY_OFFSETS, ADD_DEPOSIT_ACCOUNTS, ADD_TEMPLATES)
+                .addMigrations(ADD_RECURRING_OPTIONS, ADD_BALANCE_ADJUSTMENTS, ADD_REMINDER_START, ADD_ENTRY_OFFSETS, ADD_DEPOSIT_ACCOUNTS, ADD_TEMPLATES, ADD_DRAFTS)
                 .build()
 
         /** Version 2 gives recurring rules an interval, a budget switch and tags. */
@@ -246,5 +260,27 @@ abstract class AppDatabase : RoomDatabase() {
             "`type` INTEGER NOT NULL, `categoryId` INTEGER, `accountId` INTEGER, `toAccountId` INTEGER, " +
             "`amountCents` INTEGER NOT NULL, `currency` TEXT NOT NULL, `feeCents` INTEGER NOT NULL, `note` TEXT NOT NULL, " +
             "`inBudget` INTEGER NOT NULL, `tagIds` TEXT NOT NULL, `sort` INTEGER NOT NULL)"
+
+        /** Version 8 keeps bills drafted from banks' notices ([Draft]) and what they teach ([Shop]). Nothing already there changes. */
+        val ADD_DRAFTS = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) = CREATE_DRAFTS.forEach(db::execSQL)
+        }
+
+        /** As [CREATE_TEMPLATES], from schema 8. */
+        val CREATE_DRAFTS = listOf(
+            "CREATE TABLE IF NOT EXISTS `Shop` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `key` TEXT NOT NULL, " +
+                "`out` INTEGER NOT NULL, `name` TEXT NOT NULL, `type` INTEGER NOT NULL, `otherAccountId` INTEGER, " +
+                "`recent` TEXT NOT NULL, `tagIds` TEXT NOT NULL, `inBudget` INTEGER NOT NULL, `unchanged` INTEGER NOT NULL, " +
+                "`byItself` INTEGER NOT NULL, `declined` INTEGER NOT NULL)",
+            "CREATE UNIQUE INDEX IF NOT EXISTS `index_Shop_key_out` ON `Shop` (`key`, `out`)",
+            "CREATE TABLE IF NOT EXISTS `Draft` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `state` INTEGER NOT NULL, " +
+                "`apps` TEXT NOT NULL, `seen` TEXT NOT NULL, `atMillis` INTEGER NOT NULL, `offsetSeconds` INTEGER NOT NULL, " +
+                "`out` INTEGER NOT NULL, `type` INTEGER NOT NULL, `amountCents` INTEGER NOT NULL, `currency` TEXT NOT NULL, " +
+                "`toldCents` INTEGER NOT NULL, `foreignCents` INTEGER NOT NULL, `foreignCurrency` TEXT NOT NULL, `accountId` INTEGER, " +
+                "`otherAccountId` INTEGER, `categoryId` INTEGER, `note` TEXT NOT NULL, `shop` TEXT NOT NULL, `tagIds` TEXT NOT NULL, " +
+                "`inBudget` INTEGER NOT NULL, `card` TEXT NOT NULL, `text` TEXT NOT NULL, `billIds` TEXT NOT NULL, `ruleId` INTEGER, " +
+                "`ruleDay` INTEGER)",
+            "CREATE INDEX IF NOT EXISTS `index_Draft_state` ON `Draft` (`state`)",
+        )
     }
 }

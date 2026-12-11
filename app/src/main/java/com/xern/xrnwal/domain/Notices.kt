@@ -44,14 +44,20 @@ sealed interface NoticeReading {
 }
 
 /** An app whose notices can be read. [purchasesOnly]: an amount without a word for its direction was paid. */
-data class NoticeApp(val packageName: String, val name: String, val purchasesOnly: Boolean = false) {
+data class NoticeApp(
+    val packageName: String,
+    val name: String,
+    val purchasesOnly: Boolean = false,
+    /** What the owner may have called its account instead. */
+    val otherNames: List<String> = emptyList(),
+) {
     companion object {
         val known = listOf(
-            NoticeApp("com.commbank.netbank", "CommBank"),
+            NoticeApp("com.commbank.netbank", "CommBank", otherNames = listOf("Commonwealth", "NetBank")),
             NoticeApp("org.westpac.bank", "Westpac"),
             NoticeApp("com.google.android.apps.walletnfcrel", "Google Wallet", purchasesOnly = true),
             NoticeApp("com.revolut.revolut", "Revolut"),
-            NoticeApp("com.VCB", "Vietcombank"),
+            NoticeApp("com.VCB", "Vietcombank", otherNames = listOf("VCB")),
             NoticeApp("com.transferwise.android", "Wise"),
             NoticeApp("com.paypal.android.p2pmobile", "PayPal"),
         )

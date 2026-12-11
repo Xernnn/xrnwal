@@ -32,11 +32,16 @@ data class Snapshot(
     val baseCurrency: String = "AUD",
     val adjustments: List<BalanceAdjustment> = emptyList(),
     val templates: List<BillTemplate> = emptyList(),
+    val shops: List<Shop> = emptyList(),
+    /** Every [Draft], dealt with or not. [waiting] has those to confirm. */
+    val drafts: List<Draft> = emptyList(),
 ) {
     val categoryById = categories.associateBy { it.id }
     val accountById = accounts.associateBy { it.id }
     val ledgerById = ledgers.associateBy { it.id }
     val tagById = tags.associateBy { it.id }
+    /** The drafts under To confirm, newest first. They count in no total. */
+    val waiting: List<Draft> = drafts.filter { it.state == DraftState.WAITING }.sortedWith(compareByDescending<Draft> { it.atMillis }.thenByDescending { it.id })
     private val rateByCode = rates.associate { it.code to it.rate }
     private val tagsByBill = billTags.groupBy({ it.billId }, { it.tagId })
 
