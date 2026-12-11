@@ -928,6 +928,13 @@ class Handler(BaseHTTPRequestHandler):
         self.send(201, '{"ok":true}', "application/json")
 
 
+class Server(ThreadingHTTPServer):
+    daemon_threads = True
+    # Five, the default, is fewer than can come together: the sixth waited a second for its next try,
+    # or was cut off.
+    request_queue_size = 128
+
+
 def main():
     global args
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
@@ -938,8 +945,7 @@ def main():
     args = p.parse_args()
     args.data = os.path.expanduser(args.data)
     args.users = os.path.expanduser(args.users)
-    srv = ThreadingHTTPServer((args.host, args.port), Handler)
-    srv.daemon_threads = True
+    srv = Server((args.host, args.port), Handler)
     sys.stderr.write(f"xrnwal-sync on http://{args.host}:{args.port}, data in {args.data}\n")
     srv.serve_forever()
 
