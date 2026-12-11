@@ -63,6 +63,7 @@ import com.xern.xrnwal.domain.Belonging
 import com.xern.xrnwal.domain.Currencies
 import com.xern.xrnwal.domain.Dates
 import com.xern.xrnwal.domain.DecimalMode
+import com.xern.xrnwal.domain.Calculator
 import com.xern.xrnwal.domain.Money
 import com.xern.xrnwal.domain.MoneyFormat
 import com.xern.xrnwal.domain.SeparatorStyle
@@ -332,7 +333,13 @@ fun ExchangeScreen() {
     }
 }
 
-/** Search terms split on commas. A bill matches if any term hits its category, note, tags or amount. */
+/** What is typed in Search, as terms: split on commas, though not on one inside a number ("12,5"). */
+internal fun searchTerms(text: String): List<String> =
+    text.split(BETWEEN_TERMS).map { it.trim().lowercase() }.filter { it.isNotEmpty() }
+
+private val BETWEEN_TERMS = Regex("""，|(?<!\d),|,(?!\d)""")
+
+/** A bill matches if any term hits its category, note, tags or amount, with either decimal mark. */
 private fun matchesQuery(bill: Bill, s: Snapshot, terms: List<String>): Boolean {
     if (terms.isEmpty()) return true
     val parent = s.topCategory(bill.categoryId)?.name.orEmpty()
@@ -341,7 +348,9 @@ private fun matchesQuery(bill: Bill, s: Snapshot, terms: List<String>): Boolean 
         add(parent)
         add(bill.note)
         s.tagsOf(bill.id).forEach { add(it.name) }
-        add(Money.fromCents(bill.amountCents).stripTrailingZeros().toPlainString())
+        val amount = Money.fromCents(bill.amountCents).stripTrailingZeros().toPlainString()
+        add(amount)
+        add(amount.replace('.', ','))
     }.map { it.lowercase() }
     return terms.any { term -> haystack.any { term in it } }
 }
@@ -359,7 +368,7 @@ data class BillQuery(
     val end: LocalDate? = null,
 ) {
     fun apply(s: Snapshot): List<Bill> {
-        val terms = text.split(',', '，').map { it.trim().lowercase() }.filter { it.isNotEmpty() }
+        val terms = searchTerms(text)
         val expanded = categories + s.categories.filter { it.parentId in categories }.map { it.id }
         return s.bills.filter { bill ->
             (types.isEmpty() || bill.type.toLong() in types) &&
@@ -376,9 +385,14 @@ data class BillQuery(
     }
 }
 
-private val AMOUNT_PRESETS = listOf(
-    0L to 199L, 200L to 499L, 500L to 999L, 1000L to 1499L, 1500L to 2999L, 3000L to 9999L,
+/** Each begins where the one before ends: 199.50 was in none of 0-199 and 200-499. */
+internal val AMOUNT_PRESETS = listOf(
+    0L to 200L, 200L to 500L, 500L to 1000L, 1000L to 1500L, 1500L to 3000L, 3000L to 10000L,
 )
+
+/** A filter's amount as it is typed, cents and all. */
+internal fun typedAmount(cents: Long, decimalMark: Char): String =
+    Calculator.format(Money.fromCents(cents)).replace('.', decimalMark)
 private val BILL_TYPES = listOf(
     BillType.EXPENSE.toLong() to "Expenses",
     BillType.INCOME.toLong() to "Income",
@@ -474,8 +488,8 @@ private fun FilterPanel(options: List<Pair<Long, String>>, chosen: Set<Long>, on
 @Composable
 private fun AmountDialog(query: BillQuery, onDismiss: () -> Unit, onChange: (BillQuery) -> Unit) {
     val f = fmt()
-    var low by remember { mutableStateOf(query.minCents?.let { (it / 100).toString() }.orEmpty()) }
-    var high by remember { mutableStateOf(query.maxCents?.let { (it / 100).toString() }.orEmpty()) }
+    var low by remember { mutableStateOf(query.minCents?.let { typedAmount(it, f.format.decimalChar) }.orEmpty()) }
+    var high by remember { mutableStateOf(query.maxCents?.let { typedAmount(it, f.format.decimalChar) }.orEmpty()) }
     DialogCard(onDismiss) {
         Text("Amount", style = MaterialTheme.typography.titleMedium)
         Row(Modifier.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
