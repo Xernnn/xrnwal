@@ -88,13 +88,12 @@ object NoticeReader {
         val whole = Text(if (name != null || isAppName(heading, app)) body else "$heading\n$body")
         val amounts = amountsIn(whole.line)
         if (amounts.isEmpty()) return NoticeReading.Nothing
-        if (SECRET.containsMatchIn(whole.low) || (name != null && SECRET.containsMatchIn(fold(name)))) return NoticeReading.Nothing
+        if (isSecret(whole.low) || (name != null && isSecret(fold(name)))) return NoticeReading.Nothing
 
         val parts = whole.parts()
         val told = parts.firstNotNullOfOrNull { part -> moveIn(whole, part, amounts, app) }
             ?: acrossParts(whole, parts, amounts)
-            ?: return if (NO_MONEY_MOVED.containsMatchIn(whole.low) && !CHANGED.containsMatchIn(whole.low)) NoticeReading.Nothing
-            else NoticeReading.Unread(amounts.map { it.amount })
+            ?: return if (namesNoBill(whole, parts, amounts)) NoticeReading.Nothing else NoticeReading.Unread(amounts.map { it.amount })
 
         val shop = told.shop ?: transferName(whole, told.way)
         val masked = whole.low.blank(shop)
@@ -121,10 +120,45 @@ object NoticeReader {
     /** Every amount a notice names, for the chips under Not read. */
     fun amounts(text: String): List<NoticeAmount> = amountsIn(clean(text, MAX_TITLE + MAX_TEXT)).map { it.amount }
 
-    /** [text] with every digit as 0 and [shop] as SHOP, so wording can be passed on without the purchase. */
+    /**
+     * [text] with every digit as 0 and [shop] as SHOP, so wording can be passed on without the purchase.
+     * "Café Lune" hides "CAFE LUNE" too.
+     */
     fun wording(text: String, shop: String): String {
-        val hidden = if (shop.isBlank()) text else text.replace(shop.trim(), "SHOP", ignoreCase = true)
+        val line = Normalizer.normalize(text, Normalizer.Form.NFC)
+        val name = fold(Normalizer.normalize(shop.trim(), Normalizer.Form.NFC))
+        val hidden = if (name.isEmpty()) line else buildString {
+            val low = fold(line)
+            var from = 0
+            while (true) {
+                val at = low.indexOf(name, from).takeIf { it >= 0 } ?: break
+                append(line, from, at).append("SHOP")
+                from = at + name.length
+            }
+            append(line, from, line.length)
+        }
         return hidden.replace(Regex("\\d"), "0")
+    }
+
+    /** A code, or a purchase that is still to be approved. "Not you? Verify it in the app" makes a purchase neither. */
+    private fun isSecret(low: String): Boolean {
+        val asks = NOT_YOU.find(low)?.range?.first
+        val said = if (asks == null || CODE.containsMatchIn(low.substring(asks))) low else low.take(asks)
+        return SECRET.containsMatchIn(said)
+    }
+
+    /**
+     * Whether a notice without a word for what happened is one to drop: an offer, a warning, or amounts
+     * that are all balances and totals. "COLES SYDNEY $12.50. Available balance: $100" names one that
+     * isn't, so it is left to be read by a person.
+     */
+    private fun namesNoBill(whole: Text, parts: List<IntRange>, amounts: List<Found>): Boolean {
+        if (CHANGED.containsMatchIn(whole.low)) return false
+        if (NO_MONEY_MOVED.containsMatchIn(whole.low)) return true
+        return amounts.all { found ->
+            val low = parts.firstOrNull { found.range.first in it }?.let { whole.low.slice(it) } ?: return@all false
+            BALANCE.containsMatchIn(low) || SUMMARY.containsMatchIn(low)
+        }
     }
 
     /** One line or more of at most [max] characters: no control characters, every kind of space a plain one. */
@@ -184,9 +218,10 @@ object NoticeReader {
 
     // Amounts
 
-    private class Found(val range: IntRange, val amount: NoticeAmount, val sign: MoneyWay?)
+    /** [apart] is for a sign with a space after it, which may only be a dash. */
+    private class Found(val range: IntRange, val amount: NoticeAmount, val sign: MoneyWay?, val apart: Boolean)
 
-    private fun amountsIn(line: String): List<Found> = AMOUNT.findAll(line).mapNotNull { match ->
+    private fun amountsIn(line: String): List<Found> = AMOUNT.findAll(withoutCards(line)).mapNotNull { match ->
         // Groups: code and mark before, their number, a code after that, then a number with what follows it.
         val (codeBefore, markBefore, ledBy, codeAfter, followed, after) = match.destructured
         val mark = markBefore.ifEmpty { after.takeUnless { it in CODES }.orEmpty() }
@@ -194,8 +229,13 @@ object NoticeReader {
         if (code == null && mark !in NoticeAmount.SHARED_MARKS) return@mapNotNull null
         val cents = centsOf(ledBy.ifEmpty { followed }, code)
         if (cents == null || cents == 0L) return@mapNotNull null
-        Found(match.range, NoticeAmount(cents, code, if (code == null) mark else ""), signBefore(line, match.range.first))
+        val at = match.range.first
+        Found(match.range, NoticeAmount(cents, code, if (code == null) mark else ""), signBefore(line, at), line.getOrNull(at - 1) == ' ')
     }.toList()
+
+    /** [line] with each masked card number blanked: "•••• 1234 AUD 5" is five dollars, not 1,234. */
+    private fun withoutCards(line: String): String =
+        MASKED.findAll(fold(line)).fold(line) { hidden, match -> hidden.blank(match.groups[1]!!.range) }
 
     /** A + or - that belongs to the amount at [at]: "-50,000VND", "TK 0123 - 50,000 VND", not "$5-$10" or "Coles - $15". */
     private fun signBefore(line: String, at: Int): MoneyWay? {
@@ -238,7 +278,9 @@ object NoticeReader {
         if (SUMMARY.containsMatchIn(whole.low.slice(part))) return null
         val here = amounts.filter { it.range.first in part }
         val signed = here.firstOrNull { it.sign != null }
-        if (signed != null) {
+        // "Account 1234 - $50 deposit": a dash, as the words say.
+        val dash = signed != null && signed.apart && signed.sign == MoneyWay.OUT && wayIn(whole, part, signed, amounts)?.first == MoneyWay.IN
+        if (signed != null && !dash) {
             val way = signed.sign!!
             return Told(signed, way, -1, part, shopIn(whole, part, way, amounts))
         }
@@ -271,6 +313,8 @@ object NoticeReader {
         val low = whole.low.blank(shopIn(whole, part, MoneyWay.OUT, amounts)).slice(part)
         fun first(pattern: Regex): Int? = pattern.find(low)?.let { part.first + it.range.first }
         first(REFUND)?.let { return MoneyWay.IN to it }
+        // "Jane transferred $500 to your account", unless it is the owner who moved it.
+        first(INTO_YOURS)?.let { if (YOU_MOVED.find(low)?.range?.first.let { you -> you == null || part.first + you > it }) return MoneyWay.IN to it }
         // "$15 spend at" is a purchase; "Spend $50" is an offer.
         val spend = amount?.let { found ->
             val after = found.range.last + 1
@@ -412,17 +456,24 @@ object NoticeReader {
         val codes = CODES.joinToString("|")
         val marks = (SYMBOLS.keys + NoticeAmount.SHARED_MARKS.keys).sortedByDescending { it.length }.joinToString("|") { Regex.escape(it) }
         val number = "(?:\\d{1,3}(?:[ .,']\\d{3})+(?:[.,]\\d{1,2})?|\\d+(?:[.,]\\d+)?)(?![\\d])(?![.,]\\d)"
+        // A mark belongs to the number after it, where that is written as money and has no mark of its own:
+        // "Card 1234 AUD 12.50", but "50,000 VND 4,950,000 VND".
+        val next = " (?:\\d+[.,]\\d\\d|\\d{1,3}(?:[.,]\\d{3})+(?:[.,]\\d\\d)?)(?![\\d])(?![.,]\\d)(?! ?(?:$marks|$codes)(?!\\p{L}))"
         Regex(
             "(?<![\\p{L}\\d])(?:($codes) ?[$€£¥₫]?|($marks)) ?($number)(?: ?($codes)(?!\\p{L}))?" +
-                "|(?<![\\d.,])($number) ?(?:($marks|$codes)(?!\\p{L}))",
+                "|(?<![\\d.,])($number) ?(?:($marks|$codes)(?!\\p{L}|\\d|$next))",
         )
     }
 
     private val SHORT_FORMS = setOf("st", "mt", "dr", "mr", "mrs", "ms")
 
-    /** Starts a new part in the middle of a line. "New Balance", the shop, isn't followed by an amount. */
+    /**
+     * Starts a new part in the middle of a line. "New Balance", the shop, isn't followed by an amount.
+     * The words before it are few, and no word fits two of the choices ("new" is one of any three
+     * letters): Android's patterns would try every way through a long line of them.
+     */
     private val BREAK = Regex(
-        "\\b(?:(?:your|[a-z]{3}|available|pocket|current|remaining|account|new) )*balance ?(?:: ?|is |now |of )|" +
+        "\\b(?:(?:your|[a-z]{3}|available|pocket|current|remaining|account) ){0,4}balance ?(?:: ?|is |now |of )|" +
             "\\bavailable (?:credit|balance)\\b|\\bcredit available\\b|\\bspent today\\b|\\bso far\\b|\\bso du\\b|\\bsd(?= |:)",
     )
 
@@ -434,6 +485,10 @@ object NoticeReader {
         "\\botp\\b|\\bone[- ]time\\b|\\bpass ?code\\b|\\bverif(?:y|ication)\\b|\\b(?:security|your|use|login|sign-in) code\\b|" +
             "\\bcode(?: is|:| \\d)|\\d{4,8} is your\\b|\\bapprove\\b|\\bauthori[sz]e\\b|\\bconfirm (?:this|the|your|it)\\b|\\bma xac thuc\\b|\\bxac thuc\\b",
     )
+
+    /** "Not you? Verify this in the app": what stands after it isn't the purchase's. */
+    private val NOT_YOU = Regex("\\b(?:(?:not|wasn't|isn't) you\\b|(?:don't|didn't|not|couldn't) (?:recogni[sz]e|make|do|authori[sz]e|approve)\\b)")
+    private val CODE = Regex("\\bcode\\b|\\botp\\b|\\bone[- ]time\\b|(?<![\\d,.])\\d{4,8}(?![\\d,.])")
     private val DECLINED = Regex("\\b(?:declined|unsuccessful|not successful|failed|rejected|khong thanh cong|that bai|tu choi)\\b")
 
     /** Not yet, not at all, or "Spend $50 and get". Only up to the amount's own sentence: "If you couldn't recognise this, call us" may follow. */
@@ -449,11 +504,18 @@ object NoticeReader {
         "\\b(?:offer|earn|win|get|save|up to|discount|voucher|promo\\w*|uu dai|khuyen mai|giam gia|trung thuong)\\b|% (?:off|back)",
     )
     private val NO_MONEY_MOVED = Regex(
-        "${OFFER.pattern}|${BALANCE.pattern}|${DECLINED.pattern}|${NOT_DONE.pattern}|${SUMMARY.pattern}|" +
+        "${OFFER.pattern}|${DECLINED.pattern}|${NOT_DONE.pattern}|" +
             "\\b(?:statement|budget|goal|bonus|rewards?|points|free|from only|per month|a month|hoan tien toi da)\\b",
     )
 
     private val REFUND = Regex("\\brefund(?:ed|s)?\\b|\\breimbursed\\b|\\bhoan tien\\b")
+
+    /** Money that came: "transferred $500 to your account", "paid $20 to you". Not "spent at Coles with the card linked to your account". */
+    private val INTO_YOURS = Regex(
+        "\\b(?:paid|sent|transfer(?:red)?|payment|moved|added)\\b(?:(?! at | with | from your |\\blinked\\b|\\bcharged\\b|\\bdebited\\b).){0,80}? (?:in)?to " +
+            "(?:you(?![\\p{L}'])|your (?:[\\p{L}'-]+ ){0,3}account\\b)",
+    )
+    private val YOU_MOVED = Regex("\\byou(?:'ve| have)? (?:just |successfully )?(?:paid|sent|transferred|moved|made|added)\\b|\\byour (?:payment|transfer)\\b")
     private val STRONG_IN = Regex(
         "\\b(?:sent you|paid you|received(?! by)|credited|topped up|deposited|(?:been|were|got|getting) paid(?! at| to| by)|been sent money|incoming|" +
             "nhan duoc|da nhan|ghi co|nap tien)\\b",
@@ -469,6 +531,7 @@ object NoticeReader {
     )
     private val SPEND = Regex("^ (?:[a-z]+ )?spend\\b")
     private val WITH_CARD = Regex("^ with .*(?:visa|mastercard|amex|debit|credit|eftpos|card|\\d{4}\\b)")
+    private val MASKED = Regex("(?:[•·*]{2,}|\\bx{2,}|\\bending(?: in| with)?) ?-? ?(\\d{3,4})\\b")
     private val CARD = Regex("(?:[•·*]{2,}|\\.{2,}|\\bx{2,}|\\bending(?: in| with)?|\\bcard) ?-? ?(\\d{3,4})\\b")
     private val ON_CATEGORY = Regex("(?i)\\bspent [^ ]+ on (\\p{L}[\\p{L}&,' -]{1,39}?)(?= at |[.!\\n]|$)")
 
@@ -543,6 +606,15 @@ object ShopName {
 
     /** The same shop however it is written: plain letters and digits, so "COLES 0412" and "Coles" are one. */
     fun key(written: String): String = NoticeReader.fold(Normalizer.normalize(tidy(written), Normalizer.Form.NFC)).filter { it.isLetterOrDigit() }
+
+    /** Whether one of two names holds the other, as "Corner Coffee" and "CORNER COFFEE CO" do. Not where one is missing. */
+    fun akin(a: String, b: String): Boolean {
+        val (short, long) = listOf(key(a), key(b)).sortedBy { it.length }
+        return short.length > 2 && short in long
+    }
+
+    /** Whether both name a shop, and not the same one. */
+    fun differ(a: String, b: String): Boolean = key(a).isNotEmpty() && key(b).isNotEmpty() && !akin(a, b)
 
     /** Which of two names for one purchase reads better: the one not in capitals, then the one without digits. */
     fun cleaner(a: String?, b: String?): String? {
