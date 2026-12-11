@@ -3,9 +3,13 @@ package com.xern.xrnwal
 import com.xern.xrnwal.data.Account
 import com.xern.xrnwal.data.Bill
 import com.xern.xrnwal.data.BillType
+import com.xern.xrnwal.data.Draft
+import com.xern.xrnwal.data.DraftState
 import com.xern.xrnwal.data.Ledger
 import com.xern.xrnwal.data.SavingsPlan
 import com.xern.xrnwal.data.Snapshot
+import com.xern.xrnwal.domain.NoticeAmount
+import com.xern.xrnwal.ui.draftRoute
 import com.xern.xrnwal.ui.isLink
 import com.xern.xrnwal.ui.linkRoute
 import org.junit.Assert.assertEquals
@@ -35,6 +39,17 @@ class LinkTest {
         assertEquals("edit?id=41", route("xrnwal://bill/41"))
         assertEquals("account/2", route("xrnwal://account/2"))
         assertEquals("savings/plan/3", route("xrnwal://plan/3"))
+    }
+
+    @Test
+    fun aDraftThatWaitsOpensTheAddPage() {
+        val draft = Draft(id = 7, apps = "com.commbank.netbank", seen = "", atMillis = 1_764_200_000_000, amountCents = 1_500, currency = "AUD")
+        val drafts = wallet.copy(drafts = listOf(draft, draft.copy(id = 8, state = DraftState.RECORDED)))
+        assertEquals("edit?draft=7", linkRoute("xrnwal://draft/7", lockShown = false, drafts))
+        // Recorded or turned down since the notification was shown.
+        assertEquals("main", linkRoute("xrnwal://draft/8", lockShown = false, drafts))
+        assertNull(linkRoute("xrnwal://draft/7", lockShown = true, drafts))
+        assertEquals("edit?draft=9&cents=1250&code=EUR", draftRoute(9, NoticeAmount(1250, "EUR", "€"), "EUR"))
     }
 
     @Test

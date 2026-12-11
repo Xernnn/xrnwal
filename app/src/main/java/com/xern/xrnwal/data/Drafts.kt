@@ -9,6 +9,7 @@ import com.xern.xrnwal.domain.NoticeApp
 import com.xern.xrnwal.domain.NoticeReader
 import com.xern.xrnwal.domain.NoticeReading
 import com.xern.xrnwal.domain.ShopName
+import kotlinx.serialization.Serializable
 import java.time.LocalDate
 import kotlin.math.abs
 import kotlin.math.max
@@ -50,8 +51,10 @@ object DraftState {
 
 /**
  * A bill read from a bank's notice, until the owner confirms it. It counts in no total, and stays on this
- * phone: it is in no backup file and no server copy. See `docs/bank-notices.md`.
+ * phone: it is in no backup file and no server copy. See `docs/bank-notices.md`. Serializable for the
+ * Undo of a notification, which hands it back ([Recorded]).
  */
+@Serializable
 @Entity(indices = [Index("state")])
 data class Draft(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -167,6 +170,9 @@ fun Snapshot.filled(draft: Draft): Draft {
     if (shop?.type == BillType.TRANSFER && other != null) return plain.copy(type = BillType.TRANSFER, otherAccountId = other.id, categoryId = null)
     return plain.copy(categoryId = recentCategories(plain).singleOrNull())
 }
+
+/** Whether two drafts are of one shop, whose name both notices give. */
+fun Draft.sameShop(other: Draft): Boolean = out == other.out && ShopName.key(shop).let { it.isNotEmpty() && it == ShopName.key(other.shop) }
 
 fun Snapshot.shopOf(draft: Draft): Shop? {
     val key = ShopName.key(draft.shop).ifEmpty { return null }
@@ -306,6 +312,9 @@ fun Snapshot.answerTo(draft: Draft): Answer? {
     }
 }
 
+/** Whether a draft that waits is in the wallet already. */
+fun Snapshot.answersSome(): Boolean = waiting.any { answerTo(it) != null }
+
 /** Whether [bill] moves money the way [draft] does, in its account or in none. A transfer has to name the account. */
 private fun isMoneyOf(draft: Draft, bill: Bill): Boolean = when (bill.type) {
     BillType.TRANSFER -> draft.accountId != null && draft.accountId == (if (draft.out) bill.accountId else bill.toAccountId)
@@ -381,13 +390,26 @@ fun Snapshot.billOf(draft: Draft, ledgerId: Long, categoryId: Long? = draft.cate
 
 /**
  * The draft once [bill] was recorded for it as [billId]. Less than its amount leaves the rest waiting, for
- * a receipt entered in parts; otherwise it is dealt with. What one already in was matched to is let go.
+ * a receipt entered in parts, and without the category that part had. Otherwise it is dealt with. What one
+ * already in was matched to is let go. One that couldn't be read stays under Not read with the shop typed
+ * for it, so its wording can be copied without the shop.
  */
 fun Draft.after(bill: Bill, billId: Long): Draft {
     val left = if (bill.currency == currency) amountCents - bill.amountCents else 0
-    if (state == DraftState.WAITING && left > 0) return copy(amountCents = left, billIds = (bills + billId).joinToString(","))
+    val parts = (bills + billId).joinToString(",")
+    if (state == DraftState.UNREAD) return copy(billIds = parts, note = bill.note.trim())
+    if (state == DraftState.WAITING && left > 0) {
+        return copy(amountCents = left, billIds = parts, categoryId = categoryId.takeIf { it != bill.categoryId })
+    }
     return closed(DraftState.RECORDED, (if (state == DraftState.WAITING) bills else emptyList()) + billId).copy(ruleId = null, ruleDay = null)
 }
+
+/** What became of a notice: the draft it is now, and the bill where it was recorded as it came. */
+data class Taken(val draft: Draft, val recorded: Recorded? = null)
+
+/** A draft made into the bill [billId], and what was there before, for Undo. */
+@Serializable
+data class Recorded(val before: Draft, val billId: Long, val categoryId: Long?, val shopBefore: Shop?, val shopAfter: Shop?)
 
 /** Whether [draft] is recorded as it arrives: its shop is set to, and nothing about it is left to choose. */
 fun Snapshot.recordsItself(draft: Draft): Boolean =
