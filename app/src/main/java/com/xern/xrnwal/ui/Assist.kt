@@ -333,10 +333,15 @@ fun ExchangeScreen() {
     }
 }
 
-/** What is typed in Search, as terms: split on commas, though not on one inside a number ("12,5"). */
+/**
+ * What is typed in Search, as terms: split on commas, though not on one inside a number ("12,5").
+ * An amount typed with both its cents loses the zeros after them, as amounts are shown: 12.50 is 12.5.
+ */
 internal fun searchTerms(text: String): List<String> =
     text.split(BETWEEN_TERMS).map { it.trim().lowercase() }.filter { it.isNotEmpty() }
+        .map { if (it.matches(WITH_CENTS)) it.trimEnd('0').trimEnd('.', ',') else it }
 
+private val WITH_CENTS = Regex("""\d+[.,]\d0""")
 private val BETWEEN_TERMS = Regex("""，|(?<!\d),|,(?!\d)""")
 
 /** A bill matches if any term hits its category, note, tags or amount, with either decimal mark. */
