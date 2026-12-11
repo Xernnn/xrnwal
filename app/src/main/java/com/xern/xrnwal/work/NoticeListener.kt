@@ -32,7 +32,7 @@ class NoticeListener : NotificationListenerService() {
 
     /** HyperOS unbinds a listener at will; asked for at once, it's bound again. */
     override fun onListenerDisconnected() {
-        val _ = runCatching { requestRebind(component(this)) }
+        val _ = runCatching { requestRebind(NoticeAccess.component(this)) }
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) = hear(sbn)
@@ -66,8 +66,6 @@ class NoticeListener : NotificationListenerService() {
         /** How old a notification's own time may be. Some apps leave it at 0, or give one that means something else. */
         private const val OLDEST_STAMP_MILLIS = 7 * 24 * 60 * 60_000L
         private const val CLOCK_MILLIS = 60_000L
-
-        fun component(context: Context) = ComponentName(context, NoticeListener::class.java)
 
         /**
          * The app a notification is taken as from. In a debug build one posted with
@@ -105,16 +103,20 @@ class NoticeListener : NotificationListenerService() {
         }
 
         private fun isRedacted(text: String): Boolean = text.isNotBlank() && text.trim() == redacted
+    }
+}
 
-        /** Whether the owner gave xrnwal Notification access. */
-        fun allowed(context: Context): Boolean = context.packageName in NotificationManagerCompat.getEnabledListenerPackages(context)
+/** Android's Notification access, without which nothing is heard. */
+object NoticeAccess {
+    fun component(context: Context) = ComponentName(context, NoticeListener::class.java)
 
-        /** The switch for it: xrnwal's own page from Android 11, the list of apps before that. */
-        fun openAccess(context: Context) {
-            val own = Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
-                .putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, component(context).flattenToString())
-                .takeIf { Build.VERSION.SDK_INT >= Build.VERSION_CODES.R }
-            OemAutostart.start(context, listOfNotNull(own, Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)))
-        }
+    fun allowed(context: Context): Boolean = context.packageName in NotificationManagerCompat.getEnabledListenerPackages(context)
+
+    /** Its switch: xrnwal's own page from Android 11, the list of apps before that. */
+    fun open(context: Context) {
+        val own = Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
+            .putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, component(context).flattenToString())
+            .takeIf { Build.VERSION.SDK_INT >= Build.VERSION_CODES.R }
+        OemAutostart.start(context, listOfNotNull(own, Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)))
     }
 }
