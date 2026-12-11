@@ -638,6 +638,18 @@ class SyncEngineTest {
         assertFalse(SyncStore(prefs).holdsBack(now = 1_000))
     }
 
+    /** Disconnecting cleared every sync setting, so connecting again sent photos that had been switched off. */
+    @Test fun disconnectingLeavesTheSyncSwitchesAsTheyWere() {
+        val prefs = MemoryPrefs()
+        SyncStore(prefs).auto = false
+        SyncStore(prefs).photos = false
+        SyncStore(prefs).save(SyncMeta(version = 4, hash = "h"))
+        SyncStore(prefs).forget()
+        assertFalse(SyncStore(prefs).auto)
+        assertFalse(SyncStore(prefs).photos)
+        assertNull(SyncStore(prefs).load().version)
+    }
+
     @Test fun aDeviceLoginStandsInForTheUserNameAndPassword() {
         val token = "xrndev_0a1b2c3d_" + "x".repeat(43)
         assertEquals(token, DeviceLogin.of(" $token\n"))
