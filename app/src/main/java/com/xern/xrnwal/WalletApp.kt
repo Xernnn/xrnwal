@@ -2,6 +2,7 @@ package com.xern.xrnwal
 
 import android.app.Application
 import com.xern.xrnwal.data.AppDatabase
+import com.xern.xrnwal.data.NoticeStore
 import com.xern.xrnwal.data.Repository
 import com.xern.xrnwal.data.SettingsStore
 import com.xern.xrnwal.data.SyncManager
@@ -26,7 +27,7 @@ class WalletApp : Application() {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     val repository: Repository by lazy {
-        Repository(this, AppDatabase.build(this), SettingsStore(this), scope)
+        Repository(this, AppDatabase.build(this), SettingsStore(this), NoticeStore(this), scope)
     }
 
     val sync: SyncManager by lazy { SyncManager(this, repository, scope) }
