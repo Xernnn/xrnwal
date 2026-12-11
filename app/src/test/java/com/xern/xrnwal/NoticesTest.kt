@@ -211,6 +211,20 @@ class NoticesTest {
     }
 
     @Test
+    fun askingWhetherItWasYouIsNoSecret() {
+        for (text in listOf(
+            "You spent \$25.00 at Harbour Grocer. Not you? Verify this in the app",
+            "You spent \$25.00 at Harbour Grocer. If this wasn't you, confirm it in the app",
+            "You spent \$25.00 at Harbour Grocer. Don't recognise it? Approve or block your card in the app",
+        )) assertEquals(text, "OUT 2500 \$ Harbour Grocer", short(commbank, "CommBank", text))
+        for (text in listOf(
+            "Verify your payment of \$25.00 at Harbour Grocer. Not you? Call us",
+            "\$25.00 at Harbour Grocer. Not you? Don't share your code 123456",
+            "You're paying \$25.00 at Harbour Grocer. Not you? Ignore 482913",
+        )) assertEquals(text, "nothing", short(commbank, "CommBank", text.replace("Ignore", "Verify with")))
+    }
+
+    @Test
     fun wordsInAShopsNameMeanNothing() {
         assertEquals("OUT 500 \$ Code Black Coffee", short(commbank, "CommBank", "Paid \$5 at Code Black Coffee"))
         assertEquals("OUT 500 AUD Code Black Coffee", short(wallet, "Code Black Coffee", "A\$5 with Visa •••• 1234"))
@@ -218,6 +232,23 @@ class NoticesTest {
         assertEquals("OUT 500 \$ The Win Deli", short(commbank, "CommBank", "Paid \$5 at The Win Deli"))
         assertEquals("OUT 500 \$ Transfer Station Bar", short(commbank, "CommBank", "Paid \$5 at Transfer Station Bar"))
         assertEquals("OUT 500 AUD Transfer Station Bar", short(wallet, "Transfer Station Bar", "A\$5 with Visa •••• 1234"))
+    }
+
+    @Test
+    fun moneyToYourAccountCameIn() {
+        assertEquals("IN 50000 \$", short(commbank, "CommBank", "\$500 has been transferred to your account"))
+        assertEquals("IN 50000 \$", short(commbank, "CommBank", "Jane transferred \$500 to your account"))
+        assertEquals("IN 50000 \$ Jane Citizen", short(commbank, "CommBank", "Payment of \$500 to your account from Jane Citizen"))
+        assertEquals("IN 200000 \$ HARBOUR PAYROLL", short(commbank, "CommBank", "\$2,000 was paid to your account by HARBOUR PAYROLL"))
+        assertEquals("IN 200000 \$ HARBOUR PAYROLL", short(commbank, "CommBank", "\$2,000 paid into your Smart Access account from HARBOUR PAYROLL"))
+        assertEquals("IN 2000 \$", short(commbank, "CommBank", "Jane paid \$20 to you"))
+        assertEquals("IN 5000 \$ Jane", short(commbank, "CommBank", "Account 1234 - \$50.00 deposit received from Jane"))
+        // What the owner sends to another account of theirs left this one, and so did what was charged to it.
+        assertEquals("OUT 5000 \$", short(commbank, "CommBank", "You've transferred \$50 to your Savings account"))
+        assertEquals("OUT 5000 \$", short(commbank, "CommBank", "Your transfer of \$50 to your Savings account is complete"))
+        assertEquals("OUT 5000 \$ Harbour Grocer", short(commbank, "CommBank", "Paid \$50 at Harbour Grocer with the card linked to your Everyday account"))
+        assertEquals("OUT 5000 \$ Harbour Grocer", short(commbank, "CommBank", "A purchase of \$50 at Harbour Grocer was charged to your account"))
+        assertEquals("OUT 5000000 VND", short(vietcombank, "VCB", "TK 0123456789 - 50,000 VND"))
     }
 
     @Test
@@ -263,6 +294,9 @@ class NoticesTest {
     fun moneyWithoutAMeaningIsShownAndNotLost() {
         val reading = NoticeReader.read(commbank, "CommBank", "Harbour Grocer \$12.50 A\$3")
         assertEquals(NoticeReading.Unread(listOf(NoticeAmount(1250, null, "$"), NoticeAmount(300, "AUD"))), reading)
+        // A balance beside it doesn't make it one.
+        assertEquals("unread", short(commbank, "CommBank", "HARBOUR GROCER 1234 SYDNEY \$12.50. Available balance: \$100.00"))
+        assertEquals("nothing", short(commbank, "CommBank", "Account 1234. Available balance: \$100.00. So far this month: \$40"))
         // Another language: the words aren't known, the amount is.
         assertEquals("unread", short(revolut, "Harbour Grocer", "🛍 Wydano 133,90 zł\nSaldo PLN: 175,34 zł"))
     }
@@ -303,6 +337,23 @@ class NoticesTest {
     }
 
     @Test
+    fun aCardATimeOrADateBeforeAMarkIsNoAmount() {
+        assertEquals("OUT 1250 \$ Harbour Grocer", short(commbank, "CommBank", "Card ending 1234 \$12.50 spent at Harbour Grocer"))
+        assertEquals("OUT 450 AUD Corner Coffee", short(wallet, "Corner Coffee", "Visa •••• 1234 A\$4.50"))
+        assertEquals("OUT 450 \$ Corner Coffee", short(wallet, "Corner Coffee", "Visa •••• 1234 \$4.50"))
+        assertEquals("1250 \$", amounts("10:32 \$12.50 spent at Harbour Grocer"))
+        assertEquals("1250 \$", amounts("Purchase 11/12 \$12.50 at Harbour Grocer"))
+        assertEquals("1250 AUD", amounts("Card 1234 AUD 12.50 spent"))
+        assertEquals("500 AUD", amounts("Visa xx1234 AUD 5 spent"))
+        assertEquals("5000000 VND", amounts("The 1234 VND 50,000 tai HARBOUR GROCER"))
+        // But a mark after its number stays that number's, whatever follows.
+        assertEquals("5000000 VND, 495000000 VND", amounts("TK 0123 50,000 VND 4,950,000 VND"))
+        assertEquals("5000000 VND", amounts("-50.000 VND 11.12.2026 12:10"))
+        assertEquals("1250 EUR, 10000 EUR", amounts("12,50 € 100,00 €"))
+        assertEquals("1250 EUR, 10000 EUR", amounts("12,50 €, 100,00 €"))
+    }
+
+    @Test
     fun aMarkSeveralCurrenciesShareIsTheAccounts() {
         val dollars = NoticeAmount(1250, null, "$")
         assertEquals("NZD", dollars.codeFor("NZD", "AUD"))
@@ -334,6 +385,8 @@ class NoticesTest {
     fun copiedWordingGivesNoPurchaseAway() {
         assertEquals("\$00.00 taken by SHOP, ref 0000", NoticeReader.wording("\$12.50 taken by Corner Coffee, ref 8841", "corner coffee"))
         assertEquals("\$00.00 taken", NoticeReader.wording("\$12.50 taken", ""))
+        // Google Wallet's spelling of the shop, in the bank's words.
+        assertEquals("\$0.00 at SHOP, SHOP", NoticeReader.wording("\$7.10 at CAFE LUNE, Cafe Lune", "Café Lune"))
     }
 
     // Shops' names
