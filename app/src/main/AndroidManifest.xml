@@ -10,6 +10,14 @@
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
 
+    <!-- The apps on the phone, to choose whose notices are read (ui/Notices.kt). -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
+
     <application
         android:name=".WalletApp"
         android:allowBackup="false"
@@ -148,6 +156,23 @@
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
             </intent-filter>
         </receiver>
+
+        <!-- Banks' notices into bills to confirm (docs/bank-notices.md). Runs only once Notification access is given. -->
+        <service
+            android:name=".work.NoticeListener"
+            android:exported="false"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+            <!-- All but the ongoing ones, which Android then keeps to itself. -->
+            <meta-data
+                android:name="android.service.notification.default_filter_types"
+                android:value="conversations|alerting|silent" />
+        </service>
+
+        <receiver android:name=".work.DraftReceiver" android:exported="false" />
 
         <!-- Home-screen widgets: Today and Month, each in the phone's light or dark look. -->
         <receiver

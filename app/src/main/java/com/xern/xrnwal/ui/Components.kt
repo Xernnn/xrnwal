@@ -90,6 +90,9 @@ import androidx.navigation.NavHostController
 import com.xern.xrnwal.data.Account
 import com.xern.xrnwal.data.BalanceAdjustment
 import com.xern.xrnwal.data.Bill
+import com.xern.xrnwal.data.Draft
+import com.xern.xrnwal.data.DraftState
+import com.xern.xrnwal.data.Recorded
 import com.xern.xrnwal.data.BillType
 import com.xern.xrnwal.data.Repository
 import com.xern.xrnwal.data.Snapshot
@@ -621,6 +624,35 @@ class BillUndo(private val repo: Repository, private val scope: CoroutineScope) 
             val id = repo.saveBill(copy, tagIds)
             repo.store.update { it.recorded(copy, new = true) }
             offer("Added again for today") { repo.deleteBill(id) }
+        }
+    }
+
+    /** Records a bill to confirm as it stands, or under [categoryId]. */
+    fun record(draft: Draft, categoryId: Long? = null) {
+        scope.launch { repo.recordDraft(draft.id, categoryId)?.let { recorded(listOf(it)) } }
+    }
+
+    /** Records each of [drafts] as it stands, with one Undo for them all. */
+    fun recordAll(drafts: List<Draft>) {
+        scope.launch { recorded(drafts.mapNotNull { repo.recordDraft(it.id) }) }
+    }
+
+    fun recorded(recorded: List<Recorded>) {
+        if (recorded.isEmpty()) return
+        // Newest first: each shop goes back through what it was.
+        offer(if (recorded.size == 1) "Bill recorded" else "${recorded.size} bills recorded") { recorded.reversed().forEach { repo.unrecord(it) } }
+    }
+
+    /** Closes a bill to confirm without recording it here, as one of [DraftState]. */
+    fun close(draft: Draft, state: Int) {
+        scope.launch {
+            val before = repo.closeDraft(draft.id, state) ?: return@launch
+            val message = when (state) {
+                DraftState.MATCHED -> "Already in"
+                DraftState.TURNED_DOWN -> "Not a bill"
+                else -> "Done"
+            }
+            offer(message) { repo.putDraft(before) }
         }
     }
 

@@ -35,7 +35,9 @@ import java.util.concurrent.TimeUnit
 
 class RecurringWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
-        (applicationContext as WalletApp).repository.runRecurring()
+        val repo = (applicationContext as WalletApp).repository
+        repo.runRecurring()
+        repo.expireDrafts()
         return Result.success()
     }
 

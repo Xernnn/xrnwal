@@ -10,9 +10,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
-/** An app whose notices are read while [on], and the account its money moves in. */
+/** An app whose notices are read while [on], and the account its money moves in. [name] is the phone's for it. */
 @Serializable
-data class AppChoice(val on: Boolean = true, val accountId: Long? = null)
+data class AppChoice(val on: Boolean = true, val accountId: Long? = null, val name: String = "")
 
 /**
  * The Bank notices page. It belongs to this phone, like the app lock, as the banks' apps do: it is in
@@ -29,11 +29,27 @@ data class NoticeSettings(
     val readAtMillis: Long = 0,
     /** When Android last hid the text of one, taking it for a one-time code, or 0. */
     val hiddenAtMillis: Long = 0,
+    /** The newest draft the notification rang for, and the newest one seen or cleared: later ones show again. */
+    val notifiedId: Long = 0,
+    val clearedId: Long = 0,
 ) {
     fun reads(app: String): Boolean = apps[app]?.on == true
 
+    fun appOf(app: String): NoticeApp = NoticeApp.of(app, apps[app]?.name?.ifEmpty { null } ?: app)
+
     /** Whose money a notice of [app] is about: the card's account where it names one that has one. */
     fun accountFor(app: String, card: String): Long? = cards[card] ?: apps[app]?.accountId
+
+    /** With the account a bill was recorded on for [draft], where that of its card or app wasn't known. */
+    fun learned(draft: Draft, accountId: Long?): NoticeSettings {
+        val app = draft.apps.substringBefore(',')
+        return when {
+            accountId == null || draft.accountId != null -> this
+            draft.card.isNotEmpty() -> if (cards[draft.card] != null) this else copy(cards = cards + (draft.card to accountId))
+            NoticeApp.of(app).purchasesOnly -> this
+            else -> apps[app]?.takeIf { it.accountId == null }?.let { copy(apps = apps + (app to it.copy(accountId = accountId))) } ?: this
+        }
+    }
 
     companion object {
         const val NOTIFY_OFF = 0
