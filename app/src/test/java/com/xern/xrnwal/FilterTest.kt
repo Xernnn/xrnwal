@@ -26,6 +26,8 @@ class FilterTest {
     fun anAmountIsFoundWithEitherDecimalMark() {
         assertEquals(listOf("Noodles"), found(BillQuery("12,5")))
         assertEquals(listOf("Noodles"), found(BillQuery("12.5")))
+        for (typed in listOf("12.50", "12,50")) assertEquals(typed, listOf("Noodles"), found(BillQuery(typed)))
+        assertEquals(listOf("500", "12", "12.05"), searchTerms("500, 12.00, 12.05"))
         assertEquals(listOf("Coffee", "Bun"), found(BillQuery("coffee, bun")))
         assertEquals(listOf("coffee", "12,5", "bun"), searchTerms("Coffee,12,5, bun,"))
         assertEquals(emptyList<String>(), searchTerms(" , ，"))
