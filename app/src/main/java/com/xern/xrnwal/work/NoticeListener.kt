@@ -1,5 +1,6 @@
 package com.xern.xrnwal.work
 
+import android.app.AppOpsManager
 import android.app.Notification
 import android.content.ComponentName
 import android.content.Context
@@ -38,12 +39,20 @@ class NoticeListener : NotificationListenerService() {
     override fun onNotificationPosted(sbn: StatusBarNotification) = hear(sbn)
 
     private fun hear(sbn: StatusBarNotification) {
+        val notice = try {
+            val n = sbn.notification
+            noticeOf(wallet.repository.notices.settings.value, appOf(sbn.packageName, sbn.tag, BuildConfig.DEBUG), n.flags, sbn.postTime, n.`when`) { wordsOf(n) }
+        } catch (e: RuntimeException) {
+            return unread(e)
+        } ?: return
         val store = wallet.repository.notices
-        val app = appOf(sbn.packageName, sbn.tag, BuildConfig.DEBUG)
-        val n = sbn.notification
-        val notice = noticeOf(store.settings.value, app, n.flags, sbn.postTime, n.`when`) { wordsOf(n) } ?: return
         if (isRedacted(notice.text)) {
             store.update { it.copy(hiddenAtMillis = maxOf(it.hiddenAtMillis, notice.atMillis)) }
+            // Android asks what this app may read only as it binds: bound again, it shows the shade as it is.
+            if (!boundAgain && NoticeAccess.showsAll(this)) {
+                boundAgain = true
+                requestUnbind()
+            }
             return
         }
         store.update { it.copy(readAtMillis = maxOf(it.readAtMillis, notice.atMillis)) }
@@ -53,15 +62,24 @@ class NoticeListener : NotificationListenerService() {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                // One that can't be read must not stop the app: the listener would meet it again at each start.
-                // Its message may quote the notice, so only its kind is logged.
-                Log.w("xrnwal", "A bank notice wasn't read: ${e.javaClass.simpleName}")
+                unread(e)
             }
         }
     }
 
+    /**
+     * One that can't be read must not stop the app: the listener would meet it again at each start. The
+     * message may quote the notice, so only its kind is logged.
+     */
+    private fun unread(e: Exception) {
+        Log.w("xrnwal", "A bank notice wasn't read: ${e.javaClass.simpleName}")
+    }
+
     companion object {
         private const val SHELL = "com.android.shell"
+
+        /** Once while the app runs, so a text that stays hidden doesn't have it bound again and again. */
+        private var boundAgain = false
 
         /** How old a notification's own time may be. Some apps leave it at 0, or give one that means something else. */
         private const val OLDEST_STAMP_MILLIS = 7 * 24 * 60 * 60_000L
@@ -111,6 +129,15 @@ object NoticeAccess {
     fun component(context: Context) = ComponentName(context, NoticeListener::class.java)
 
     fun allowed(context: Context): Boolean = context.packageName in NotificationManagerCompat.getEnabledListenerPackages(context)
+
+    /**
+     * Whether this app was let see what Android 15 and later hide as one-time codes, which takes a
+     * computer. Older ones hide nothing and don't know the name.
+     */
+    fun showsAll(context: Context): Boolean = Build.VERSION.SDK_INT >= 35 && runCatching {
+        context.getSystemService(AppOpsManager::class.java)
+            .checkOpNoThrow("android:receive_sensitive_notifications", context.applicationInfo.uid, context.packageName) == AppOpsManager.MODE_ALLOWED
+    }.getOrDefault(false)
 
     /** Its switch: xrnwal's own page from Android 11, the list of apps before that. */
     fun open(context: Context) {

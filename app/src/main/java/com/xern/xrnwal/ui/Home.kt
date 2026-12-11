@@ -168,6 +168,7 @@ private fun HomePage(period: Period, counted: List<Bill>) {
         emptyList()
     }
 
+    val toConfirm = somethingToConfirm(s)
     LazyColumn(
         Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 40.dp),
@@ -190,7 +191,7 @@ private fun HomePage(period: Period, counted: List<Bill>) {
                 }
             }
         }
-        if (today in range && (s.waiting.isNotEmpty() || s.shops.any { it.offered })) item(key = "confirm") { ToConfirm() }
+        if (today in range && toConfirm) item(key = "confirm") { ToConfirm() }
         items(fromToday, key = { it.toEpochDay() }) { date -> HomeDay(date, byDay[date].orEmpty()) }
         if (upcoming != null) item(key = "upcoming") { UpcomingCard(s, upcoming) }
         items(beforeToday, key = { it.toEpochDay() }) { date -> HomeDay(date, byDay[date].orEmpty()) }

@@ -41,7 +41,8 @@ twice.
   "🏠 Rent in 3 days  $1.650", which opens its rule.
 - Incomplete checklists, when enabled.
 - To confirm, above Today on the period holding today: the bills read from banks' notices that wait
-  ([bank-notices.md](bank-notices.md)), each with a ✓ that records it, or asks for a category first.
+  ([bank-notices.md](bank-notices.md)), each with a ✓ that records it, or asks for a category first. A
+  row counts the notices that couldn't be read since Not read was last open.
 - Bills grouped by day. Day header: date + weekday, day totals with arrows (expense and/or income).
 - Today's section with "No record for today" when empty.
 - Upcoming, under Today on the period holding today: the bills recurring rules will record in the

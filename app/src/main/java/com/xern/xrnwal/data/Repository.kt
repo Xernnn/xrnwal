@@ -6,6 +6,7 @@ import com.xern.xrnwal.domain.Money
 import com.xern.xrnwal.domain.NoticeReader
 import com.xern.xrnwal.domain.NoticeReading
 import com.xern.xrnwal.domain.ShopName
+import com.xern.xrnwal.work.DraftNotes
 import com.xern.xrnwal.work.Reminders
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -254,7 +255,7 @@ class Repository(
                 templates = t[15] as List<BillTemplate>,
                 shops = t[16] as List<Shop>,
                 drafts = t[17] as List<Draft>,
-            )
+            ).mended()
         }.stateIn(scope, SharingStarted.Eagerly, Snapshot())
     }
 
@@ -365,7 +366,7 @@ class Repository(
         baseCurrency = store.settings.value.baseCurrency,
         shops = dao.shopsNow(),
         drafts = dao.draftsNow(),
-    )
+    ).mended()
 
     /**
      * Takes a notice of an app that is switched on. Null for one without money, or seen before. The
@@ -393,7 +394,15 @@ class Repository(
             }
             when (val weighed = wallet.weigh(notice, wallet.draftOf(notice, reading, notices.settings.value))) {
                 Weighed.Seen -> null
-                is Weighed.Joined -> Taken(weighed.draft.also { dao.put(it) })
+                is Weighed.Joined -> {
+                    dao.put(weighed.draft)
+                    val known = notices.settings.value.joined(weighed.draft)
+                    if (known != notices.settings.value) {
+                        notices.update { it.joined(weighed.draft) }
+                        accountChosen(notice.app, weighed.draft.card, null, weighed.draft.accountId)
+                    }
+                    Taken(weighed.draft)
+                }
                 is Weighed.Fresh -> {
                     val draft = weighed.draft.copy(id = dao.put(weighed.draft))
                     val recorded = if (wallet.recordsItself(draft)) record(wallet, draft, draft.categoryId) else null
@@ -413,37 +422,41 @@ class Repository(
         dao.put(draft.after(bill, billId))
         val after = shop?.let { it.copy(id = dao.put(it)) }
         refill { it.id != draft.id && it.sameShop(draft) }
-        return Recorded(draft, billId, bill.categoryId, wallet.shopOf(draft), after)
+        return Recorded(draft, billId, bill.categoryId, wallet.shopOf(draft), after, bill.amountCents, bill.atMillis)
     }
 
     /**
      * Records a draft as it stands, under [categoryId] where one was chosen for it. One already in can be
-     * recorded all the same. Null when it is gone, has no rate, or was recorded a moment ago elsewhere.
+     * recorded all the same. Null when it is gone, has no rate or no category, or was recorded a moment
+     * ago elsewhere.
      */
     suspend fun recordDraft(id: Long, categoryId: Long? = null): Recorded? = withContext(Dispatchers.IO) {
         db.withTransaction {
             val wallet = walletNow()
             val draft = wallet.drafts.firstOrNull { it.id == id }?.takeIf { it.state == DraftState.WAITING || it.state == DraftState.MATCHED }
-                ?.takeIf(wallet::hasRate) ?: return@withTransaction null
+                ?.takeIf { wallet.hasRate(it) && (it.type == BillType.TRANSFER || (categoryId ?: it.categoryId) != null) } ?: return@withTransaction null
             record(wallet, draft, categoryId ?: draft.categoryId)
         }
     }
 
-    /** Records the add page's [bill] for the draft it was opened with. */
-    suspend fun recordDraftAs(id: Long, bill: Bill, tagIds: List<Long>): Recorded? = withContext(Dispatchers.IO) {
+    /**
+     * Records the add page's [bill] for [opened], the draft as the page found it. Null, and nothing saved,
+     * when the notification's button, a sync or a rule dealt with it while the page was open.
+     */
+    suspend fun recordDraftAs(opened: Draft, bill: Bill, tagIds: List<Long>): Recorded? = withContext(Dispatchers.IO) {
         db.withTransaction {
             val wallet = walletNow()
-            val draft = wallet.drafts.firstOrNull { it.id == id }
-            if (draft == null || draft.state == DraftState.RECORDED || draft.state == DraftState.TURNED_DOWN) {
-                saveBill(bill, tagIds)
-                return@withTransaction null
-            }
-            record(wallet, draft, bill, tagIds).also {
-                // The account picked for a new card is that card's from now on.
-                val account = if (bill.type == BillType.TRANSFER && !draft.out) bill.toAccountId else bill.accountId
-                notices.update { it.learned(draft, account) }
-                if (draft.card.isNotEmpty() && draft.accountId == null) accountChosen(draft.apps.substringBefore(','), draft.card, null, account)
-            }
+            val draft = wallet.drafts.firstOrNull { it.id == opened.id } ?: opened
+            if (draft.state != opened.state) return@withTransaction null
+            val recorded = record(wallet, draft, bill, tagIds)
+            // The account picked for a new card, or a new app, is its from now on.
+            val account = if (bill.type == BillType.TRANSFER && !draft.out) bill.toAccountId else bill.accountId
+            val known = notices.settings.value
+            val taught = known.learned(draft, account) { it !in wallet.accountById }
+            if (taught == known || account == null) return@withTransaction recorded
+            notices.update { it.learned(draft, account) { id -> id !in wallet.accountById } }
+            accountChosen(draft.apps.substringBefore(','), draft.card, null, account)
+            recorded.copy(taught = account)
         }
     }
 
@@ -467,12 +480,17 @@ class Repository(
         }
     }
 
-    /** Takes a recorded draft back: its bill goes, it waits again, and its shop forgets. */
+    /** Takes a recorded draft back: its bill goes, it waits again, and its shop and card forget. See [takenBack]. */
     suspend fun unrecord(recorded: Recorded) = withContext(Dispatchers.IO) {
         db.withTransaction {
+            val before = walletNow().takenBack(recorded) ?: return@withTransaction
             dao.deleteBillTags(recorded.billId)
             dao.deleteBill(recorded.billId)
-            dao.put(recorded.before)
+            dao.put(before)
+            recorded.taught?.let { account ->
+                notices.update { it.forgot(before, account) }
+                accountChosen(before.apps.substringBefore(','), before.card, account, null)
+            }
             // Only a shop that is still as this left it: a later bill, or its page, has the last word.
             val shop = recorded.shopAfter?.takeIf { it in dao.shopsNow() } ?: return@withTransaction
             if (recorded.shopBefore != null) dao.put(recorded.shopBefore) else dao.delete(shop)
@@ -480,10 +498,11 @@ class Repository(
         }
     }
 
-    /** Closes a draft without a bill: not one, or already in. Returns it as it was, for Undo. */
+    /** Closes a draft without a bill: not one, or already in. Returns it as it was, for Undo, or null when it is dealt with. */
     suspend fun closeDraft(id: Long, state: Int): Draft? = withContext(Dispatchers.IO) {
         db.withTransaction {
-            val draft = dao.draftsNow().firstOrNull { it.id == id } ?: return@withTransaction null
+            val draft = dao.draftsNow().firstOrNull { it.id == id && it.state != DraftState.RECORDED && it.state != DraftState.TURNED_DOWN }
+                ?: return@withTransaction null
             dao.put(draft.closed(state))
             draft
         }
@@ -491,16 +510,9 @@ class Repository(
 
     fun putDraft(draft: Draft) = launchIo { dao.put(draft) }
 
-    /** Closes the drafts whose purchase was typed by hand, or recorded by a rule, while they waited. Oldest first. */
+    /** Closes the drafts whose purchase was typed by hand, or recorded by a rule, while they waited. */
     suspend fun closeAnswered() = withContext(Dispatchers.IO) {
-        db.withTransaction {
-            var wallet = walletNow()
-            wallet.waiting.reversed().forEach { draft ->
-                val closed = draft.answered(wallet.answerTo(draft) ?: return@forEach)
-                dao.put(closed)
-                wallet = wallet.copy(drafts = wallet.drafts.map { if (it.id == closed.id) closed else it })
-            }
-        }
+        db.withTransaction { dao.putDrafts(walletNow().closings()) }
     }
 
     suspend fun expireDrafts(now: Long = System.currentTimeMillis()) = withContext(Dispatchers.IO) {
@@ -798,6 +810,7 @@ class Repository(
         photos.forEach { (name, bytes) -> File(folder, File(name).name).writeBytes(bytes) }
         val hash = db.withTransaction {
             if (expected != null && sha256(document()) != expected) return@withTransaction null
+            val before = dao.billsNow().associateBy { it.id }
             dao.clearEverything()
             dao.putLedgers(backup.ledgers)
             dao.putAccounts(backup.accounts)
@@ -816,8 +829,9 @@ class Repository(
             dao.putAdjustments(backup.adjustments)
             dao.putTemplates(backup.templates)
             dao.putShops(backup.shops)
-            // The drafts are this phone's and stay, without what the wallet put here doesn't have.
-            walletNow().let { wallet -> dao.putDrafts(wallet.drafts.map(wallet::mended)) }
+            // The drafts are this phone's and stay, without what the wallet put here doesn't have. One
+            // whose bill isn't in it waits again.
+            walletNow().let { wallet -> dao.putDrafts(wallet.drafts.map { wallet.reopened(it, before) }) }
             store.restore(backup.settings)
             sha256(document())
         } ?: return@withContext null
@@ -827,9 +841,12 @@ class Repository(
 
     suspend fun deleteEverything() = withContext(Dispatchers.IO) {
         dao.remindersNow().forEach { Reminders.cancel(context, it.id) }
-        dao.clearEverything()
-        dao.clearDrafts()
+        db.withTransaction {
+            dao.clearEverything()
+            dao.clearDrafts()
+        }
         notices.update { NoticeSettings() }
+        DraftNotes.clearRecorded(context)
         File(context.filesDir, "photos").deleteRecursively()
         seedIfEmpty()
     }

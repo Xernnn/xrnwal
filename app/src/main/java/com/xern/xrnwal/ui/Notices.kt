@@ -95,11 +95,26 @@ private val Line @Composable get() = MaterialTheme.colorScheme.outline
 @Composable
 private fun RowLine() = HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = Line, thickness = 0.5.dp)
 
-/** Home's card of bills that wait, and the question whether a shop's may be recorded by themselves. */
+/** The notices with an amount that couldn't be read, and that no bill was made of yet. */
+private val Snapshot.unread: List<Draft> get() = drafts.filter { it.state == DraftState.UNREAD && it.bills.isEmpty() }
+
+@Composable
+fun somethingToConfirm(s: Snapshot): Boolean {
+    if (s.waiting.isNotEmpty() || s.shops.any { it.offered }) return true
+    val seen = notices().unreadSeenId
+    return s.unread.any { it.id > seen }
+}
+
+/**
+ * Home's card of bills that wait, the question whether a shop's may be recorded by themselves, and how
+ * many notices couldn't be read since that page was last open: a bank that changes its wording shows here.
+ */
 @Composable
 fun ToConfirm() {
     val s = snap()
     val f = fmt()
+    val nav = LocalNav.current
+    val unreadSeen = notices().unreadSeenId
     val undo = LocalBillUndo.current
     val drafts = s.waiting
     var all by remember { mutableStateOf(false) }
@@ -158,9 +173,15 @@ fun ToConfirm() {
                         Muted("${drafts.size - shown.size} more")
                     }
                 }
-                s.shops.firstOrNull { it.offered }?.let {
+                val offered = s.shops.firstOrNull { it.offered }
+                offered?.let {
                     if (drafts.isNotEmpty()) RowLine()
                     OfferRow(it, s)
+                }
+                val unread = s.unread.count { it.id > unreadSeen }
+                if (unread > 0) {
+                    if (drafts.isNotEmpty() || offered != null) RowLine()
+                    ListRow("Not read", "$unread") { nav.navigate("notices/unread") }
                 }
             }
         }
@@ -388,6 +409,7 @@ fun BankNoticesScreen() {
     var looked by remember { mutableIntStateOf(0) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { looked++ }
     val allowed = remember(looked) { NoticeAccess.allowed(context) }
+    val showsAll = remember(looked) { NoticeAccess.showsAll(context) }
     val anyOn = notices.apps.values.any { it.on }
     // A drawn preview has no phone behind it to ask.
     val drawn = LocalInspectionMode.current
@@ -421,7 +443,7 @@ fun BankNoticesScreen() {
                 ListRow("Notify", NOTIFY[notices.notify.coerceIn(NOTIFY.indices)]) { dialog = "notify" }
                 RowLine()
                 ListRow("Last read", whenRead(notices.readAtMillis))
-                if (notices.hiddenAtMillis > 0) {
+                if (notices.hiddenAtMillis > 0 && !showsAll) {
                     RowLine()
                     ListRow("Hidden by Android", whenRead(notices.hiddenAtMillis), valueColor = MaterialTheme.colorScheme.error)
                 }
@@ -457,7 +479,7 @@ fun BankNoticesScreen() {
                     }
                 }
             }
-            val unread = s.drafts.count { it.state == DraftState.UNREAD && it.bills.isEmpty() }
+            val unread = s.unread.size
             Panel {
                 ListRow("Shops", "${s.shops.size}") { nav.navigate("notices/shops") }
                 RowLine()
@@ -707,6 +729,11 @@ fun NotReadScreen() {
     val undo = LocalBillUndo.current
     val context = LocalContext.current
     val unread = s.drafts.filter { it.state == DraftState.UNREAD }
+    val newest = unread.maxOfOrNull { it.id } ?: 0L
+    if (!LocalInspectionMode.current) {
+        val repo = LocalRepo.current
+        LaunchedEffect(newest) { repo.notices.update { it.copy(unreadSeenId = maxOf(it.unreadSeenId, newest)) } }
+    }
     Page("Not read") {
         if (unread.isEmpty()) return@Page EmptyNote("Nothing here")
         LazyColumn(
