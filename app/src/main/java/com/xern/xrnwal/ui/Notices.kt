@@ -46,6 +46,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -74,7 +75,7 @@ import com.xern.xrnwal.data.totals
 import com.xern.xrnwal.domain.Dates
 import com.xern.xrnwal.domain.NoticeApp
 import com.xern.xrnwal.domain.NoticeReader
-import com.xern.xrnwal.work.NoticeListener
+import com.xern.xrnwal.work.NoticeAccess
 import com.xern.xrnwal.work.OemAutostart
 import com.xern.xrnwal.work.RestartIssue
 import kotlinx.coroutines.Dispatchers
@@ -249,7 +250,7 @@ private fun DraftBubble(draft: Draft, s: Snapshot) {
     }
 }
 
-/** The category over the account and the shop. Without a category the shop takes its place. */
+/** The category over the shop, then the account where there is room. Without a category the shop takes its place. */
 @Composable
 private fun DraftWords(draft: Draft, s: Snapshot, modifier: Modifier = Modifier) {
     fun named(id: Long?) = s.accountById[id]?.name?.trim() ?: "No account"
@@ -257,7 +258,7 @@ private fun DraftWords(draft: Draft, s: Snapshot, modifier: Modifier = Modifier)
     val (title, detail) = when {
         draft.type == BillType.TRANSFER && draft.out -> "${named(draft.accountId)} → ${named(draft.otherAccountId)}" to draft.note
         draft.type == BillType.TRANSFER -> "${named(draft.otherAccountId)} → ${named(draft.accountId)}" to draft.note
-        category != null -> category to "${named(draft.accountId)}  ${draft.note}"
+        category != null -> category to "${draft.note}  ${named(draft.accountId)}"
         else -> draft.note.ifEmpty { "Uncategorised" } to named(draft.accountId)
     }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -284,7 +285,8 @@ private fun DraftAmount(draft: Draft, f: Fmt, modifier: Modifier = Modifier) {
             style = MaterialTheme.typography.bodyLarge,
             maxLines = 1,
         )
-        Muted(if (draft.date == LocalDate.now()) Dates.time(bill.dateTime) else Dates.full(bill.dateTime), maxLines = 1)
+        // The day is enough of an older one: the room is the shop's.
+        Muted(if (draft.date == LocalDate.now()) Dates.time(bill.dateTime) else Dates.short(draft.date), maxLines = 1)
     }
 }
 
@@ -385,9 +387,11 @@ fun BankNoticesScreen() {
     // Read again whenever the page comes back from a system page.
     var looked by remember { mutableIntStateOf(0) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { looked++ }
-    val allowed = remember(looked) { NoticeListener.allowed(context) }
+    val allowed = remember(looked) { NoticeAccess.allowed(context) }
     val anyOn = notices.apps.values.any { it.on }
-    val issues = remember(looked, anyOn, notices.notify) {
+    // A drawn preview has no phone behind it to ask.
+    val drawn = LocalInspectionMode.current
+    val issues = if (drawn) emptyList() else remember(looked, anyOn, notices.notify) {
         RestartIssue.of(
             anyOn,
             OemAutostart.enabled(context),
@@ -395,8 +399,8 @@ fun BankNoticesScreen() {
             notices.notify == NoticeSettings.NOTIFY_OFF || OemAutostart.notificationsOn(context),
         )
     }
-    val apps by produceState(emptyList<PhoneApp>(), looked, notices.apps.keys) {
-        value = withContext(Dispatchers.Default) { shownApps(context, notices) }
+    val apps by produceState(if (drawn) NoticeApp.known.map { PhoneApp(it.packageName, it.name, null) } else emptyList(), looked, notices.apps.keys) {
+        if (!drawn) value = withContext(Dispatchers.Default) { shownApps(context, notices) }
     }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { looked++ }
     var dialog by remember { mutableStateOf<String?>(null) }
@@ -408,7 +412,7 @@ fun BankNoticesScreen() {
                     "Notification access",
                     if (allowed) "On" else "Allow",
                     valueColor = if (allowed) Color.Unspecified else MaterialTheme.colorScheme.error,
-                ) { NoticeListener.openAccess(context) }
+                ) { NoticeAccess.open(context) }
                 issues.forEach { issue ->
                     RowLine()
                     ListRow(issue.label, issue.action, valueColor = MaterialTheme.colorScheme.error) { issue.fix(context) }
@@ -431,9 +435,9 @@ fun BankNoticesScreen() {
                         val byCard = NoticeApp.of(app.packageName).purchasesOnly
                         AppRow(
                             app,
-                            detail = if (byCard) null else s.accountById[choice?.accountId]?.name?.trim() ?: "No account",
+                            detail = if (byCard || choice?.on != true) null else s.accountById[choice?.accountId]?.name?.trim() ?: "No account",
                             on = choice?.on == true,
-                            onClick = if (byCard) null else ({ dialog = "app:${app.packageName}" }),
+                            onClick = if (byCard || choice?.on != true) null else ({ dialog = "app:${app.packageName}" }),
                         ) { on ->
                             val account = choice?.accountId ?: s.accountNamed(NoticeApp.of(app.packageName, app.name))?.id
                             repo.notices.update { it.copy(apps = it.apps + (app.packageName to AppChoice(on, account, app.name))) }
@@ -711,13 +715,14 @@ fun NotReadScreen() {
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             items(unread, key = { it.id }) { draft ->
+                val app = notices().appOf(draft.apps.substringBefore(',')).name
                 Panel {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row {
-                            Muted(notices().appOf(draft.apps.substringBefore(',')).name, Modifier.weight(1f), maxLines = 1)
+                            Muted(app, Modifier.weight(1f), maxLines = 1)
                             Muted(whenRead(draft.atMillis))
                         }
-                        Text(draft.text, style = MaterialTheme.typography.bodyMedium)
+                        Text(draft.text.removePrefix("$app\n"), style = MaterialTheme.typography.bodyMedium)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             if (draft.bills.isEmpty()) {
                                 NoticeReader.amounts(draft.text).distinct().forEach { amount ->
