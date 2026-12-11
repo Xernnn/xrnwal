@@ -8,6 +8,8 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Bundle
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.xern.xrnwal.MainActivity
@@ -24,6 +26,7 @@ import com.xern.xrnwal.data.choices
 import com.xern.xrnwal.data.hasRate
 import com.xern.xrnwal.data.totals
 import com.xern.xrnwal.ui.Fmt
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -103,6 +106,7 @@ object DraftNotes {
     private const val SOUND = "confirm-sound"
     private const val WAITING = "waiting"
     private const val RECORDED = "recorded"
+    private const val NAMED = "named"
 
     /** How long Undo stays after a button recorded a bill, and after a bill was recorded by itself. */
     private const val UNDO_MILLIS = 20_000L
@@ -112,8 +116,10 @@ object DraftNotes {
     suspend fun follow(app: WalletApp) {
         val repo = app.repository
         combine(repo.snapshot.filter { it.ledgers.isNotEmpty() }, repo.store.settings, repo.notices.settings) { s, settings, notices ->
-            DraftNote.of(s, settings, notices) to notices.notify
-        }.distinctUntilChanged().collectLatest { (note, notify) ->
+            Triple(DraftNote.of(s, settings, notices), notices.notify, settings.locked)
+        }.distinctUntilChanged().collectLatest { (note, notify, locked) ->
+            // One shown before the lock was set names its shop.
+            if (locked || notify == NoticeSettings.NOTIFY_OFF) clearRecorded(app, named = true)
             if (note == null) return@collectLatest NotificationManagerCompat.from(app).cancel(WAITING, 0)
             val new = note.upTo > repo.notices.settings.value.notifiedId
             show(app, note, sound = notify == NoticeSettings.NOTIFY_SOUND, alert = new)
@@ -150,6 +156,7 @@ object DraftNotes {
             .setTimeoutAfter(if (byItself) BY_ITSELF_MILLIS else UNDO_MILLIS)
             .setAutoCancel(true)
             .setContentIntent(open(app, 0))
+            .addExtras(Bundle().apply { putBoolean(NAMED, !settings.locked) })
         if (settings.locked) {
             builder.setContentTitle("1 bill")
         } else {
@@ -165,6 +172,13 @@ object DraftNotes {
     }
 
     fun takeBack(context: Context, draftId: Long) = NotificationManagerCompat.from(context).cancel(RECORDED, draftId.toInt())
+
+    /** Takes away the bills shown as recorded: those that name their shop, or all. */
+    fun clearRecorded(context: Context, named: Boolean = false) {
+        val shown = runCatching { context.getSystemService(NotificationManager::class.java).activeNotifications }.getOrNull().orEmpty()
+        shown.filter { it.tag == RECORDED && (!named || it.notification.extras.getBoolean(NAMED, true)) }
+            .forEach { NotificationManagerCompat.from(context).cancel(RECORDED, it.id) }
+    }
 
     private fun builder(context: Context, sound: Boolean): NotificationCompat.Builder {
         val channel = if (sound) {
@@ -219,6 +233,11 @@ class DraftReceiver : BroadcastReceiver() {
                     }
                     CLEARED -> app.repository.notices.update { it.copy(clearedId = maxOf(it.clearedId, id)) }
                 }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // The bill still waits, and its notification with it. The message may quote the notice.
+                Log.w("xrnwal", "A bill to confirm wasn't changed: ${e.javaClass.simpleName}")
             } finally {
                 pending.finish()
             }

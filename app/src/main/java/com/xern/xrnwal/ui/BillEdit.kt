@@ -191,6 +191,9 @@ fun Snapshot.billStart(base: String, remembered: Long? = null): BillStart {
 @Composable
 fun BillEditScreen(id: Long, date: Long, initialType: Int, template: Long = 0, draftId: Long = 0, cents: Long = 0, code: String? = null) {
     val s = snap()
+    // Android may have stopped the app behind this page and bring it back before the wallet has loaded.
+    // Filled now, it would be a new, empty bill.
+    if (s.ledgers.isEmpty()) return
     val settings = prefs()
     val f = fmt()
     val nav = LocalNav.current
@@ -352,7 +355,8 @@ fun BillEditScreen(id: Long, date: Long, initialType: Int, template: Long = 0, d
         saving = true
         scope.launch {
             if (notice != null) {
-                repo.recordDraftAs(notice.id, bill, tagIds)?.let { undo.recorded(listOf(it)) }
+                val recorded = repo.recordDraftAs(notice, bill, tagIds)
+                if (recorded != null) undo.recorded(listOf(recorded)) else toast("Already recorded")
             } else {
                 repo.saveBill(bill, tagIds)
                 repo.store.update { it.recorded(bill, new = existing == null) }

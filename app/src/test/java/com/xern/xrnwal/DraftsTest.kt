@@ -15,6 +15,7 @@ import com.xern.xrnwal.data.Draft
 import com.xern.xrnwal.data.DraftState
 import com.xern.xrnwal.data.Ledger
 import com.xern.xrnwal.data.NoticeSettings
+import com.xern.xrnwal.data.Recorded
 import com.xern.xrnwal.data.Recurring
 import com.xern.xrnwal.data.Settings
 import com.xern.xrnwal.data.Shop
@@ -29,6 +30,7 @@ import com.xern.xrnwal.data.answerTo
 import com.xern.xrnwal.data.answered
 import com.xern.xrnwal.data.billOf
 import com.xern.xrnwal.data.choices
+import com.xern.xrnwal.data.closings
 import com.xern.xrnwal.data.draftOf
 import com.xern.xrnwal.data.expired
 import com.xern.xrnwal.data.filled
@@ -38,6 +40,8 @@ import com.xern.xrnwal.data.localOffset
 import com.xern.xrnwal.data.mended
 import com.xern.xrnwal.data.newBillLedger
 import com.xern.xrnwal.data.recordsItself
+import com.xern.xrnwal.data.reopened
+import com.xern.xrnwal.data.takenBack
 import com.xern.xrnwal.data.weigh
 import com.xern.xrnwal.domain.NoticeApp
 import com.xern.xrnwal.domain.NoticeReader
@@ -119,10 +123,8 @@ class DraftsTest {
 
         /** As [com.xern.xrnwal.data.Repository.closeAnswered]. */
         fun reconcile() {
-            s.waiting.reversed().forEach { d ->
-                val closed = d.answered(s.answerTo(d) ?: return@forEach)
-                s = s.copy(drafts = s.drafts.map { if (it.id == closed.id) closed else it })
-            }
+            val closed = s.closings().associateBy { it.id }
+            s = s.copy(drafts = s.drafts.map { closed[it.id] ?: it })
         }
     }
 
@@ -276,7 +278,7 @@ class DraftsTest {
     fun tooFarApartOrOnAnotherAccountTheyAreTwo() {
         val late = Phone(wallet)
         late.hear(tap, noon)
-        late.hear(bank, noon + 11 * minute)
+        late.commbank("\$4.50 spend at HARBOUR KIOSK", noon + 11 * minute)
         assertEquals(2, late.s.waiting.size)
         val other = Phone(wallet)
         other.hear(tap, noon)
@@ -287,6 +289,35 @@ class DraftsTest {
         back.commbank("Paid \$4.50 at Corner Coffee", noon)
         back.hear(WALLET, "Corner Coffee", "Refund of A\$4.50 with Visa •••• 1234", noon + minute)
         assertEquals(2, back.s.waiting.size)
+    }
+
+    @Test
+    fun theBankAnHourLaterIsStillThatPurchase() {
+        // The phone had no signal at the till. Both name the shop.
+        for (recorded in listOf(false, true)) {
+            val phone = Phone(wallet)
+            val first = phone.hear(tap, noon)!!
+            if (recorded) phone.record(first, phone.s.billOf(first, 1, food.id))
+            phone.hear(bank, noon + 70 * minute)
+            assertEquals(1, phone.s.drafts.size)
+            // The afternoon's coffee, told by both again, is the next one.
+            phone.hear(tap, noon + 4 * hour)
+            phone.hear(bank, noon + 4 * hour + minute)
+            assertEquals(2, phone.s.drafts.size)
+        }
+    }
+
+    @Test
+    fun withoutAnAccountTwoShopsAreTwoPurchases() {
+        val phone = Phone(wallet)
+        phone.hear(WALLET, "Harbour Kiosk", "A\$5.00 with Visa •••• 5678", noon)
+        phone.commbank("\$5.00 spend at CORNER COFFEE", noon + 9 * minute)
+        assertEquals(2, phone.s.waiting.size)
+        // One name that holds the other is one shop.
+        val one = Phone(wallet)
+        one.hear(WALLET, "Harbour Kiosk", "A\$5.00 with Visa •••• 5678", noon)
+        one.commbank("\$5.00 spend at HARBOUR KIOSK WHARF 3", noon + minute)
+        assertEquals(1, one.s.waiting.size)
     }
 
     @Test
@@ -314,7 +345,7 @@ class DraftsTest {
     @Test
     fun aBillTypedFirstIsTheNotices() {
         val phone = Phone(wallet)
-        val typed = phone.type(bill(1500, at = noon - 20 * hour, note = "lunch"))
+        val typed = phone.type(bill(1500, at = noon - 5 * hour, note = "lunch"))
         val draft = phone.commbank("Paid \$15 at Sandwich Co")!!
         assertEquals(DraftState.MATCHED, draft.state)
         assertEquals(listOf(typed.id), draft.bills)
@@ -323,6 +354,60 @@ class DraftsTest {
         assertEquals("Sandwich Co", draft.note)
         // That bill answers one notice. The next coffee at the price waits.
         assertEquals(DraftState.WAITING, phone.commbank("Paid \$15 at Sandwich Co", noon + hour)!!.state)
+    }
+
+    @Test
+    fun yesterdaysBillIsNotTodaysPurchase() {
+        val yesterday = noon - 24 * hour + 5 * minute
+        val phone = Phone(wallet)
+        phone.type(bill(1500, at = yesterday, note = "Sandwich Co"))
+        assertEquals(DraftState.WAITING, phone.commbank("Paid \$15 at Sandwich Co")!!.state)
+        // Nor is one typed tomorrow at noon, but a late dinner is, typed after midnight.
+        val later = Phone(wallet)
+        later.commbank("Paid \$15 at Sandwich Co")
+        later.type(bill(1500, at = noon + 24 * hour)); later.reconcile()
+        assertEquals(1, later.s.waiting.size)
+        val dinner = Phone(wallet)
+        dinner.commbank("Paid \$15 at Sandwich Co", noon + 10 * hour)
+        dinner.type(bill(1500, at = noon + 12 * hour)); dinner.reconcile()
+        assertEquals(0, dinner.s.waiting.size)
+        // Money on its way between two accounts may take the night.
+        val transfer = Phone(wallet)
+        transfer.type(bill(1500, at = yesterday, category = null, type = BillType.TRANSFER).copy(toAccountId = 2))
+        assertEquals(DraftState.MATCHED, transfer.hear(REVOLUT, "Revolut", "You've topped up A\$15")!!.state)
+    }
+
+    @Test
+    fun ofTwoAtOneAmountTheNearestOrTheNamedIsClosed() {
+        fun two() = Phone(wallet).apply {
+            commbank("Paid \$5 at Corner Coffee", noon - 4 * hour)
+            commbank("Paid \$5 at Harbour Kiosk", noon + 3 * hour)
+        }
+        val near = two()
+        near.type(bill(500, at = noon + 3 * hour + 2 * minute)); near.reconcile()
+        assertEquals("Corner Coffee", near.s.waiting.single().note)
+        val named = two()
+        named.type(bill(500, at = noon + 3 * hour + 2 * minute, note = "corner coffee")); named.reconcile()
+        assertEquals("Harbour Kiosk", named.s.waiting.single().note)
+        // One bill typed for each, both at the end of the day.
+        val both = two()
+        both.type(bill(500, at = noon + 8 * hour, note = "coffee")); both.type(bill(500, at = noon + 8 * hour + minute)); both.reconcile()
+        assertEquals(0, both.s.waiting.size)
+        assertEquals(setOf(listOf(1L), listOf(2L)), both.s.drafts.map { it.bills }.toSet())
+    }
+
+    @Test
+    fun aBillMadeOfAnUnreadNoticeAnswersTheOtherApp() {
+        val phone = Phone(wallet)
+        phone.hear(tap, noon)
+        // The bank's words weren't understood, and it was recorded from its amount under Not read.
+        val typed = phone.type(bill(450, at = noon + minute, note = "Corner Coffee"))
+        val unread = Draft(id = 2, state = DraftState.UNREAD, apps = COMMBANK, seen = "", atMillis = noon + minute, amountCents = 450, currency = "AUD", accountId = 1, billIds = "${typed.id}")
+        phone.s = phone.s.copy(drafts = phone.s.drafts + unread)
+        phone.reconcile()
+        assertEquals(0, phone.s.waiting.size)
+        // But the bank's next notice at that price is another purchase.
+        assertEquals(DraftState.WAITING, phone.commbank("Paid \$4.50 at Corner Coffee", noon + day)!!.state)
     }
 
     @Test
@@ -397,7 +482,7 @@ class DraftsTest {
     fun aRecurringRuleRecordsItAlready() {
         // Its bill came two days before the bank's notice.
         val recorded = Phone(wallet.copy(recurring = listOf(music)))
-        recorded.type(bill(1299, at = noon - 2 * day).copy(recurringId = 7))
+        recorded.type(bill(1299, at = noon - 2 * day, note = "Music").copy(recurringId = 7))
         assertEquals(DraftState.MATCHED, recorded.commbank("Paid \$12.99 at Harbour Music")!!.state)
 
         // Or is due two days after it, on the 13th.
@@ -408,7 +493,7 @@ class DraftsTest {
         assertEquals(emptyList<Long>(), draft.bills)
         // That day answers one notice only, also once its bill is there.
         assertEquals(DraftState.WAITING, due.commbank("Paid \$12.99 at Harbour Music", noon + hour)!!.state)
-        due.type(bill(1299, at = noon + 2 * day).copy(recurringId = 7))
+        due.type(bill(1299, at = noon + 2 * day, note = "Music").copy(recurringId = 7))
         due.s = due.s.copy(recurring = listOf(music.copy(generated = 3)))
         due.reconcile()
         assertEquals(1, due.s.waiting.size)
@@ -419,10 +504,25 @@ class DraftsTest {
     }
 
     @Test
+    fun aRuleTakesNoOtherShopsPurchase() {
+        val gym = music.copy(amountCents = 2000, note = "Harbour Gym")
+        fun state(text: String, at: Long) = Phone(wallet.copy(recurring = listOf(gym))).commbank(text, at)!!.state
+        assertEquals(DraftState.WAITING, state("Paid \$20 at Corner Grocer", noon))
+        assertEquals(DraftState.MATCHED, state("Paid \$20 at HARBOUR GYM SYDNEY AU", noon))
+        // On its own day it may go by another name.
+        assertEquals(DraftState.MATCHED, state("Paid \$20 at Strong Pty Ltd", noon + 2 * day))
+        // The same of the bill the rule has recorded.
+        val recorded = Phone(wallet.copy(recurring = listOf(gym)))
+        recorded.type(bill(2000, at = noon - day, note = "Harbour Gym").copy(recurringId = 7))
+        assertEquals(DraftState.WAITING, recorded.commbank("Paid \$20 at Corner Grocer")!!.state)
+        assertEquals(DraftState.MATCHED, recorded.commbank("Paid \$20 at Harbour Gym")!!.state)
+    }
+
+    @Test
     fun aRuleInAnotherCurrencyIsTheSameWithinTheRate() {
         val dollars = music.copy(amountCents = 2000, currency = "USD") // 30.00 at today's rate
-        assertEquals(DraftState.MATCHED, Phone(wallet.copy(recurring = listOf(dollars))).commbank("Paid \$30.71 at Paper Cloud")!!.state)
-        assertEquals(DraftState.WAITING, Phone(wallet.copy(recurring = listOf(dollars))).commbank("Paid \$33 at Paper Cloud")!!.state)
+        assertEquals(DraftState.MATCHED, Phone(wallet.copy(recurring = listOf(dollars))).commbank("Paid \$30.71 at Paper Music")!!.state)
+        assertEquals(DraftState.WAITING, Phone(wallet.copy(recurring = listOf(dollars))).commbank("Paid \$33 at Paper Music")!!.state)
     }
 
     @Test
@@ -501,6 +601,14 @@ class DraftsTest {
     }
 
     @Test
+    fun aTransfersFeeIsPartOfWhatLeft() {
+        val phone = Phone(wallet)
+        val draft = phone.commbank("You paid \$50 to Jane Citizen")!!
+        phone.record(draft, phone.s.billOf(draft, 1).copy(type = BillType.TRANSFER, categoryId = null, toAccountId = 2, amountCents = 4900, feeCents = 100))
+        assertEquals(0, phone.s.waiting.size)
+    }
+
+    @Test
     fun aTransferIsLearnedOnBothSides() {
         val phone = Phone(wallet)
         val out = phone.commbank("You paid \$100 to Revolut")!!
@@ -551,6 +659,53 @@ class DraftsTest {
         assertFalse("no account", phone.s.recordsItself(draft.copy(accountId = null)))
         assertFalse("no rate", phone.s.recordsItself(draft.copy(currency = "CHF")))
         assertFalse("in already", phone.s.recordsItself(draft.copy(state = DraftState.MATCHED)))
+        // Another app told of this money before, under a name of its own: it may be this very purchase.
+        val told = draft.copy(id = 9, apps = WALLET, shop = "CC Holdings", atMillis = noon - 2 * hour)
+        assertFalse("told already", phone.s.copy(drafts = phone.s.drafts + told).recordsItself(draft))
+        assertTrue("told by both, so another one", phone.s.copy(drafts = phone.s.drafts + told.copy(apps = "$WALLET,$COMMBANK")).recordsItself(draft))
+    }
+
+    @Test
+    fun undoTakesBackOnlyTheBillItMade() {
+        val phone = Phone(wallet)
+        val draft = phone.hear(tap, noon)!!.copy(categoryId = 1)
+        val made = phone.record(draft)
+        val recorded = Recorded(draft, made.id, 1, null, null, made.amountCents, made.atMillis)
+        assertEquals(draft, phone.s.takenBack(recorded))
+        // The bank told of it meanwhile, and is still known after Undo.
+        phone.hear(bank, noon + minute)
+        assertEquals("$WALLET,$COMMBANK", phone.s.takenBack(recorded)!!.apps)
+        // Its bill was changed since: still its own. Gone by hand: the draft waits again.
+        fun with(bills: List<Bill>) = phone.s.copy(bills = bills).takenBack(recorded)
+        assertNotNull(with(listOf(made.copy(amountCents = 400))))
+        assertNotNull(with(emptyList()))
+        // The wallet was replaced by one where another bill has that number.
+        assertNull(with(listOf(bill(99_900, at = noon - 3 * day).copy(id = made.id))))
+        assertNull(phone.s.copy(drafts = phone.s.drafts.map { it.copy(billIds = "") }).takenBack(recorded))
+        assertNull(phone.s.copy(drafts = emptyList()).takenBack(recorded))
+    }
+
+    @Test
+    fun aRestoreWithoutItsBillHasTheDraftWaitAgain() {
+        val phone = Phone(wallet)
+        val draft = phone.commbank("Paid \$50 at Harbour Grocer")!!
+        phone.record(draft, phone.s.billOf(draft, 1, food.id).copy(amountCents = 3000))
+        phone.record(phone.s.waiting.single().copy(categoryId = 2))
+        val closed = phone.s.drafts.single()
+        assertEquals(DraftState.RECORDED, closed.state)
+        val before = phone.s.bills.associateBy { it.id }
+        assertEquals(closed, phone.s.reopened(closed, before))
+        val again = phone.s.copy(bills = emptyList()).reopened(closed, before)
+        assertEquals(DraftState.WAITING to 5000L, again.state to again.amountCents)
+        assertEquals(emptyList<Long>(), again.bills)
+        // With one of its two bills there it stays dealt with, and another bill under its number isn't its own.
+        assertEquals(DraftState.RECORDED, phone.s.copy(bills = phone.s.bills.take(1)).reopened(closed, before).state)
+        val others = phone.s.bills.map { it.copy(amountCents = 1, atMillis = noon - 9 * day) }
+        assertEquals(DraftState.WAITING, phone.s.copy(bills = others).reopened(closed, before).state)
+        // A bill deleted by hand before isn't the restore's doing.
+        assertEquals(closed, phone.s.copy(bills = emptyList()).reopened(closed, emptyMap()))
+        val not = closed.copy(state = DraftState.TURNED_DOWN)
+        assertEquals(not, phone.s.copy(bills = emptyList()).reopened(not, before))
     }
 
     // Keeping them
@@ -592,6 +747,8 @@ class DraftsTest {
         val transfer = draft.copy(type = BillType.TRANSFER, otherAccountId = 2, categoryId = null)
         assertEquals(transfer, wallet.mended(transfer))
         assertEquals(BillType.EXPENSE, wallet.copy(accounts = listOf(everyday)).mended(transfer).type)
+        // So does deleting one while it waits.
+        assertNull(wallet.copy(categories = listOf(home), drafts = listOf(draft)).mended().waiting.single().categoryId)
     }
 
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }

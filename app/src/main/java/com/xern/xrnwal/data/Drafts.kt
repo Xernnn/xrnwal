@@ -118,14 +118,21 @@ data class Draft(
 private const val MINUTE_MILLIS = 60_000L
 private const val DAY_MILLIS = 24 * 60 * MINUTE_MILLIS
 
-/** How far apart two apps may tell of one purchase, at one amount, and abroad in two currencies. */
+/**
+ * How far apart two apps may tell of one purchase at one amount, the same where both name its shop, and
+ * abroad in two currencies. A phone without signal at the till hears the bank an hour later.
+ */
 private const val SAME_PURCHASE_MILLIS = 10 * MINUTE_MILLIS
+private const val SAME_SHOP_MILLIS = 12 * 60 * MINUTE_MILLIS
 private const val ABROAD_MILLIS = 3 * MINUTE_MILLIS
+
+/** How far a bill typed by hand may be from the notice on another day: a late dinner, typed after midnight. */
+private const val TYPED_MILLIS = 6 * 60 * MINUTE_MILLIS
 
 /** What an amount in another currency may be off by: the bank's rate and fee against this app's rate. */
 private const val ABROAD_SHARE = 0.05
 
-/** How many days a recurring rule's date may be from the bank's. */
+/** How many days a recurring rule's date may be from the bank's, where the notice has the rule's name. Else it is that day's only. */
 private const val RULE_DAYS = 3L
 
 /** The draft [read] makes of [notice], filled with what the shop had before. */
@@ -237,14 +244,22 @@ private fun Snapshot.nearly(cents: Long, code: String, otherCents: Long, other: 
 private fun Draft.told(): List<Pair<Long, String>> =
     listOfNotNull(toldCents to currency, (foreignCents to foreignCurrency).takeIf { foreignCents > 0 })
 
+/** The shop of [draft], which one that is dealt with has only in its bill. */
+private fun Snapshot.nameOf(draft: Draft): String =
+    draft.shop.ifEmpty { draft.bills.firstNotNullOfOrNull { id -> bills.firstOrNull { it.id == id }?.note }.orEmpty() }
+
 /** The draft of the same purchase another app told of: Google Wallet's for the bank's, and the other way round. */
 private fun Snapshot.twin(told: Draft): Draft? {
     val others = drafts.filter {
-        it.state != DraftState.UNREAD && it.out == told.out && !it.toldBy(told.apps) && agree(it.accountId, told.accountId)
+        it.state != DraftState.UNREAD && it.out == told.out && !it.toldBy(told.apps) && agree(it.accountId, told.accountId) &&
+            // Where an account isn't known, two names that are nothing alike are two purchases.
+            !((it.accountId == null || told.accountId == null) && ShopName.differ(nameOf(it), told.shop))
     }
     fun within(millis: Long) = others.filter { abs(it.atMillis - told.atMillis) <= millis }
     fun List<Draft>.nearest() = minByOrNull { abs(it.atMillis - told.atMillis) }
-    within(SAME_PURCHASE_MILLIS).filter { other -> other.told().any { it in told.told() } }.nearest()?.let { return it }
+    fun List<Draft>.same() = filter { other -> other.told().any { it in told.told() } }.nearest()
+    within(SAME_PURCHASE_MILLIS).same()?.let { return it }
+    within(SAME_SHOP_MILLIS).filter { ShopName.akin(nameOf(it), told.shop) }.same()?.let { return it }
     return within(ABROAD_MILLIS).filter {
         it.accountId != null && told.accountId != null && nearly(it.toldCents, it.currency, told.toldCents, told.currency)
     }.nearest()
@@ -289,31 +304,66 @@ data class Answer(val billIds: List<Long> = emptyList(), val ruleId: Long? = nul
  */
 fun Snapshot.answerTo(draft: Draft): Answer? {
     val others = drafts.filter { it.id != draft.id || draft.id == 0L }
-    val taken = drafts.flatMapTo(HashSet()) { d -> d.bills.map { it to d.out } }
+    // What an app's unread notice was recorded as still answers another app's, which could be read.
+    val taken = drafts.filter { d -> d.state != DraftState.UNREAD || d.apps.split(',').any(draft::toldBy) }
+        .flatMapTo(HashSet()) { d -> d.bills.map { it to d.out } }
     fun free(bill: Bill) = (bill.id to draft.out) !in taken && (bill.type == BillType.TRANSFER || (bill.id to !draft.out) !in taken)
     // As pairs of a rule and a day, to hold against a bill's, which may have no rule.
     val rules: Set<Pair<Long?, Long?>> = others.filter { it.ruleId != null }.mapTo(HashSet()) { it.ruleId to it.ruleDay }
     val free = bills.filter { free(it) && (it.recurringId to it.date.toEpochDay()) !in rules && isMoneyOf(draft, it) }
 
-    val typed = free.filter { it.recurringId == null && abs(it.atMillis - draft.atMillis) <= DAY_MILLIS }
-    typed.filter { bill -> moneyIn(bill, draft).any { draft.leaves(it) } }
-        .minByOrNull { abs(it.atMillis - draft.atMillis) }?.let { return Answer(listOf(it.id)) }
+    val nearest = compareBy<Bill>({ !ShopName.akin(it.note, draft.shop) }, { abs(it.atMillis - draft.atMillis) })
+    val typed = free.filter { it.recurringId == null && draft.isTimeOf(it) }
+    typed.filter { bill -> moneyIn(bill, draft).any { draft.leaves(it) } }.minWithOrNull(nearest)?.let { return Answer(listOf(it.id)) }
     receipt(draft, typed)?.let { return Answer(it) }
 
     fun close(bill: Bill) = moneyIn(bill, draft).any { draft.leaves(it) || (draft.untouched && nearly(it.first, it.second, draft.amountCents, draft.currency)) }
-    free.filter { it.recurringId != null && abs(it.date.toEpochDay() - draft.date.toEpochDay()) <= RULE_DAYS && close(it) }
-        .minByOrNull { abs(it.atMillis - draft.atMillis) }?.let { return Answer(listOf(it.id)) }
+    // A weekly $20 for the gym, three days either way, would take every $20 of the week for its own.
+    fun daysFor(bill: Bill) = if (bill.type == BillType.TRANSFER || ShopName.akin(bill.note, draft.shop)) RULE_DAYS else 0
+    free.filter { it.recurringId != null && abs(it.date.toEpochDay() - draft.date.toEpochDay()) <= daysFor(it) && close(it) }
+        .minWithOrNull(nearest)?.let { return Answer(listOf(it.id)) }
     return recurring.firstNotNullOfOrNull { rule ->
         stepsAround(rule, draft.date).firstNotNullOfOrNull { day ->
             val bill = rule.billAt(day.atTime(rule.minuteOfDay / 60, rule.minuteOfDay % 60), baseCurrency, rates, accounts)
             Answer(ruleId = rule.id, ruleDay = day.toEpochDay())
-                .takeIf { (rule.id to day.toEpochDay()) !in rules && isMoneyOf(draft, bill) && close(bill) }
+                .takeIf { (rule.id to day.toEpochDay()) !in rules && abs(day.toEpochDay() - draft.date.toEpochDay()) <= daysFor(bill) && isMoneyOf(draft, bill) && close(bill) }
         }
     }
 }
 
 /** Whether a draft that waits is in the wallet already. */
 fun Snapshot.answersSome(): Boolean = waiting.any { answerTo(it) != null }
+
+/**
+ * The drafts that wait whose purchase is in the wallet by now, closed. Of two at one amount, a bill is
+ * that of the one it names, or else of the one nearest to it.
+ */
+fun Snapshot.closings(): List<Draft> {
+    var wallet = this
+    val closed = mutableListOf<Draft>()
+    while (true) {
+        val bills = wallet.bills.associateBy { it.id }
+        fun named(draft: Draft, answer: Answer) = answer.billIds.any { id -> ShopName.akin(bills[id]?.note.orEmpty(), draft.shop) }
+        fun away(draft: Draft, answer: Answer): Long = answer.billIds.mapNotNull(bills::get).minOfOrNull { abs(it.atMillis - draft.atMillis) }
+            ?: (abs((answer.ruleDay ?: 0) - draft.date.toEpochDay()) * DAY_MILLIS)
+        // Oldest first, where nothing else tells them apart.
+        val (draft, answer) = wallet.waiting.reversed().mapNotNull { draft -> wallet.answerTo(draft)?.let { draft to it } }
+            .minWithOrNull(compareBy({ (draft, answer) -> !named(draft, answer) }, { (draft, answer) -> away(draft, answer) })) ?: return closed
+        val done = draft.answered(answer)
+        closed += done
+        wallet = wallet.copy(drafts = wallet.drafts.map { if (it.id == done.id) done else it })
+    }
+}
+
+/**
+ * Whether [bill], typed by hand, can be this purchase by its time: the same day, or near enough on the
+ * next. Not merely within 24 hours, where yesterday's coffee would hide today's. A transfer may arrive a
+ * day later, and names both accounts.
+ */
+private fun Draft.isTimeOf(bill: Bill): Boolean {
+    val away = abs(bill.atMillis - atMillis)
+    return bill.date == date || away <= if (bill.type == BillType.TRANSFER) DAY_MILLIS else TYPED_MILLIS
+}
 
 /** Whether [bill] moves money the way [draft] does, in its account or in none. A transfer has to name the account. */
 private fun isMoneyOf(draft: Draft, bill: Bill): Boolean = when (bill.type) {
@@ -395,7 +445,8 @@ fun Snapshot.billOf(draft: Draft, ledgerId: Long, categoryId: Long? = draft.cate
  * for it, so its wording can be copied without the shop.
  */
 fun Draft.after(bill: Bill, billId: Long): Draft {
-    val left = if (bill.currency == currency) amountCents - bill.amountCents else 0
+    val fee = if (bill.type == BillType.TRANSFER && out) bill.feeCents else 0
+    val left = if (bill.currency == currency) amountCents - bill.amountCents - fee else 0
     val parts = (bills + billId).joinToString(",")
     if (state == DraftState.UNREAD) return copy(billIds = parts, note = bill.note.trim())
     if (state == DraftState.WAITING && left > 0) {
@@ -409,12 +460,41 @@ data class Taken(val draft: Draft, val recorded: Recorded? = null)
 
 /** A draft made into the bill [billId], and what was there before, for Undo. */
 @Serializable
-data class Recorded(val before: Draft, val billId: Long, val categoryId: Long?, val shopBefore: Shop?, val shopAfter: Shop?)
+data class Recorded(
+    val before: Draft,
+    val billId: Long,
+    val categoryId: Long?,
+    val shopBefore: Shop?,
+    val shopAfter: Shop?,
+    /** The bill's amount and time, by which it is known again: another phone's may have its number. */
+    val cents: Long,
+    val atMillis: Long,
+    /** The account the card, or the app, was given with this bill. */
+    val taught: Long? = null,
+)
 
-/** Whether [draft] is recorded as it arrives: its shop is set to, and nothing about it is left to choose. */
+/**
+ * The draft to put back for Undo, or null once something else became of it or of its bill: a notification's
+ * Undo can be a day old. What another app told of it meanwhile stays known.
+ */
+fun Snapshot.takenBack(recorded: Recorded): Draft? {
+    val now = drafts.firstOrNull { it.id == recorded.before.id }?.takeIf { it.bills.lastOrNull() == recorded.billId } ?: return null
+    val bill = bills.firstOrNull { it.id == recorded.billId }
+    if (bill != null && bill.amountCents != recorded.cents && bill.atMillis != recorded.atMillis) return null
+    return recorded.before.copy(apps = now.apps, seen = now.seen)
+}
+
+/**
+ * Whether [draft] is recorded as it arrives: its shop is set to, nothing about it is left to choose, and
+ * no other app told of the same money that day. That may be this purchase, late or under another name.
+ */
 fun Snapshot.recordsItself(draft: Draft): Boolean =
     shopOf(draft)?.byItself == true && draft.state == DraftState.WAITING && draft.accountId != null && hasRate(draft) &&
-        (draft.categoryId != null || draft.type == BillType.TRANSFER)
+        (draft.categoryId != null || draft.type == BillType.TRANSFER) &&
+        drafts.none { other ->
+            other.id != draft.id && other.out == draft.out && draft.apps.split(',').none(other::toldBy) && agree(other.accountId, draft.accountId) &&
+                abs(other.atMillis - draft.atMillis) <= DAY_MILLIS && other.told().any { it in draft.told() }
+        }
 
 /**
  * [drafts] without what has had its time: what was dealt with after a week, what was in already or
@@ -429,7 +509,27 @@ fun expired(drafts: List<Draft>, now: Long): List<Draft> = drafts.filter {
     now - it.atMillis > days * DAY_MILLIS
 }
 
-/** [draft] without an account or category that isn't in this wallet, as after a restore. */
+/**
+ * [draft] waiting again where the bills it became, or was matched to, were in the wallet [before] and
+ * aren't in this one: the server's copy was taken, or an older file restored. A bill is known by its
+ * amount or time too, since another phone may have given its number to another.
+ */
+fun Snapshot.reopened(draft: Draft, before: Map<Long, Bill>): Draft {
+    val here = bills.associateBy { it.id }
+    val left = draft.bills.filter { id ->
+        val was = before[id] ?: return@filter true
+        here[id].let { it != null && (it.amountCents == was.amountCents || it.atMillis == was.atMillis) }
+    }
+    if (left.size == draft.bills.size || draft.state == DraftState.TURNED_DOWN) return draft
+    val less = draft.copy(billIds = left.joinToString(","))
+    if (left.isNotEmpty() || draft.state == DraftState.UNREAD) return less
+    return less.copy(state = DraftState.WAITING, amountCents = draft.toldCents, ruleId = null, ruleDay = null)
+}
+
+/** This wallet with its drafts [mended]. */
+fun Snapshot.mended(): Snapshot = drafts.map(::mended).let { if (it == drafts) this else copy(drafts = it) }
+
+/** [draft] without an account, category or tag that isn't in this wallet: deleted, or gone with a restore. */
 fun Snapshot.mended(draft: Draft): Draft = draft.copy(
     accountId = draft.accountId?.takeIf { it in accountById },
     categoryId = draft.categoryId?.takeIf { it in categoryById },

@@ -32,6 +32,8 @@ data class NoticeSettings(
     /** The newest draft the notification rang for, and the newest one seen or cleared: later ones show again. */
     val notifiedId: Long = 0,
     val clearedId: Long = 0,
+    /** The newest notice under Not read when that page was last open. Home counts the later ones. */
+    val unreadSeenId: Long = 0,
 ) {
     fun reads(app: String): Boolean = apps[app]?.on == true
 
@@ -40,15 +42,30 @@ data class NoticeSettings(
     /** Whose money a notice of [app] is about: the card's account where it names one that has one. */
     fun accountFor(app: String, card: String): Long? = cards[card] ?: apps[app]?.accountId
 
-    /** With the account a bill was recorded on for [draft], where that of its card or app wasn't known. */
-    fun learned(draft: Draft, accountId: Long?): NoticeSettings {
+    /** With the account a bill was recorded on for [draft], where its card or app had none, or one that is [gone]. */
+    fun learned(draft: Draft, accountId: Long?, gone: (Long) -> Boolean = { false }): NoticeSettings {
         val app = draft.apps.substringBefore(',')
+        fun free(account: Long?) = account == null || gone(account)
         return when {
             accountId == null || draft.accountId != null -> this
-            draft.card.isNotEmpty() -> if (cards[draft.card] != null) this else copy(cards = cards + (draft.card to accountId))
+            draft.card.isNotEmpty() -> if (free(cards[draft.card])) copy(cards = cards + (draft.card to accountId)) else this
             NoticeApp.of(app).purchasesOnly -> this
-            else -> apps[app]?.takeIf { it.accountId == null }?.let { copy(apps = apps + (app to it.copy(accountId = accountId))) } ?: this
+            else -> apps[app]?.takeIf { free(it.accountId) }?.let { copy(apps = apps + (app to it.copy(accountId = accountId))) } ?: this
         }
+    }
+
+    /** With the account of [draft]'s card, once the bank told of the purchase Google Wallet named that card for. */
+    fun joined(draft: Draft): NoticeSettings {
+        val account = draft.accountId
+        val banks = draft.apps.split(',').any { !NoticeApp.of(it).purchasesOnly && apps[it]?.accountId == account }
+        return if (account == null || !banks || draft.card.isEmpty() || cards[draft.card] != null) this else copy(cards = cards + (draft.card to account))
+    }
+
+    /** Without what [learned] took from [draft], for Undo. */
+    fun forgot(draft: Draft, accountId: Long): NoticeSettings {
+        val app = draft.apps.substringBefore(',')
+        if (draft.card.isNotEmpty()) return if (cards[draft.card] == accountId) copy(cards = cards + (draft.card to null)) else this
+        return apps[app]?.takeIf { it.accountId == accountId }?.let { copy(apps = apps + (app to it.copy(accountId = null))) } ?: this
     }
 
     companion object {

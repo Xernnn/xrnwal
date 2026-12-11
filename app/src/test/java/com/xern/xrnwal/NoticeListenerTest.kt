@@ -143,7 +143,7 @@ class NoticeListenerTest {
     @Test
     fun undoComesBackWhole() {
         val shop = Shop(id = 1, key = "sandwichco", name = "Sandwich Co", type = BillType.EXPENSE, recent = "1")
-        val recorded = Recorded(lunch.copy(text = "Paid \$15 at \"Sandwich Co\"\n…"), billId = 41, categoryId = 1, shopBefore = null, shopAfter = shop)
+        val recorded = Recorded(lunch.copy(text = "Paid \$15 at \"Sandwich Co\"\n…"), billId = 41, categoryId = 1, shopBefore = null, shopAfter = shop, cents = 1500, atMillis = 5, taught = 2)
         assertEquals(recorded, Json.decodeFromString<Recorded>(Json.encodeToString(recorded)))
     }
 
@@ -153,6 +153,20 @@ class NoticeListenerTest {
         val asked = on.copy(cards = mapOf("1234" to null))
         assertEquals(2L, asked.learned(tap, 2).accountFor("com.google.android.apps.walletnfcrel", "1234"))
         assertEquals(asked, asked.learned(tap, null))
+        // Undo has it forgotten, unless another account was chosen since.
+        assertEquals(asked, asked.learned(tap, 2).forgot(tap, 2))
+        assertEquals(1L, asked.copy(cards = mapOf("1234" to 1L)).forgot(tap, 2).cards["1234"])
+        // The bank telling of the same tap says whose card it was, without a bill.
+        val both = tap.copy(apps = "com.google.android.apps.walletnfcrel,$BANK", accountId = 1)
+        val knows = asked.copy(apps = mapOf(BANK to AppChoice(accountId = 1)))
+        assertEquals(1L, knows.joined(both).cards["1234"])
+        assertEquals(knows, knows.joined(both.copy(accountId = 2)))
+        assertEquals(knows, knows.joined(tap))
+        assertEquals(knows, knows.joined(both.copy(card = "")))
+        val chosen = knows.copy(cards = mapOf("1234" to 2L))
+        assertEquals(chosen, chosen.joined(both))
+        // One on an account that is gone takes the next.
+        assertEquals(2L, asked.copy(cards = mapOf("1234" to 1L)).learned(tap, 2) { it == 1L }.cards["1234"])
         assertEquals("a card that has one keeps it", asked.copy(cards = mapOf("1234" to 1L)), asked.copy(cards = mapOf("1234" to 1L)).learned(tap, 2))
         // Google Wallet itself has no account, and a bank's is asked once.
         assertEquals(on, on.learned(tap.copy(card = ""), 2))
