@@ -1,0 +1,118 @@
+// The page's writes against the real server: never over a newer copy, the owner's one edit done
+// again on it instead; and the logins the page is reached with.
+
+import assert from 'node:assert/strict'
+import { after, before, test } from 'node:test'
+import { commit, makeApi, SignedOut } from '../lib/api.js'
+import { dayOf } from '../lib/periods.js'
+import { Wallet } from '../lib/wallet.js'
+import { receiptPng, sampleDoc } from './sample.mjs'
+import { startServer } from './support.mjs'
+
+const TODAY = dayOf(2026, 12, 16)
+let server
+before(async () => {
+  server = await startServer()
+})
+after(() => server?.stop())
+
+const pageApi = (auth = server.auth) => makeApi({ base: server.base, auth })
+
+test("the page reads the phone's copy and writes one edit on top of it, which the phone then follows", async () => {
+  const phone = await server.phonePut(sampleDoc(TODAY))
+  const api = pageApi()
+  const copy = await api.state()
+  assert.equal(copy.version, phone.version)
+  assert.equal(copy.tag, phone.tag)
+  assert.deepEqual(copy.doc, sampleDoc(TODAY))
+  const written = await commit(api, copy, { kind: 'update', id: 5, changed: { amountCents: 1550 } })
+  assert.equal(Number(written.version), Number(phone.version) + 1)
+  const stored = server.stored()
+  assert.equal(stored.by, 'Laptop')
+  const expected = sampleDoc(TODAY)
+  expected.bills.find(b => b.id === 5).amountCents = 1550
+  assert.deepEqual(stored.data, expected)
+  // The phone, asking with the copy it last saw, is told the page's was written on top of it: it
+  // takes it without asking which to keep.
+  const seen = await server.phoneGet({ 'If-None-Match': `"${phone.version}"`, 'X-Base-Tag': phone.tag })
+  assert.equal(seen.status, 200)
+  assert.equal(seen.follows, '1')
+  assert.deepEqual(seen.doc, expected)
+})
+
+test('another device writing first makes the page do its edit again on the newer copy', async () => {
+  await server.phonePut(sampleDoc(TODAY))
+  const api = pageApi()
+  const copy = await api.state()
+  // The phone adds a bill after the page read the copy.
+  const newer = sampleDoc(TODAY)
+  newer.bills.push({ ...newer.bills[0], id: 14, note: 'From the phone' })
+  await server.phonePut(newer, `"${copy.version}"`, copy.tag)
+  const written = await commit(api, copy, { kind: 'update', id: 5, changed: { note: 'From the laptop' } })
+  const stored = server.stored().data
+  assert.equal(stored.bills.find(b => b.id === 14).note, 'From the phone')
+  assert.equal(stored.bills.find(b => b.id === 5).note, 'From the laptop')
+  assert.deepEqual(written.doc, stored)
+  // A new bill made then gets the id after the phone's.
+  const added = await commit(api, copy, { kind: 'add', at: Date.now(), form: { type: 0, categoryId: 1, accountId: 1, toAccountId: null, amountCents: 100, currency: 'AUD', feeCents: 0, note: '', ledgerId: 1, inBudget: true, when: null, tagIds: [] } })
+  assert.equal(added.id, 15)
+  assert.equal(server.stored().data.bills.length, 15)
+})
+
+test('a page edit to a bill the phone deleted meanwhile is refused, and nothing is written', async () => {
+  await server.phonePut(sampleDoc(TODAY))
+  const api = pageApi()
+  const copy = await api.state()
+  const newer = sampleDoc(TODAY)
+  newer.bills = newer.bills.filter(b => b.id !== 5)
+  newer.billTags = newer.billTags.filter(t => t.billId !== 5)
+  const phone = await server.phonePut(newer, `"${copy.version}"`, copy.tag)
+  await assert.rejects(commit(api, copy, { kind: 'update', id: 5, changed: { note: 'x' } }), e => e.code === 'gone')
+  assert.equal(String(server.stored().version), phone.version)
+})
+
+test('a copy with numbers the page cannot keep is never written', async () => {
+  const doc = sampleDoc(TODAY)
+  const text = JSON.stringify(doc).replace('"openingCents":350000', '"openingCents":9007199254740993')
+  const res = await fetch(`${server.origin}/state`, { method: 'PUT', headers: { Authorization: server.auth, 'If-Match': '*', 'Content-Type': 'application/json' }, body: text })
+  assert.equal(res.status, 200)
+  const api = pageApi()
+  const copy = await api.state()
+  await assert.rejects(commit(api, copy, { kind: 'update', id: 5, changed: { note: 'x' } }), e => e.message === 'numbers')
+  assert.match(JSON.stringify(server.stored().data), /"openingCents":9007199254740992|"openingCents":9007199254740993/)
+})
+
+test("the page reads a bill's photo", async () => {
+  await server.phonePut(sampleDoc(TODAY))
+  const png = receiptPng()
+  const put = await fetch(`${server.origin}/photos/receipt-1.png`, { method: 'PUT', headers: { Authorization: server.auth }, body: png })
+  assert.ok(put.ok, String(put.status))
+  const api = pageApi()
+  const blob = await api.photo('receipt-1.png')
+  assert.equal(blob.type, 'image/png')
+  assert.deepEqual(Buffer.from(await blob.arrayBuffer()), png)
+  assert.equal(await api.photo('missing.jpg'), null)
+})
+
+test("the xrnhub window's device login reads and writes the wallet; one for other services sends the page to its sign-in", async () => {
+  await server.phonePut(sampleDoc(TODAY))
+  const token = server.deviceToken(['xrnwal'])
+  const api = pageApi(`Bearer ${token}`)
+  const copy = await api.state()
+  assert.equal(new Wallet(copy.doc).bills.length, 13)
+  await commit(api, copy, { kind: 'update', id: 6, changed: { note: 'Takeaway' } })
+  assert.equal(server.stored().data.bills.find(b => b.id === 6).note, 'Takeaway')
+  // Right, but for the hub only (403), or wrong (401): the page shows its own sign-in.
+  await assert.rejects(pageApi(`Bearer ${server.deviceToken(['xrnhub'])}`).state(), SignedOut)
+  await assert.rejects(pageApi('Bearer xrndev_00000000_' + 'a'.repeat(43)).state(), SignedOut)
+  await assert.rejects(pageApi(null).state(), SignedOut)
+})
+
+test('signing in with a wrong password is refused, and a right one makes the cookie', async () => {
+  const res = await fetch(`${server.base}api/session`, { method: 'POST', headers: { Authorization: server.auth, 'X-Xrn-Client': 'xrnwal-web' } })
+  assert.equal(res.status, 200)
+  const cookie = res.headers.get('set-cookie').split(';')[0]
+  const state = await fetch(`${server.base}state`, { headers: { Cookie: cookie, 'X-Xrn-Client': 'xrnwal-web' } })
+  assert.equal(state.status, 200)
+  await assert.rejects(makeApi({ base: server.base }).signIn('alex', 'wrong'), SignedOut)
+})
