@@ -5,5 +5,5 @@ MiSans by Xiaomi, used under the MiSans font licence (free for commercial use wh
 notes that it uses MiSans). The font files are not covered by this repository's licence.
 https://hyperos.mi.com/font/en/
 
-The app notes it at the bottom of its Mine page ("Font: MiSans by Xiaomi"), and the laptop page at
-the foot of its side bar, with this notice beside the font as web/fonts/MiSans-NOTICE.txt.
+The app notes it at the bottom of its Mine page ("Font: MiSans by Xiaomi"). The laptop page notes
+it in web/fonts/README.md, beside its copy of the font, as the owner's other web pages do.

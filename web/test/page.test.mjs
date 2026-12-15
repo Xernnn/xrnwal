@@ -32,7 +32,7 @@ test('the page names only its own files, none inline, and each is there', () => 
   }
   const css = readFileSync(join(WEB, 'style.css'), 'utf8')
   for (const [, path] of css.matchAll(/url\("([^"]+)"\)/g)) assert.ok(existsSync(join(WEB, path)), path)
-  assert.ok(existsSync(join(WEB, 'fonts', 'MiSans-NOTICE.txt')), "the font's licence goes with it")
+  assert.match(readFileSync(join(WEB, 'fonts', 'README.md'), 'utf8'), /MiSans by Xiaomi/, "the font's licence goes with it")
 })
 
 test("every colour icon the phone draws, the page draws", () => {

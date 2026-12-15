@@ -153,8 +153,7 @@ function render() {
     h('button', { class: 'add-bill', type: 'button', 'aria-label': 'Add bill', title: 'Add bill (N)', disabled: !!S.readOnly, on: { click: () => openEditor() } }, icon('plus')),
     h('div', { class: 'side-foot' },
       h('button', { class: 'icon-button', type: 'button', 'aria-label': 'Sign out', title: 'Sign out', on: { click: signOutNow } }, icon('signout')),
-      h('div', { class: 'credit', text: 'Font: MiSans by Xiaomi' }),
-      h('div', { class: 'credit', text: VERSION })))
+      h('div', { class: 'version', text: VERSION })))
   let page
   if (r.view === 'accounts') page = accountsView()
   else if (r.view === 'account') page = accountView(r.id)

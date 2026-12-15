@@ -102,7 +102,7 @@ h1, h2 { margin: 0; }
 .add-bill .icon { width: 26px; height: 26px; stroke-width: 2.2; }
 .add-bill:disabled { opacity: 0.4; cursor: default; }
 .side-foot { margin-top: auto; display: flex; flex-direction: column; align-items: center; gap: 4px; }
-.credit { font-size: 10px; color: var(--muted); text-align: center; line-height: 1.25; opacity: 0.8; }
+.version { font-size: 11px; color: var(--muted); text-align: center; opacity: 0.8; }
 .main { overflow-y: auto; padding: 18px 28px 48px; }
 .main > div { max-width: 1180px; margin: 0 auto; }
 .banner { max-width: 1180px; margin: 0 auto 14px; padding: 10px 14px; border-radius: 14px; background: var(--variant); color: var(--amber); font-weight: 600; text-align: center; }
