@@ -140,7 +140,8 @@ budgets, recurring rules, currencies), Reports' figures, CSV, backup files, the 
 phone's side of the server, the app lock, reminders, reading banks' notices and matching them, the
 widgets' figures and the look's colours. CI
 (`.github/workflows/ci.yml`) runs them with a debug build and lint, and the server and deploy tests
-on Python 3.12 and 3.14, on every push to `main` and every pull request.
+on Python 3.12 and 3.14, and the laptop page's tests in Node and Chrome, on every push to `main`
+and every pull request.
 
 The debug build's `ui/Previews.kt` draws Reports (every period and both chart looks), the add page,
 Welcome, twelve months, the bank notices' pages, the category icons and the app tiles from made-up bills, with no phone,
@@ -151,6 +152,40 @@ can't precompile it. Both are signed with the build machine's debug key, so eith
 other and keeps the app's data. That key isn't in the repo and must never be added to it. Build with
 `ANDROID_USER_HOME=$HOME/.android`: without it, AGP 9 makes and uses a different debug key in
 `~/.config/.android/`, and installing over the phone's copy fails as an incompatible update.
+
+## Laptop page
+
+The sync server also serves a page for the laptop, at the server's address ending in `/xrnwal/`, and
+in the xrnhub window as Wallet. It reads the copy the phone syncs and shows the same figures:
+
+- **Home:** the accounting month's bills by day with the day totals, Expenses, Income, Balance and
+  the budget ring, for the ledger the phone last showed or every ledger, and search.
+- **Accounts:** each balance, with corrections, transfers, fees and foreign currencies, net assets,
+  the eye, and each account's history.
+- **Reports:** the month's expenses and income by category, ranked, with their shares.
+- **Budget:** budget, spent, remaining and per day, rollover, and the category budgets.
+- **Bills:** add, edit and delete expenses, income and transfers, with the phone's categories and
+  icons, account, fee, tags, note, date and time, currency and keypad sums. Enter saves, Escape
+  closes, `n` opens a new bill, and the number keys type into the keypad. A bill's photo opens
+  from it.
+
+A save changes only the bill edited and writes the whole copy as the phone does, never over a newer
+one: when the phone wrote first, the page does the same edit to the phone's copy instead. The phone
+then takes the page's copy without asking. Undo puts a deleted bill back. A copy from a newer app is
+shown but not written. The page signs in with the sync login (a cookie the other home-server pages
+share) or, in the xrnhub window, with the window's device login.
+
+It can't yet add photos, edit budgets, accounts, categories or recurring rules, or show weeks,
+years, the calendar or the trend charts; those stay on the phone.
+
+```sh
+node --test web/test/*.test.mjs        # the page's figures and edits, and its writes to a real server
+node --test web/e2e/page.e2e.mjs       # the page in headless Chromium against the real server
+node web/e2e/shots.mjs <folder>        # screenshots, dark and light, from a made-up wallet
+```
+
+The browser suite and the screenshots use Playwright's headless shell from `~/.cache/ms-playwright`,
+or the Chromium named in `XRNWAL_CHROME`, with a throwaway profile.
 
 ## Sync server
 
@@ -177,7 +212,8 @@ share a number, and `/health` answers without a login. A copy
 that can't be read is moved aside, and the newest kept copy takes its place. Wrong passwords lock
 an address out for a while. Behind a proxy that passes the path on, it answers under `/xrnwal`.
 
-`deploy.sh` runs the server tests first and changes nothing if they fail. It runs the server as the
+`deploy.sh` runs the server tests and the laptop page's tests first and changes nothing if they
+fail; it installs the page (`web/`, without its tests) with the program. It runs the server as the
 runit service `xrnwal-sync` on port 5237 from `~/xrnwal-sync` (data in `~/xrnwal-sync/data`, log in
 `$PREFIX/var/log/sv/xrnwal-sync`) and publishes it under `/xrnwal` with Tailscale Funnel. Its run
 script first calls `~/.local/bin/sv-guard`, the home server's guard that stops a copy of the program
