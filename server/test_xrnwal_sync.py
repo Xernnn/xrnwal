@@ -998,6 +998,49 @@ class SyncServerTest(unittest.TestCase):
         self.assertIsNone(headers["Set-Cookie"])
         self.assertEqual(200, self.bearer(token, "198.18.7.20"), "and it still signs in itself")
 
+    def test_the_pages_start_up_check_takes_the_windows_device_login(self):
+        # The xrnhub window signs its pages in with a device login of its own: Authorization: Bearer
+        # on every request the page makes, beside the page's X-Xrn-Client. The page's check at start
+        # is GET /state, which takes it as the phone's /state does.
+        token, entry = self.a_token()
+        other, other_entry = self.a_token(services=("xrnhub",))
+        self.write_tokens([entry, other_entry])
+        self.put(document("Lunch"), '"0"')
+        window = {**self.WEB, "X-Forwarded-For": "198.18.7.30"}
+        status, body, headers = self.call("GET", "/xrnwal/state", password=None, headers={**window, "Authorization": f"Bearer {token}"})
+        self.assertEqual((200, '"1"'), (status, headers["ETag"]))
+        self.assertEqual("Lunch", json.loads(body)["bills"][0]["note"])
+        self.assertIsNone(headers["Set-Cookie"], "a device login makes no cookie")
+        # Right, but not for this service: 403, which sends the window back to the cookie.
+        status, _, headers = self.call("GET", "/xrnwal/state", password=None, headers={**window, "Authorization": f"Bearer {other}"})
+        self.assertEqual(403, status)
+        # Wrong or revoked: 401, with no Basic challenge, so the page shows its own sign-in.
+        status, _, headers = self.call("GET", "/xrnwal/state", password=None, headers={**window, "Authorization": f"Bearer {self.a_token()[0]}"})
+        self.assertEqual(401, status)
+        self.assertIsNone(headers["WWW-Authenticate"])
+
+    def test_the_page_loads_and_writes_with_only_the_windows_device_login(self):
+        token, entry = self.a_token()
+        self.write_tokens([entry])
+        bearer = {"Authorization": f"Bearer {token}", "X-Forwarded-For": "198.18.7.31"}
+        # The page's files, asked by the window with the token on and no cookie.
+        for path in ("/xrnwal/", "/xrnwal/app.js", "/xrnwal/fonts/Sans.woff2"):
+            status, _, headers = self.call("GET", path, password=None, headers=bearer)
+            self.assertEqual(200, status, path)
+            self.assertIsNone(headers["Set-Cookie"], path)
+        page = {**bearer, **self.WEB}
+        self.assertEqual(200, self.call("PUT", "/xrnwal/state", document("From the window"), {**page, "If-Match": '"0"'}, password=None)[0])
+        self.call("PUT", "/photos/a.jpg", b"\xff\xd8bytes", raw=True)
+        self.assertEqual(b"\xff\xd8bytes", self.call("GET", "/xrnwal/photos/a.jpg", headers=page, password=None)[1])
+        self.assertEqual("From the window", json.loads(self.call("GET", "/state")[1])["bills"][0]["note"])
+        # Signing out with only the token is harmless: nothing to end, nothing written, and the
+        # token still signs the page in.
+        status, _, headers = self.call("DELETE", "/xrnwal/api/session", headers=page, password=None)
+        self.assertEqual(200, status)
+        self.assertIn("Max-Age=0", headers["Set-Cookie"])
+        self.assertFalse(os.path.exists(self.shared_list()))
+        self.assertEqual(200, self.call("GET", "/xrnwal/state", headers=page, password=None)[0])
+
     def test_the_page_is_asked_by_its_own_form_and_the_phone_by_basic_as_before(self):
         status, _, headers = self.call("GET", "/state", headers=self.WEB, password=None)
         self.assertEqual(401, status)
