@@ -1,24 +1,38 @@
 #!/bin/sh
 # Installs or updates xrnwal-sync on a home server reached over ssh (Termux with runit and
-# Tailscale Funnel), next to the other sync services. Safe to run again: an update replaces the
-# program and its run script, restarts it and leaves the data alone.
+# Tailscale Funnel), next to the other sync services. Safe to run again: an update swaps in the
+# program and the laptop page (web/) together, writes its run script again, restarts it and leaves
+# the data alone.
 #
 #     server/deploy.sh [ssh-host]      (default: homeserver)
 #
 # Port 5237, Funnel path /xrnwal, data in ~/xrnwal-sync/data, login from the shared
-# ~/.config/xrn-sync/users.
+# ~/.config/xrn-sync/users. The page goes with the program on purpose: copying only the .py of a
+# server with web/ left xrnloop's page three fixes behind on 2026-11-11.
 set -eu
 
 HOST=${1:-homeserver}
 HERE=$(cd "$(dirname "$0")" && pwd)
+REPO=$(cd "$HERE/.." && pwd)
 PORT=5237
 
 echo "Testing the server code first..."
 # test_deploy.py runs this script itself, so it isn't one of them.
-if ! (cd "$HERE/.." && PYTHONDONTWRITEBYTECODE=1 python3 -m unittest server/test_xrnwal_sync.py >/dev/null 2>&1); then
+if ! (cd "$REPO" && PYTHONDONTWRITEBYTECODE=1 python3 -m unittest server/test_xrnwal_sync.py >/dev/null 2>&1); then
     echo "The server tests failed, so nothing was changed. Run them for details:" >&2
     echo "    python3 -m unittest server/test_xrnwal_sync.py" >&2
     exit 1
+fi
+
+# The page ships once web/ has one; its tests and browser suite stay on the laptop.
+PAGE=
+if [ -f "$REPO/web/index.html" ]; then
+    PAGE=web
+    if ! (cd "$REPO" && node --test web/test/*.test.mjs >/dev/null 2>&1); then
+        echo "The page's tests failed, so nothing was changed. Run them for details:" >&2
+        echo "    node --test web/test/*.test.mjs" >&2
+        exit 1
+    fi
 fi
 
 # What it did, said again at the end.
@@ -43,13 +57,27 @@ ssh "$HOST" '
 '
 
 echo "Copying it to $HOST..."
-tar czf - -C "$HERE" xrnwal-sync.py | ssh "$HOST" '
+# shellcheck disable=SC2086  # PAGE is empty or one name
+tar czf - --exclude=__pycache__ --exclude=web/test --exclude=web/e2e \
+    -C "$HERE" xrnwal-sync.py ${PAGE:+-C "$REPO"} $PAGE | ssh "$HOST" '
     set -e
     mkdir -p ~/xrnwal-sync/data
     chmod 700 ~/xrnwal-sync ~/xrnwal-sync/data
     cd ~/xrnwal-sync
-    tar xzf -
+    # Unpacked beside the live files and moved in whole, so a copy cut short changes nothing and a
+    # file the repo dropped does not stay behind.
+    rm -rf .incoming web.old
+    mkdir .incoming
+    tar xzf - -C .incoming
+    test -s .incoming/xrnwal-sync.py
+    if [ -d .incoming/web ]; then
+        test -s .incoming/web/index.html
+        if [ -d web ]; then mv web web.old; fi
+        mv .incoming/web web
+    fi
+    mv .incoming/xrnwal-sync.py xrnwal-sync.py
     chmod 755 xrnwal-sync.py
+    rm -rf .incoming web.old
 '
 
 echo "Setting up the service..."
@@ -61,7 +89,8 @@ report "$(ssh "$HOST" '
     run() {
         cat <<EOS
 #!$PREFIX/bin/sh
-# xrnwal sync: the money app data and bill photos (see ~/xrnwal-sync and the home-server README).
+# xrnwal sync: the money app data, bill photos and the laptop page (see ~/xrnwal-sync and the
+# home-server README).
 # Login is ~/.config/xrn-sync/users, shared with the other xrn sync services.
 $HOME/.local/bin/sv-guard '"$PORT"' $HOME/xrnwal-sync/xrnwal-sync.py || exit 1
 exec python $HOME/xrnwal-sync/xrnwal-sync.py \\

@@ -3,8 +3,8 @@
     python3 -m unittest server/test_deploy.py
 
 It installs a fresh service and is run again on top of it, reading back what it wrote on the
-"phone". The server's own tests, which deploy.sh runs first, are left to test_xrnwal_sync.py:
-here they pass, or fail when a test says so.
+"phone". It runs from a made-up repo: the server's own tests and the page's, which deploy.sh runs
+first, are stand-ins there that pass, or fail when a test says so.
 """
 import os
 import shutil
@@ -14,7 +14,6 @@ import tempfile
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-DEPLOY = os.path.join(HERE, "deploy.sh")
 PYTHON3 = shutil.which("python3")
 
 FAKES = {
@@ -59,15 +58,9 @@ case "$*" in
 esac
 """,
     "python": '#!/bin/sh\nexec python3 "$@"\n',
-    # The server tests deploy.sh runs first pass, unless the test has made them fail.
-    "python3": f"""#!/bin/sh
-if [ "$*" = "-m unittest server/test_xrnwal_sync.py" ]; then
-    [ -e "$HOME/tests-fail" ] && exit 1
-    exit 0
-fi
-exec {PYTHON3} "$@"
-""",
 }
+PASSING = "import unittest\n\n\nclass Stand(unittest.TestCase):\n    def test_in(self):\n        pass\n"
+FAILING = "import unittest\n\n\nclass Stand(unittest.TestCase):\n    def test_in(self):\n        self.fail('made up')\n"
 
 # The home-server's sv-guard: says what it was asked, and fails as one that found the port taken
 # when $HOME/port-taken is there.
@@ -87,19 +80,33 @@ def read(path):
         return f.read()
 
 
-@unittest.skipUnless(shutil.which("sh") and shutil.which("tar") and PYTHON3, "needs sh, tar and python3")
+@unittest.skipUnless(shutil.which("sh") and shutil.which("tar") and PYTHON3 and shutil.which("node"),
+                     "needs sh, tar, python3 and node")
 class Deploy(unittest.TestCase):
     def setUp(self):
         self.root = tempfile.mkdtemp(prefix="xrnwal-deploy-")
         self.home = os.path.join(self.root, "home")
         self.prefix = os.path.join(self.root, "usr")
         self.bin = os.path.join(self.root, "bin")
+        self.repo = os.path.join(self.root, "repo")
         self.services = os.path.join(self.prefix, "var", "service")
-        for d in (self.home, self.services, self.bin):
+        for d in (self.home, self.services, self.bin, os.path.join(self.repo, "server")):
             os.makedirs(d)
         for name, body in FAKES.items():
             write(os.path.join(self.bin, name), body, stat.S_IRWXU)
         write(self.guard, GUARD, stat.S_IRWXU)
+        for name in ("deploy.sh", "xrnwal-sync.py"):
+            shutil.copy(os.path.join(HERE, name), os.path.join(self.repo, "server", name))
+        write(os.path.join(self.repo, "server", "test_xrnwal_sync.py"), PASSING)
+
+    def add_page(self, version="2"):
+        web = os.path.join(self.repo, "web")
+        write(os.path.join(web, "index.html"), f"<!doctype html><title>made up {version}</title>")
+        write(os.path.join(web, "app.js"), f"export const v = {version}\n")
+        write(os.path.join(web, "lib", "wallet.js"), "export {}\n")
+        write(os.path.join(web, "fonts", "MiSansLatinVF.woff2"), "not really a font")
+        write(os.path.join(web, "test", "page.test.mjs"), "import { test } from 'node:test'\ntest('made up', () => {})\n")
+        write(os.path.join(web, "e2e", "page.e2e.mjs"), "// the browser suite\n")
 
     def tearDown(self):
         shutil.rmtree(self.root)
@@ -111,7 +118,8 @@ class Deploy(unittest.TestCase):
         open(os.path.join(self.home, "calls"), "w").close()
         env = {**os.environ, "HOME": self.home, "PREFIX": self.prefix, "PATH": f"{self.bin}:{os.environ['PATH']}",
                "PYTHONDONTWRITEBYTECODE": "1"}
-        return subprocess.run(["sh", DEPLOY, "phone"], env=env, capture_output=True, text=True, timeout=120)
+        return subprocess.run(["sh", os.path.join(self.repo, "server", "deploy.sh"), "phone"], env=env,
+                              capture_output=True, text=True, timeout=120)
 
     def calls(self):
         return read(os.path.join(self.home, "calls")).splitlines()
@@ -146,17 +154,38 @@ class Deploy(unittest.TestCase):
         for line in ("installed the xrnwal-sync service", "published /xrnwal"):
             self.assertIn(line, said)
 
+    def test_without_a_page_the_program_goes_alone(self):
+        done = self.deploy()
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertTrue(os.path.isfile(os.path.join(self.new, "xrnwal-sync.py")))
+        self.assertFalse(os.path.exists(os.path.join(self.new, "web")))
+
+    def test_the_page_goes_with_the_program_and_its_tests_stay_behind(self):
+        self.add_page()
+        done = self.deploy()
+        self.assertEqual(done.returncode, 0, done.stderr)
+        for path in (("index.html",), ("lib", "wallet.js"), ("fonts", "MiSansLatinVF.woff2")):
+            self.assertTrue(os.path.isfile(os.path.join(self.new, "web", *path)), path)
+        self.assertFalse(os.path.exists(os.path.join(self.new, "web", "test")), "the page's tests stay on the laptop")
+        self.assertFalse(os.path.exists(os.path.join(self.new, "web", "e2e")), "and its browser suite")
+        self.assertEqual([], [n for n in os.listdir(self.new) if n.startswith(".") or n.endswith(".old")])
+
     def test_running_it_again_restarts_it_and_keeps_the_data(self):
+        self.add_page("1")
         self.assertEqual(self.deploy().returncode, 0)
         alex = os.path.join(self.new, "data", "users", "alex")
         write(os.path.join(alex, "state.json"), '{"version": 3, "bills": [1, 2, 3, 4]}')
         write(os.path.join(alex, "photos", "receipt.jpg"), "jpeg")
+        write(os.path.join(self.new, "web", "gone.js"), "a file the new page doesn't have\n")
         run = os.path.join(self.services, "xrnwal-sync", "run")
         write(run, "#!/bin/sh\nexec python an-old-run-script.py\n", 0o755)
+        self.add_page("2")
         done = self.deploy()
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertEqual(read(os.path.join(alex, "state.json")), '{"version": 3, "bills": [1, 2, 3, 4]}')
         self.assertEqual(read(os.path.join(alex, "photos", "receipt.jpg")), "jpeg")
+        self.assertEqual(read(os.path.join(self.new, "web", "app.js")), "export const v = 2\n", "the new page")
+        self.assertFalse(os.path.exists(os.path.join(self.new, "web", "gone.js")), "swapped whole")
         self.assertIn("sv restart xrnwal-sync", self.calls())
         self.assertIn("sv-guard 5237", read(run))
         self.assert_no_half_built_service()
@@ -175,10 +204,19 @@ class Deploy(unittest.TestCase):
         self.assert_nothing_changed()
 
     def test_failing_server_tests_change_nothing(self):
-        write(os.path.join(self.home, "tests-fail"), "")
+        write(os.path.join(self.repo, "server", "test_xrnwal_sync.py"), FAILING)
         done = self.deploy()
         self.assertEqual(done.returncode, 1)
         self.assertIn("The server tests failed", done.stderr)
+        self.assert_nothing_changed()
+
+    def test_failing_page_tests_change_nothing(self):
+        self.add_page()
+        write(os.path.join(self.repo, "web", "test", "page.test.mjs"),
+              "import { test } from 'node:test'\ntest('made up', () => { throw new Error('no') })\n")
+        done = self.deploy()
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("The page's tests failed, so nothing was changed", done.stderr)
         self.assert_nothing_changed()
 
 
