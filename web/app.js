@@ -9,6 +9,7 @@ import { browserOffset, dayHeader, isoDay, localDay, localMinutes, monthLabel, m
 import { ALL_LEDGERS, argb, billCount, billDay, billMinutes, budgetFace, EXPENSE, INCOME, TRANSFER, totals, Wallet } from './lib/wallet.js'
 import { bubble, donut, glyph, h, icon, ring, toast } from './ui.js'
 
+const VERSION = '0.1.0'
 const ACCENTS = ['#FFD633', '#4F9DFF', '#4CD08A', '#FF7EB6', '#FF9F45']
 const LEDGER_COVERS = ['📒', '⛄', '🌿', '🌸', '🌊', '🌙']
 const RANK_DARK = ['#3987E5', '#D95926', '#199E70', '#C98500', '#D55181', '#0CA30C', '#9085E9', '#E66767']
@@ -152,7 +153,8 @@ function render() {
     h('button', { class: 'add-bill', type: 'button', 'aria-label': 'Add bill', title: 'Add bill (N)', disabled: !!S.readOnly, on: { click: () => openEditor() } }, icon('plus')),
     h('div', { class: 'side-foot' },
       h('button', { class: 'icon-button', type: 'button', 'aria-label': 'Sign out', title: 'Sign out', on: { click: signOutNow } }, icon('signout')),
-      h('div', { class: 'credit', text: 'Font: MiSans by Xiaomi' })))
+      h('div', { class: 'credit', text: 'Font: MiSans by Xiaomi' }),
+      h('div', { class: 'credit', text: VERSION })))
   let page
   if (r.view === 'accounts') page = accountsView()
   else if (r.view === 'account') page = accountView(r.id)

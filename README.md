@@ -173,7 +173,7 @@ A save changes only the bill edited and writes the whole copy as the phone does,
 one: when the phone wrote first, the page does the same edit to the phone's copy instead. The phone
 then takes the page's copy without asking. Undo puts a deleted bill back. A copy from a newer app is
 shown but not written. The page signs in with the sync login (a cookie the other home-server pages
-share) or, in the xrnhub window, with the window's device login.
+share) or, in the xrnhub window, with the window's device login. Version 0.1.0.
 
 It can't yet add photos, edit budgets, accounts, categories or recurring rules, or show weeks,
 years, the calendar or the trend charts; those stay on the phone.
