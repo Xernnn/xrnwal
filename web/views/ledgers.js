@@ -160,7 +160,7 @@ function editView(id) {
       go(back)
       return true
     }
-    if (ev.key === 'Enter' && !ev.shiftKey && typing) {
+    if (ev.key === 'Enter' && !ev.shiftKey && (typing || ev.target?.matches?.('[role=radio]'))) {
       save()
       return true
     }

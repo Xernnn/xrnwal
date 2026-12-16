@@ -455,7 +455,7 @@ function accountForm(u, existing) {
       leave()
       return true
     }
-    if (ev.key === 'Enter' && !ev.shiftKey && typing && ev.target?.tagName !== 'TEXTAREA') {
+    if (ev.key === 'Enter' && !ev.shiftKey && ((typing && ev.target.tagName !== 'TEXTAREA') || ev.target?.matches?.('[role=radio]'))) {
       save()
       return true
     }
