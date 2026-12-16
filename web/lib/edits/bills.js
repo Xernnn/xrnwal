@@ -2,9 +2,12 @@
 // phone's Repository and pages save them. See lib/edits.js for how a handler works.
 
 import { addBill } from '../bills.js'
-import { registerEdit, rowOf, rows } from '../edits.js'
+import { sameTemplate, templateRow } from '../editor.js'
+import { addProblems, byId, EditProblem, nextId, registerEdit, remove, rowOf, rows } from '../edits.js'
 import { browserOffset } from '../periods.js'
 import { billOf } from '../wallet.js'
+
+addProblems({ templateKept: 'Already a template' })
 
 /**
  * Add again today (Snapshot.againToday): the bill [id] copied to now, at today's rate, with its tags
@@ -16,4 +19,65 @@ registerEdit('bill.again', (doc, edit, ctx) => {
   const at = edit.at ?? ctx.now
   const rate = bill.currency === wallet.base ? 1 : wallet.rateByCode.get(bill.currency) ?? bill.rate
   return addBill(doc, wallet, { ...bill, atMillis: at, offsetSeconds: browserOffset(at), recurringId: null, rate }, wallet.tagIdsOf(bill.id), { check: false })
+})
+
+// ---- templates (Repository.saveTemplate, deleteTemplate) ----
+
+/**
+ * {kind: 'template.save', template}: [template] (lib/editor.js's templateOf) kept at the end of the row,
+ * its sort one past the largest and its id the next, unless the same bill is a template already
+ * (BillTemplate.sameAs): then EditProblem('templateKept'), which the phone words "Already a template".
+ * The row is written in BillTemplate's own key order, its tags as text ("1,4").
+ */
+registerEdit('template.save', (doc, edit) => {
+  const list = rows(doc, 'templates')
+  const t = templateRow(edit.template)
+  if (list.some(r => sameTemplate(r, t))) throw new EditProblem('templateKept')
+  const sort = list.reduce((m, r) => Math.max(m, r.sort ?? 0), -1) + 1
+  const id = nextId(list)
+  list.push({ ...t, id, sort })
+  byId(list)
+  return id
+})
+
+/** {kind: 'template.delete', id}: gone, as holding its chip and confirming does; nothing when it went already. */
+registerEdit('template.delete', (doc, edit) => {
+  remove(doc, 'templates', edit.id)
+  return edit.id
+})
+
+/**
+ * {kind: 'template.restore', row}: Undo after a delete, the template put back as it was, in its own
+ * place, under its own id or the next one if another took it. Nothing when the same bill is a
+ * template again by then.
+ */
+registerEdit('template.restore', (doc, edit) => {
+  const list = rows(doc, 'templates')
+  const same = list.find(r => sameTemplate(r, edit.row))
+  if (same) return same.id
+  const id = list.some(r => r.id === edit.row.id) ? nextId(list) : edit.row.id
+  list.push({ ...JSON.parse(JSON.stringify(edit.row)), id })
+  byId(list)
+  return id
+})
+
+// ---- a transfer's swap kept (BillEdit.kt's draft and its basis) ----
+
+/**
+ * {kind: 'bill.basis', id?, basis}: after an add or update in the same batch, bill [id] (or, with no
+ * id, the one just added, which has the highest) saved against [basis], the bill a swap of the
+ * accounts left (Snapshot.swapped), as the phone's draft() saves it: the basis's rate while the
+ * bill is still in its currency, and what lands in an account in another currency fixed from it
+ * (Snapshot.fixedAmount with before = basis), so the swap's exchange stays rather than today's.
+ */
+registerEdit('bill.basis', (doc, edit, ctx) => {
+  const bills = rows(doc, 'bills')
+  const raw = edit.id === undefined || edit.id === null ? bills.reduce((m, r) => (!m || r.id > m.id ? r : m), null) : rowOf(bills, edit.id)
+  if (!raw) throw new EditProblem('gone')
+  const basis = edit.basis
+  if (basis.currency === raw.currency && typeof basis.rate === 'number') raw.rate = basis.rate
+  const fixed = ctx.wallet().fixedAmount(billOf(raw), { ...basis, toAmountCents: basis.toAmountCents ?? null })
+  if (fixed !== null && !Number.isSafeInteger(fixed)) throw new EditProblem('large')
+  raw.toAmountCents = fixed
+  return raw.id
 })
