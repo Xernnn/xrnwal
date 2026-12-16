@@ -258,6 +258,42 @@ test('Savings: a deposit is deleted with Undo, the plan changed with E, and dele
   assert.deepEqual(page.errors, [])
 })
 
+test('Savings: a Fixed plan from its tile works out each deposit as its repetitions are typed, and goes from its menu', async () => {
+  await visit('#/savings', '.pl-kind')
+  await page.click('.pl-kind[data-kind="FIXED"]')
+  await page.waitFor('document.querySelector(".pl-reps")', 'the editor')
+  await page.click('.pl-name')
+  await page.type('Bike')
+  await page.click('.pl-amount-input')
+  await page.type('1000')
+  await page.click('.pl-reps')
+  await page.press('End')
+  await page.press('Backspace')
+  await page.press('Backspace')
+  await page.type('10')
+  const per = () => page.eval('document.querySelector("[data-row=per] .pl-row-value").textContent')
+  const w = new Wallet(stored())
+  assert.equal(await per(), w.money(10000))
+  await page.press('ArrowUp')
+  assert.equal(await page.eval('document.querySelector(".pl-reps").value'), '11')
+  assert.equal(await page.eval('document.activeElement.className'), 'field-input pl-reps', 'still typing in it')
+  assert.equal(await per(), w.money(9091))
+  await page.press('Enter')
+  const doc = await storedUntil(d => d.plans.some(p => p.name === 'Bike'), 'the plan')
+  const plan = doc.plans.find(p => p.name === 'Bike')
+  assert.deepEqual([plan.type, plan.targetCents, plan.startCents, plan.repetitions, plan.repeatKind, plan.startEpochDay], ['FIXED', 100000, 100000, 11, 'WEEKLY', today])
+
+  await page.waitFor(`!!document.querySelector('.pl-plan[data-plan="${plan.id}"]')`, 'its card')
+  await page.click(`.pl-plan[data-plan="${plan.id}"]`, { button: 'right' })
+  await page.waitFor('document.querySelector(".menu")', 'its menu')
+  await clickText('.menu-item', 'Delete')
+  await sheetOpen('.sheet')
+  assert.match(await page.eval('document.querySelector(".sheet").textContent'), /Its deposit history goes with it/)
+  await page.click('.sheet-foot .danger-solid')
+  await storedUntil(d => !d.plans.some(p => p.id === plan.id), 'deleted')
+  assert.deepEqual(page.errors, [])
+})
+
 let ruleId
 
 test('Recurring: a rule that starts in the past asks first; closing saves nothing, Record records the bills', async () => {

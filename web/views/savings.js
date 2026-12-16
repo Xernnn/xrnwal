@@ -231,10 +231,17 @@ function editView(id, type = null) {
   const amount = h('input', { class: 'pl-amount-input', type: 'text', inputmode: 'decimal', value: d.amount, placeholder: '0', 'aria-label': d.type === 'INCREMENT' ? 'Starting amount' : 'Target amount', autocomplete: 'off', maxlength: '24', 'data-focus': 'plan-amount', disabled: off, on: { input: ev => { d.amount = ev.target.value; render() } } })
   const note = h('textarea', { class: 'field-input pl-notes', placeholder: 'Notes', 'aria-label': 'Notes', rows: '3', maxlength: '500', 'data-focus': 'plan-note', disabled: off, on: { input: ev => { d.note = ev.target.value } } })
   note.value = d.note
-  const reps = h('input', { class: 'field-input pl-reps', type: 'number', min: '1', max: String(MAX_REPETITIONS), value: String(d.repetitions), 'aria-label': 'Repetitions', 'data-focus': 'plan-reps', disabled: off, on: {
+  // Text, not a number field, so the caret stays where it was as the figures beside it change.
+  const reps = h('input', { class: 'field-input pl-reps', type: 'text', inputmode: 'numeric', maxlength: '3', value: String(d.repetitions), 'aria-label': 'Repetitions', 'data-focus': 'plan-reps', autocomplete: 'off', disabled: off, on: {
     input: ev => {
-      const n = Math.trunc(Number(ev.target.value))
-      if (ev.target.value !== '' && Number.isFinite(n) && n >= 1) { d.repetitions = Math.min(n, MAX_REPETITIONS); render() }
+      const n = Number.parseInt(ev.target.value.replace(/\D/g, ''), 10)
+      if (n >= 1) { d.repetitions = Math.min(n, MAX_REPETITIONS); render() }
+    },
+    keydown: ev => {
+      if (ev.key !== 'ArrowUp' && ev.key !== 'ArrowDown') return
+      ev.preventDefault()
+      d.repetitions = Math.min(Math.max(d.repetitions + (ev.key === 'ArrowUp' ? 1 : -1), 1), MAX_REPETITIONS)
+      render()
     },
     change: () => render()
   } })
