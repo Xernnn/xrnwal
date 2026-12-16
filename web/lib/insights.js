@@ -142,7 +142,8 @@ export function niceStep(maximum) {
 /** The trend's scale: {step, rows, top} in whole units, at least five rows. */
 export function trendScale(points) {
   const maxUnits = Math.max(Math.max(0, ...points.map(p => p.cents)) / 100, 1)
-  const step = niceStep(maxUnits)
+  // Whole units at least: under a dollar the steps would all read 0.
+  const step = Math.max(niceStep(maxUnits), 1)
   const rows = Math.max(Math.ceil(maxUnits / step), 5)
   return { step, rows, top: step * rows }
 }
@@ -343,6 +344,11 @@ export function compact(cents) {
 
 // BigDecimal(value).setScale(1, HALF_UP): toFixed rounds the double's exact value the same way.
 const trimFigure = value => (value >= 100 ? String(Math.round(value)) : stripZeros(value.toFixed(1)))
+
+/** A scale's figure: compact, but a half under ten keeps its tenth ("2.5", not "3"). */
+export function tick(cents) {
+  return Math.abs(cents) < 10_00 && cents % 100 !== 0 ? stripZeros((cents / 100).toFixed(1)) : compact(cents)
+}
 
 /** The top of a scale from 0 just past [maximum] whose half is a round figure too: 4k, 5k, 3k. */
 export function scaleTop(maximum) {

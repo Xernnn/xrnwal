@@ -7,7 +7,7 @@ import { test } from 'node:test'
 import {
   average, averageUnits, axisFigure, budgetAt, categoryBills, compact, daily, dearestDay, elapsed, filterActive, fitLabel, fitLabels, flows,
   focusMonth, inRange, liveFilter, matchesFilter, mix, monthWindow, niceStep, pace, pointTitle, reportBills, running, scaleSpan, scaleTop, shade,
-  shadeCuts, thenAt, topBills, trend, trendScale, weekdayAverages
+  shadeCuts, thenAt, topBills, trend, trendScale, tick, weekdayAverages
 } from '../lib/insights.js'
 import { netWorth } from '../lib/networth.js'
 import { dayOf, monthOfYear, monthRange, periodRange, periodRules, ymd } from '../lib/periods.js'
@@ -213,7 +213,8 @@ test('the trend scale has five rows of a round step', () => {
   assert.equal(niceStep(1), 0.2)
   assert.equal(niceStep(54), 20)
   assert.equal(niceStep(1290), 500)
-  assert.deepEqual(trendScale([{ cents: 0 }]), { step: 0.2, rows: 5, top: 1 })
+  assert.deepEqual(trendScale([{ cents: 0 }]), { step: 1, rows: 5, top: 5 }, 'no spending still reads 0 to 5')
+  assert.deepEqual(trendScale([{ cents: 120 }]), { step: 1, rows: 5, top: 5 }, 'never steps of under a dollar')
   assert.deepEqual(trendScale([{ cents: 129_000 }, { cents: 500 }]), { step: 500, rows: 5, top: 2500 })
   assert.deepEqual(trendScale([{ cents: 540_000 }]), { step: 2000, rows: 5, top: 10000 })
   assert.deepEqual(trendScale([{ cents: 2_600_000 }]), { step: 10000, rows: 5, top: 50000 })
@@ -473,6 +474,10 @@ test('chart figures are short', () => {
   assert.equal(compact(115_000), '1.1k', "1.15 is a hair under, as BigDecimal reads the double")
   assert.equal(compact(125_000), '1.3k', 'halves round up')
   assert.equal(compact(0), '0')
+  assert.equal(tick(250), '2.5', 'a scale keeps its half under ten')
+  assert.equal(tick(500), '5')
+  assert.equal(tick(150_000), '1.5k')
+  assert.equal(tick(-250), '-2.5')
 })
 
 test("the made-up year's figures add up across the cards", () => {
