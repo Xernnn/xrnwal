@@ -64,3 +64,14 @@ body.dragging-now, body.dragging-now * { cursor: grabbing !important; -webkit-us
 .cat-icon-pick { display: grid; place-items: center; padding: 3px; border: 2.5px solid var(--accent); border-radius: 50%; background: none; }
 .cat-icon-pick:hover { filter: brightness(1.06); }
 .cat-name-input { max-width: 280px; text-align: center; }
+
+/* ---- Tags ---- */
+.tag-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px; }
+.tag-item { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 10px 16px; border: 0; text-align: left; -webkit-user-select: none; user-select: none; }
+.tag-item:hover { background: var(--variant); }
+.tag-chip.big { padding: 3px 11px; font-size: 13.5px; border-radius: 8px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tag-count { margin-left: auto; font-size: 13px; white-space: nowrap; }
+.tag-sheet .sheet-body { gap: 16px; }
+.tag-swatches .swatches { justify-content: space-between; grid-template-columns: repeat(6, 38px); }
+.tag-swatches .swatch { width: 38px; height: 38px; }
+.tag-preview { display: flex; justify-content: center; padding: 6px 0 2px; }
