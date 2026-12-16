@@ -190,6 +190,28 @@ phone or with the real data.
   `tools/fluent_icons.py` draws them lighter (OKLab lightness 0.40 to 0.70, colour strengthened),
   so every icon sits on the same circle with nothing special about it.
 
+## Laptop page (2026-12-16)
+
+Tested with made-up wallets only:
+
+- Every figure against the cases of the app's DomainTest, RolloverTest and AccountSideTest, ported to
+  the page's code (`web/test/`): money formats and parsing, keypad sums, accounting months with every
+  start day, weekend rule and belonging, balances with corrections, deposits and foreign currencies,
+  the amount fixed into a foreign account, budgets, rollover, rankings, search and Home's header.
+- Edits: a copy read and not edited is unchanged; each edit changes only its bill (and its tags);
+  new bills have every field the phone writes, in its order; Undo gives back the very same copy.
+- Against the real server: a write over the phone's copy, one after the phone wrote first (the edit
+  done again on the newer copy), an edit to a bill the phone deleted meanwhile (refused, nothing
+  written), a copy with numbers too large (never written), photos, and the xrnhub window's device
+  login. The phone, asking with the copy it had, is told the page's follows it.
+- In headless Chromium: signing in, adding a bill with typed sums and Enter, editing and Escape,
+  delete and Undo, a transfer with a fee, the figures on Home, Accounts, Reports and Budget against
+  the page's own sums, the device login opening on Home, and a newer copy shown read only. Screenshots
+  dark and light at the xrnhub window's size and narrow.
+
+Not yet tried: the real phone taking a copy the page wrote (the server tests and the page's tests
+cover what the phone checks), and the page in the xrnhub window itself.
+
 ## Still open
 
 - Paging against the build before it, on an emulator with both fully compiled: opening a bill and going

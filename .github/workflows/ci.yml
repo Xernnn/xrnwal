@@ -56,3 +56,18 @@ jobs:
           "$py" --version
           "$py" -m pip install --quiet bcrypt
           "$py" -m unittest server/test_xrnwal_sync.py server/test_deploy.py
+
+      # The laptop page's code runs in the xrnhub window's Chromium; its tests run on Node, against
+      # the real server on the Python 3.14 set up above (python3 on the path, with bcrypt). The
+      # browser suite drives the runner's own Google Chrome over the DevTools protocol.
+      - uses: actions/setup-node@v7
+        if: ${{ !cancelled() }}
+        with:
+          node-version: 24
+
+      - name: Page code tests, and the page in Chrome
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+        run: |
+          node --test web/test/*.test.mjs
+          XRNWAL_CHROME=/usr/bin/google-chrome node --test web/e2e/page.e2e.mjs

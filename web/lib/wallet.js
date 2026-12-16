@@ -1,0 +1,476 @@
+// The wallet's figures, worked out as the phone works them (app/.../data/Snapshot.kt and the
+// screens that read it): Home's month and days, account balances and net assets, the budget with
+// rollover, and Reports' category ranking. Every figure here must be the phone's to the cent.
+
+import { convert, moneyFormat, money as moneyText, plain as plainText, signed as signedText, currencySymbol, scaled, fromCents } from './money.js'
+import { browserOffset, inRange, localDay, localMinutes, monthRange, parseMonth, periodRules } from './periods.js'
+
+export const EXPENSE = 0
+export const INCOME = 1
+export const TRANSFER = 2
+export const ALL_LEDGERS = 0
+export const SAVINGS = 0
+export const CREDIT = 1
+
+/** The settings the page reads, with the phone's defaults for any a copy lacks. */
+export const DEFAULT_SETTINGS = {
+  accent: 0,
+  activeLedger: 0,
+  baseCurrency: 'AUD',
+  budgetEnabled: true,
+  showTagsOnCard: true,
+  startDay: 1,
+  weekendRule: 0,
+  belonging: 0,
+  carryover: true,
+  showBaseSymbol: true,
+  separators: 1,
+  decimals: 0,
+  firstDayOfWeek: 1,
+  cardStyle: 1,
+  showAccountOnCard: true,
+  expenseColor: 0xffff3b30,
+  incomeColor: 0xff00d639,
+  expenseArrowColor: 0xffff3b30,
+  incomeArrowColor: 0xff00d639,
+  arrowsReversed: false,
+  includeFuture: true,
+  lastAccountId: null,
+  homeLedger: 0,
+  rolloverFrom: null
+}
+
+const bySortThenId = (a, b) => (a.sort ?? 0) - (b.sort ?? 0) || a.id - b.id
+
+/** A bill with the phone's defaults filled in; the stored row stays as it was. */
+export function billOf(row) {
+  return {
+    id: row.id,
+    ledgerId: row.ledgerId,
+    type: row.type,
+    categoryId: row.categoryId ?? null,
+    accountId: row.accountId ?? null,
+    toAccountId: row.toAccountId ?? null,
+    amountCents: row.amountCents,
+    currency: row.currency,
+    rate: row.rate ?? 1,
+    feeCents: row.feeCents ?? 0,
+    toAmountCents: row.toAmountCents ?? null,
+    note: row.note ?? '',
+    photo: row.photo ?? null,
+    atMillis: row.atMillis,
+    inBudget: row.inBudget ?? true,
+    recurringId: row.recurringId ?? null,
+    offsetSeconds: row.offsetSeconds ?? browserOffset(row.atMillis)
+  }
+}
+
+/** What a bill is worth in the base currency, at the rate it was recorded at. */
+export const baseCents = bill => convert(bill.amountCents, bill.rate)
+export const billDay = bill => localDay(bill.atMillis, bill.offsetSeconds)
+export const billMinutes = bill => localMinutes(bill.atMillis, bill.offsetSeconds)
+
+/** The wallet in a document from the server, read as the phone reads it. */
+export class Wallet {
+  constructor(doc) {
+    let settings = {}
+    try {
+      settings = typeof doc.settings === 'string' ? JSON.parse(doc.settings) : {}
+    } catch {
+      settings = {}
+    }
+    this.settings = { ...DEFAULT_SETTINGS, ...(settings && typeof settings === 'object' ? settings : {}) }
+    const list = key => (Array.isArray(doc[key]) ? doc[key] : [])
+    this.ledgers = [...list('ledgers')].sort(bySortThenId)
+    this.accounts = [...list('accounts')].map(a => ({ kind: SAVINGS, icon: '💳', color: 0xff3a3a3f, currency: 'AUD', openingCents: 0, includeInTotal: true, archived: false, sort: 0, ...a })).sort(bySortThenId)
+    this.categories = [...list('categories')].map(c => ({ parentId: null, active: true, sort: 0, ...c })).sort(bySortThenId)
+    this.tags = [...list('tags')].map(t => ({ color: 0xffffb300, sort: 0, ...t })).sort(bySortThenId)
+    // As the phone's list: newest first, then the larger id.
+    this.bills = list('bills').map(billOf).sort((a, b) => b.atMillis - a.atMillis || b.id - a.id)
+    this.billTags = list('billTags')
+    this.budgets = list('budgets')
+    this.plans = list('plans')
+    this.deposits = list('deposits')
+    this.rates = [...list('rates')].sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0) || (a.code < b.code ? -1 : a.code > b.code ? 1 : 0))
+    this.adjustments = list('adjustments')
+    this.base = this.settings.baseCurrency
+    this.rules = periodRules(this.settings)
+    this.format = moneyFormat(this.settings.separators, this.settings.decimals)
+
+    this.ledgerById = new Map(this.ledgers.map(l => [l.id, l]))
+    this.accountById = new Map(this.accounts.map(a => [a.id, a]))
+    this.categoryById = new Map(this.categories.map(c => [c.id, c]))
+    this.tagById = new Map(this.tags.map(t => [t.id, t]))
+    this.billById = new Map(this.bills.map(b => [b.id, b]))
+    this.rateByCode = new Map(this.rates.map(r => [r.code, r.rate]))
+    this.tagsByBill = new Map()
+    for (const bt of this.billTags) {
+      if (!this.tagsByBill.has(bt.billId)) this.tagsByBill.set(bt.billId, [])
+      this.tagsByBill.get(bt.billId).push(bt.tagId)
+    }
+  }
+
+  // ---- names and lookups ----
+
+  rate(code) {
+    return code === this.base ? 1 : this.rateByCode.get(code) ?? 1
+  }
+
+  /** The rate a currency has here, or null for one with none (knownRate). */
+  knownRate(code) {
+    return code === this.base ? 1 : this.rateByCode.get(code) ?? null
+  }
+
+  tagIdsOf(billId) {
+    return this.tagsByBill.get(billId) ?? []
+  }
+
+  tagsOf(billId) {
+    return this.tagIdsOf(billId).map(id => this.tagById.get(id)).filter(Boolean)
+  }
+
+  categoryLabel(id) {
+    return this.categoryById.get(id)?.name ?? 'Uncategorised'
+  }
+
+  topCategory(id) {
+    const c = this.categoryById.get(id)
+    if (!c) return null
+    return (c.parentId !== null && this.categoryById.get(c.parentId)) || c
+  }
+
+  /** Home's ledger: the one the phone last showed (homeLedger), or every ledger. */
+  homeLedger() {
+    const id = this.settings.homeLedger
+    return id !== ALL_LEDGERS && this.ledgerById.has(id) ? id : ALL_LEDGERS
+  }
+
+  inLedger(ledgerId) {
+    return ledgerId === ALL_LEDGERS ? this.bills : this.bills.filter(b => b.ledgerId === ledgerId)
+  }
+
+  /** The ledger a new bill goes in: the one shown, else the first. */
+  newBillLedger(shown) {
+    if (shown !== ALL_LEDGERS && this.ledgerById.has(shown)) return shown
+    return this.ledgers[0]?.id ?? 0
+  }
+
+  /** The currencies a bill may be in: the base, then those with a rate. */
+  currencyChoices() {
+    return [this.base, ...this.rates.map(r => r.code).filter(c => c !== this.base)]
+  }
+
+  /** The account and currency a new bill starts on (billStart). */
+  billStart() {
+    const open = id => {
+      const a = id === null || id === undefined ? null : this.accountById.get(id)
+      return a && !a.archived ? a : null
+    }
+    let entered = null
+    for (const b of this.bills) {
+      if (b.accountId !== null && b.type !== TRANSFER && b.recurringId === null && (!entered || b.id > entered.id)) entered = b
+    }
+    const account = open(this.settings.lastAccountId) ?? open(entered?.accountId) ?? this.accounts.find(a => !a.archived) ?? null
+    return { accountId: account?.id ?? null, currency: account?.currency ?? this.base }
+  }
+
+  // ---- money as the owner writes it ----
+
+  symbol(code = this.base) {
+    return code === this.base && !this.settings.showBaseSymbol ? '' : currencySymbol(code)
+  }
+
+  money(cents, code = this.base) {
+    return moneyText(cents, this.symbol(code), this.format)
+  }
+
+  signed(cents, code = this.base) {
+    return signedText(cents, this.symbol(code), this.format)
+  }
+
+  plain(cents) {
+    return plainText(cents, this.format)
+  }
+
+  /** A signed figure with no symbol, as the budget's Carried line shows it. */
+  signedPlain(cents) {
+    return signedText(cents, '', this.format)
+  }
+
+  // ---- balances ----
+
+  inAccountCurrency(bill, account, cents) {
+    return bill.currency === account.currency ? cents : convert(convert(cents, bill.rate), 1.0 / this.rate(account.currency))
+  }
+
+  fixedAccountId(bill) {
+    return bill.type === TRANSFER ? bill.toAccountId : bill.accountId
+  }
+
+  landed(bill, account) {
+    return bill.currency === account.currency ? bill.amountCents : bill.toAmountCents ?? this.inAccountCurrency(bill, account, bill.amountCents)
+  }
+
+  /**
+   * What [bill] puts into an account in another currency, fixed as it is saved; null within one
+   * currency. [before] is the bill as stored: unchanged in kind, currency and account, it keeps the
+   * rate it was recorded at, its amount scaled.
+   */
+  fixedAmount(bill, before = null) {
+    const account = this.accountById.get(this.fixedAccountId(bill))
+    if (!account || account.currency === bill.currency) return null
+    const kept = before?.toAmountCents ?? null
+    if (kept !== null && before.type === bill.type && before.currency === bill.currency && this.fixedAccountId(before) === account.id && before.amountCents > 0) {
+      return scaled(kept, bill.amountCents, before.amountCents)
+    }
+    return this.inAccountCurrency(bill, account, bill.amountCents)
+  }
+
+  effectOn(bill, account) {
+    let total = 0
+    if (bill.type === EXPENSE) {
+      if (bill.accountId === account.id) total -= this.landed(bill, account)
+    } else if (bill.type === INCOME) {
+      if (bill.accountId === account.id) total += this.landed(bill, account)
+    } else if (bill.type === TRANSFER) {
+      if (bill.accountId === account.id) total -= this.inAccountCurrency(bill, account, bill.amountCents + bill.feeCents)
+      if (bill.toAccountId === account.id) total += this.landed(bill, account)
+    }
+    return total
+  }
+
+  inAccount(cents, plan, account) {
+    return cents === 0 || plan.currency === account.currency ? cents : convert(convert(cents, this.rate(plan.currency)), 1.0 / this.rate(account.currency))
+  }
+
+  depositsInto(account, afterMillis = null) {
+    let total = 0
+    for (const plan of this.plans) {
+      if (plan.accountId !== account.id) continue
+      const cents = this.deposits.filter(d => d.planId === plan.id && (afterMillis === null || d.atMillis > afterMillis)).reduce((s, d) => s + d.amountCents, 0)
+      total += this.inAccount(cents, plan, account)
+    }
+    return total
+  }
+
+  depositsOutOf(account, afterMillis = null) {
+    let total = 0
+    for (const plan of this.plans) {
+      const cents = this.deposits.filter(d => d.planId === plan.id && (d.fromAccountId ?? null) === account.id && (afterMillis === null || d.atMillis > afterMillis)).reduce((s, d) => s + d.amountCents, 0)
+      total += this.inAccount(cents, plan, account)
+    }
+    return total
+  }
+
+  adjustmentsOf(accountId) {
+    return this.adjustments.filter(a => a.accountId === accountId).sort((a, b) => b.atMillis - a.atMillis || b.id - a.id)
+  }
+
+  /** The opening balance and everything since, or the latest correction and what came after it. */
+  balance(account) {
+    const latest = this.adjustmentsOf(account.id)[0]
+    if (!latest) {
+      return (account.openingCents ?? 0) + this.bills.reduce((s, b) => s + this.effectOn(b, account), 0) + this.depositsInto(account) - this.depositsOutOf(account)
+    }
+    return latest.afterCents + this.bills.filter(b => b.atMillis > latest.atMillis).reduce((s, b) => s + this.effectOn(b, account), 0) +
+      this.depositsInto(account, latest.atMillis) - this.depositsOutOf(account, latest.atMillis)
+  }
+
+  balanceInBase(account) {
+    return convert(this.balance(account), this.rate(account.currency))
+  }
+
+  netAssets() {
+    let assets = 0
+    let debts = 0
+    for (const a of this.accounts) {
+      if (!a.includeInTotal || a.archived) continue
+      const value = this.balanceInBase(a)
+      if (a.kind === CREDIT || value < 0) debts += value
+      else assets += value
+    }
+    return { assets, debts, net: assets + debts }
+  }
+
+  /** Accounts as the Accounts page groups them. */
+  accountGroups() {
+    return [
+      ['Savings Account', this.accounts.filter(a => !a.archived && a.kind === SAVINGS)],
+      ['Credit Account', this.accounts.filter(a => !a.archived && a.kind === CREDIT)],
+      ['Archived', this.accounts.filter(a => a.archived)]
+    ].filter(([, list]) => list.length)
+  }
+
+  // ---- months ----
+
+  /** The bills Home, Reports and the budget count: future ones only with Include future bills on. */
+  counted(bills, today) {
+    return this.settings.includeFuture ? bills : bills.filter(b => billDay(b) <= today)
+  }
+
+  /** Home's page for one accounting month of [ledgerId]: its totals, balance and days. */
+  home(ym, ledgerId, today) {
+    const counted = this.counted(this.inLedger(ledgerId), today)
+    const range = monthRange(ym, this.rules)
+    const visible = counted.filter(b => inRange(billDay(b), range))
+    const t = totals(visible)
+    const balance = this.settings.carryover ? carriedBalance(counted, range.end) : t.income - t.expense
+    const byDay = new Map()
+    for (const b of visible) {
+      const d = billDay(b)
+      if (!byDay.has(d)) byDay.set(d, [])
+      byDay.get(d).push(b)
+    }
+    const days = [...byDay.keys()]
+    if (inRange(today, range) && !byDay.has(today)) days.push(today)
+    days.sort((a, b) => b - a)
+    return { range, ...t, balance, days: days.map(day => ({ day, bills: byDay.get(day) ?? [], ...totals(byDay.get(day) ?? []) })) }
+  }
+
+  /** Spending against [budgetCents] in month [ym] (Stats.budget), for one category or all. */
+  budget(ym, today, budgetCents, categoryId = null) {
+    const range = monthRange(ym, this.rules)
+    let spent = 0
+    for (const b of this.bills) {
+      if (b.type !== EXPENSE || !b.inBudget) continue
+      const day = billDay(b)
+      if (!inRange(day, range) || (!this.settings.includeFuture && day > today)) continue
+      if (categoryId !== null && b.categoryId !== categoryId && this.categoryById.get(b.categoryId)?.parentId !== categoryId) continue
+      spent += baseCents(b)
+    }
+    const daysLeft = inRange(today, range) ? range.end - today + 1 : 0
+    const remaining = Math.max(budgetCents - spent, 0)
+    return status(budgetCents, spent, daysLeft > 0 ? Math.trunc(remaining / daysLeft) : 0)
+  }
+
+  /** What months from rolloverFrom up to [ym] left of their budget, less what they overspent. */
+  carried(ym, today, budgetCents) {
+    const from = parseMonth(this.settings.rolloverFrom)
+    if (from === null || ym <= from) return 0
+    const range = { start: monthRange(from, this.rules).start, end: monthRange(ym - 1, this.rules).end }
+    let spent = 0
+    for (const b of this.bills) {
+      if (b.type !== EXPENSE || !b.inBudget) continue
+      const day = billDay(b)
+      if (!inRange(day, range) || (!this.settings.includeFuture && day > today)) continue
+      spent += baseCents(b)
+    }
+    return budgetCents * (ym - from) - spent
+  }
+
+  /** The month's budget as Home and the Budget page show it, or null with Budget off or none set. */
+  overall(ym, today) {
+    const set = this.budgets.find(b => (b.categoryId ?? null) === null)?.amountCents ?? 0
+    if (!this.settings.budgetEnabled || set <= 0) return null
+    const carry = this.carried(ym, today, set)
+    const s = this.budget(ym, today, set + carry)
+    return status(s.budgetCents, s.spentCents, s.dailyAverageCents, carry)
+  }
+
+  /** The category budgets, each against its month. */
+  categoryBudgets(ym, today) {
+    return this.budgets.filter(b => (b.categoryId ?? null) !== null).map(b => ({
+      budget: b,
+      category: this.categoryById.get(b.categoryId) ?? null,
+      status: this.budget(ym, today, b.amountCents, b.categoryId)
+    }))
+  }
+
+  /** Reports' bills for month [ym]: every ledger, or those of [ledgers], counted as Home counts. */
+  reportBills(ym, today, ledgers = []) {
+    const range = monthRange(ym, this.rules)
+    const picked = ledgers.length ? this.bills.filter(b => ledgers.includes(b.ledgerId)) : this.bills
+    return this.counted(picked, today).filter(b => inRange(billDay(b), range))
+  }
+
+  /** Spending or income by category, largest first; [topLevel] folds subcategories into their parent. */
+  ranking(bills, type, topLevel = true) {
+    const matching = bills.filter(b => b.type === type)
+    const total = matching.reduce((s, b) => s + baseCents(b), 0)
+    const groups = new Map()
+    for (const b of matching) {
+      const c = topLevel ? this.topCategory(b.categoryId) : this.categoryById.get(b.categoryId)
+      const key = c?.id ?? null
+      if (!groups.has(key)) groups.set(key, [])
+      groups.get(key).push(b)
+    }
+    const ranks = [...groups].map(([id, group]) => {
+      const cents = group.reduce((s, b) => s + baseCents(b), 0)
+      return { category: this.categoryById.get(id) ?? null, cents, share: total === 0 ? 0 : (cents * 100.0) / total, count: group.length }
+    })
+    // sortedByDescending is stable: equal sums keep the order their first bills came in.
+    return ranks.map((r, i) => [r, i]).sort((a, b) => b[0].cents - a[0].cents || a[1] - b[1]).map(([r]) => r)
+  }
+
+  // ---- search ----
+
+  /** The bills any of the words in [text] hits: category, its parent, note, tags or amount. */
+  search(text) {
+    const terms = searchTerms(text)
+    if (!terms.length) return []
+    return this.bills.filter(b => {
+      const amount = fromCents(b.amountCents).stripped().plain()
+      const hay = [this.categoryLabel(b.categoryId), this.topCategory(b.categoryId)?.name ?? '', b.note, ...this.tagsOf(b.id).map(t => t.name), amount, amount.replace('.', ',')]
+        .map(s => s.toLowerCase())
+      return terms.some(t => hay.some(h => h.includes(t)))
+    })
+  }
+}
+
+export function totals(bills) {
+  let expense = 0
+  let income = 0
+  for (const b of bills) {
+    if (b.type === EXPENSE) expense += baseCents(b)
+    else if (b.type === INCOME) income += baseCents(b)
+  }
+  return { expense, income }
+}
+
+/** Income less expenses for everything up to [end]. */
+export function carriedBalance(bills, end) {
+  const t = totals(bills.filter(b => billDay(b) <= end))
+  return t.income - t.expense
+}
+
+function status(budgetCents, spentCents, dailyAverageCents, carriedCents = 0) {
+  const remainingCents = budgetCents - spentCents
+  return {
+    budgetCents,
+    spentCents,
+    dailyAverageCents,
+    carriedCents,
+    setCents: budgetCents - carriedCents,
+    remainingCents,
+    remainingPercent: budgetCents <= 0 ? 0 : Math.trunc((Math.max(remainingCents, 0) * 100) / budgetCents)
+  }
+}
+
+/** The face over a budget's ring: plenty left, some, little, none, over. */
+export function budgetFace(remainingCents, remainingPercent) {
+  if (remainingCents < 0) return '😱'
+  if (remainingPercent >= 60) return '😄'
+  if (remainingPercent >= 30) return '🙂'
+  if (remainingPercent > 0) return '😐'
+  return '😟'
+}
+
+/** Search's words: split at commas not between digits, lower case, "12.50" read as "12.5". */
+export function searchTerms(text) {
+  return String(text)
+    .split(/，|(?<!\d),|,(?!\d)/)
+    .map(t => t.trim().toLowerCase())
+    .filter(Boolean)
+    .map(t => (/^\d+[.,]\d0$/.test(t) ? t.replace(/0+$/, '').replace(/[.,]+$/, '') : t))
+}
+
+export const billCount = n => (n === 1 ? '1 bill' : `${n} bills`)
+
+/** An ARGB colour as the phone stores it, as CSS. */
+export function argb(value, alpha = null) {
+  const v = Number(value) >>> 0
+  const a = alpha ?? ((v >>> 24) & 0xff) / 255
+  return `rgba(${(v >>> 16) & 0xff}, ${(v >>> 8) & 0xff}, ${v & 0xff}, ${Math.round(a * 1000) / 1000})`
+}
+
+export { billMinutes as minutesOf }

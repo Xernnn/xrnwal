@@ -1,5 +1,6 @@
 The colour icons in app/src/main/res/drawable/fe_*.xml are made from Fluent Emoji (Flat),
-https://github.com/microsoft/fluentui-emoji, by tools/fluent_icons.py.
+https://github.com/microsoft/fluentui-emoji, by tools/fluent_icons.py. The laptop page's copy of
+them, web/lib/fluent.js, is made from those by tools/web_icons.py.
 
 MIT License
 

@@ -5,9 +5,9 @@ One JSON document per user (the app's backup format, with each bill's photo name
 and the app lock left out) plus the photos themselves. A phone sends the whole document after a
 change, with If-Match, so a phone that never synced (or was reinstalled) can't wipe the copy here
 by accident: it has to take this copy, or say on purpose that its own replaces it (If-Match: *).
-Made to run on a small home server next to Radicale, published under a path (/xrnwal) by a
-reverse proxy such as Tailscale Funnel, which may or may not strip that prefix. Standard library
-only, plus `bcrypt` to read an htpasswd file, so the calendar password is the sync password.
+Made to run on a small home server beside the other xrn sync services, published under a path
+(/xrnwal) by a reverse proxy such as Tailscale Funnel, which may or may not strip that prefix.
+Standard library only, plus `bcrypt` to read the htpasswd file the xrn sync services share.
 
     GET  /state               200, the document; ETag: "<version>" (0 while there is none)
                               If-None-Match: "<version>" -> 304 when unchanged
@@ -22,7 +22,16 @@ only, plus `bcrypt` to read an htpasswd file, so the calendar password is the sy
     PUT  /photos/<name>       a photo's bytes
     GET  /photos/<name>       a photo
     GET  /health              200 "ok", no login (for monitoring)
+    POST   /api/session       with Basic auth: the laptop page's login cookie (a device token can't
+                              make one)
+    DELETE /api/session       signs that cookie out here and on every server that takes it
+    GET  /, /app.js, ...      the laptop page, from --web (no login; the data needs one)
     HEAD                      any GET above, answered without its body
+
+The laptop page sends X-Xrn-Client with every call and signs in with the cookie the other
+home-server pages share (xrn_session, signed with session.key beside the users file), so a window
+that holds it opens the page signed in. It reads and writes the same /state and /photos as the
+phone, by the same rules; a 401 to it has no WWW-Authenticate, so the browser asks nothing itself.
 
 /state answers carry X-Content-SHA256, the hash of the body as it was sent. When an upload's answer
 is lost the phone is left a version behind what it sent, and its next write gets a 412. Comparing
@@ -48,6 +57,8 @@ of each day in daily/ for KEEP_DAYS. A photo goes once none of those name it any
 """
 import argparse
 import base64
+import fcntl
+import gzip
 import hashlib
 import hmac
 import ipaddress
@@ -98,8 +109,28 @@ SECURITY_HEADERS = {
     "X-Content-Type-Options": "nosniff",
     "X-Frame-Options": "DENY",
     "Referrer-Policy": "no-referrer",
-    "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'",
 }
+DATA_POLICY = "default-src 'none'; frame-ancestors 'none'"
+# The laptop page: its own files only, no inline script, and no HTML from strings (Trusted Types),
+# since the wallet lives in its memory and every page on this host shares its origin. Photos come
+# as blob: addresses, fetched with the login header.
+PAGE_POLICY = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; "
+               "font-src 'self'; connect-src 'self'; manifest-src 'self'; base-uri 'none'; "
+               "form-action 'none'; frame-ancestors 'none'; require-trusted-types-for 'script'")
+SESSION_COOKIE = "xrn_session"
+SESSION_S = 30 * 86400
+# The page's files, by extension; anything else in --web isn't served.
+WEB_TYPES = {
+    ".html": "text/html; charset=utf-8",
+    ".js": "text/javascript; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".svg": "image/svg+xml; charset=utf-8",
+    ".json": "application/json; charset=utf-8",
+    ".woff2": "font/woff2",
+    ".png": "image/png",
+    ".txt": "text/plain; charset=utf-8",
+}
+STATIC_SETTLE_NS = 2 * 10**9  # a file changed this recently may still be being written: not cached
 
 args = None
 lock = threading.Lock()  # state.json, history/ and daily/
@@ -111,6 +142,11 @@ failures = {}  # client address -> (monotonic time, user name tried) of its rece
 checking = {}  # client address -> how many of its logins are being checked right now
 pruned = {}  # user -> time.monotonic() of the last photo sweep
 devices = None  # DeviceTokens, made on first use: see device_tokens()
+session_key = b""  # signs the page's login cookies; see load_session_key()
+signed_out_lock = threading.Lock()
+signed_out_seen = None  # the signed-out.json (path, inode, mtime, size) signed_out_list was read from
+signed_out_list = {}  # sha256 of a signed-out cookie -> when it would have run out
+static_files = {}  # path -> ((inode, mtime_ns, size), bytes, etag)
 
 
 def users_mtime():
@@ -173,6 +209,180 @@ def check_login(header):
     except (OSError, ValueError):
         pass
     return None
+
+
+# ---- page logins ------------------------------------------------------------------------------
+# The same block is in every xrn sync server whose page signs in with the shared cookie.
+
+def load_session_key():
+    """The key that signs login cookies: random, made on first start next to the users file, so
+    every server reading that file takes the others' cookies."""
+    path = os.path.join(os.path.dirname(args.users), "session.key")
+    try:
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    except FileExistsError:
+        pass
+    else:
+        with os.fdopen(fd, "wb") as f:
+            f.write(os.urandom(32))
+    for _ in range(50):  # another server may be writing it this very moment
+        with open(path, "rb") as f:
+            key = f.read()
+        if len(key) >= 32:
+            return key
+        time.sleep(0.1)
+    raise SystemExit(f"{path} is too short to sign with")
+
+
+def password_tag(user):
+    """A fingerprint of [user]'s password hash, so a new password ends the old sessions."""
+    try:
+        with open(args.users, encoding="utf-8") as f:
+            for line in f:
+                name, _, hashed = line.strip().partition(":")
+                if name == user and hashed:
+                    return hashlib.sha256(hashed.encode()).hexdigest()
+    except OSError:
+        pass
+    return None
+
+
+def session_mac(body, tag):
+    return hmac.new(session_key, f"{body}|{tag}".encode(), hashlib.sha256).hexdigest()
+
+
+def signed_out_path():
+    """The cookies signed out on any server sharing the users file and session.key:
+    {sha256 of the cookie: when it would have run out}, beside them."""
+    return os.path.join(os.path.dirname(args.users), "signed-out.json")
+
+
+def read_signed_out(path):
+    """signed-out.json's list: {} with no file, None (and a line in the log) for one that can't be read."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            doc = json.load(f)
+        if not isinstance(doc, dict):
+            raise ValueError("not a JSON object")
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError, RecursionError) as e:  # ValueError: also bad UTF-8
+        sys.stderr.write(f"{path} can't be read, so the sign-outs read before it hold: {e}\n")
+        return None
+    return {k: v for k, v in doc.items() if isinstance(k, str) and isinstance(v, (int, float))}
+
+
+def signed_out():
+    """The list as the file has it now, read again only when it has changed; a file that can't be
+    read keeps the last list."""
+    global signed_out_seen, signed_out_list
+    path = signed_out_path()
+    try:
+        st = os.stat(path)
+        now = (path, st.st_ino, st.st_mtime_ns, st.st_size)
+    except FileNotFoundError:
+        now = (path, None)
+    except OSError as e:
+        now = (path, "unreadable", e.errno)
+    with signed_out_lock:
+        if now != signed_out_seen:
+            signed_out_seen = now
+            listed = {} if now[1] is None else read_signed_out(path)
+            if listed is not None:
+                signed_out_list = listed
+        return signed_out_list
+
+
+def sign_out(token):
+    """Puts a cookie on the list, dropping what has run out, under an flock on signed-out.json.lock
+    with the file read again inside it, written whole to a new file that takes the old one's place."""
+    global signed_out_seen, signed_out_list
+    path = signed_out_path()
+    lock = os.open(f"{path}.lock", os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        listed = read_signed_out(path)
+        if listed is None:
+            listed = dict(signed_out_list)
+        listed[hashlib.sha256(token.encode()).hexdigest()] = int(token.split(".")[1])
+        now = time.time()
+        kept = {k: v for k, v in listed.items() if v >= now}  # run out: refused anyway
+        tmp = f"{path}.{os.getpid()}.{threading.get_ident()}.tmp"
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(kept, f, separators=(",", ":"))
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+        st = os.stat(path)
+        with signed_out_lock:
+            signed_out_seen, signed_out_list = (path, st.st_ino, st.st_mtime_ns, st.st_size), kept
+    finally:
+        os.close(lock)  # and with it the flock
+
+
+def make_session(user):
+    """A login cookie's value for [user]: who, until when, and a signature over both. One made in
+    the second the same one was signed out would be that cookie, so it runs out a second later."""
+    who = base64.urlsafe_b64encode(user.encode()).decode().rstrip("=")
+    tag = password_tag(user)
+    expires = int(time.time()) + SESSION_S
+    listed = signed_out()
+    while True:
+        body = f"{who}.{expires}"
+        token = f"{body}.{session_mac(body, tag)}"
+        if hashlib.sha256(token.encode()).hexdigest() not in listed:
+            return token
+        expires += 1
+
+
+def session_token(cookie_header):
+    token = ""
+    for part in (cookie_header or "").split(";"):
+        name, _, value = part.strip().partition("=")
+        if name == SESSION_COOKIE:
+            token = value
+    return token
+
+
+def check_session(cookie_header):
+    """The user a request's login cookie names, if it's ours, unexpired, not signed out and the
+    password unchanged."""
+    token = session_token(cookie_header)
+    try:
+        who, expires, mac = token.split(".")
+        user = base64.urlsafe_b64decode(who + "=" * (-len(who) % 4)).decode("utf-8")
+        if int(expires) < time.time():
+            return None
+    except ValueError:  # also a bad base64 or UTF-8
+        return None
+    if not USER_NAME.fullmatch(user):
+        return None
+    if hashlib.sha256(token.encode()).hexdigest() in signed_out():
+        return None
+    tag = password_tag(user)
+    if tag is None:
+        return None
+    try:
+        return user if hmac.compare_digest(session_mac(f"{who}.{expires}", tag), mac) else None
+    except TypeError:  # a mac that isn't ASCII
+        return None
+
+
+def end_session(cookie_header):
+    user = check_session(cookie_header)
+    if not user:
+        return None
+    try:
+        sign_out(session_token(cookie_header))
+    except OSError as e:
+        sys.stderr.write(f"sign-out not kept: {e!r}\n")
+    return user
+
+
+def session_cookie(value, max_age):
+    # Path=/: the other home-server pages share this sign-in.
+    return f"{SESSION_COOKIE}={value}; Path=/; Max-Age={max_age}; HttpOnly; Secure; SameSite=Strict"
 
 
 # ---- device logins ----------------------------------------------------------------------------
@@ -690,13 +900,22 @@ class Handler(BaseHTTPRequestHandler):
                 return path[len(prefix):] or "/"
         return path
 
-    def send(self, code, body=b"", ctype="text/plain; charset=utf-8", headers=None):
+    def send(self, code, body=b"", ctype="text/plain; charset=utf-8", headers=None, policy=DATA_POLICY):
         if isinstance(body, str):
             body = body.encode()
+        headers = {"Cache-Control": "no-store", **(headers or {})}
+        # Gzipped for the page only (its files, and what it asks with X-Xrn-Client): the phone's
+        # answers stay byte for byte as they were.
+        if (policy == PAGE_POLICY or self.headers.get("X-Xrn-Client")) and len(body) > 1024 \
+                and ctype.startswith(("text/", "application/json", "image/svg")) \
+                and "gzip" in (self.headers.get("Accept-Encoding") or ""):
+            body = gzip.compress(body, 6)
+            headers["Content-Encoding"] = "gzip"
+            headers["Vary"] = "Accept-Encoding"
         self.send_response(code)
-        self.send_header("Cache-Control", "no-store")
         for k, v in SECURITY_HEADERS.items():
             self.send_header(k, v)
+        self.send_header("Content-Security-Policy", policy)
         if code != 304:
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(body)))
@@ -704,7 +923,7 @@ class Handler(BaseHTTPRequestHandler):
             # What this takes in a request body (RFC 7694): a phone sends its copy gzipped only
             # to a server that says so, as one from before would refuse it.
             self.send_header("Accept-Encoding", "gzip")
-        for k, v in (headers or {}).items():
+        for k, v in headers.items():
             self.send_header(k, v)
         self.end_headers()
         if self.command != "HEAD" and code != 304:
@@ -723,6 +942,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Cache-Control", "no-store")
             for k, v in SECURITY_HEADERS.items():
                 self.send_header(k, v)
+            self.send_header("Content-Security-Policy", DATA_POLICY)
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(size))
             self.end_headers()
@@ -764,6 +984,12 @@ class Handler(BaseHTTPRequestHandler):
         return out
 
     def login(self):
+        # The page: its login cookie, with the header another site's page couldn't add.
+        if not self.headers.get("Authorization") and self.headers.get("X-Xrn-Client"):
+            user = check_session(self.headers.get("Cookie"))
+            if not user:
+                self.send(401, "login required")
+            return user
         addr = client_address(self)
         header = self.headers.get("Authorization")
         if not (reserve_guess(addr) if header else not locked_out(addr)):
@@ -795,7 +1021,9 @@ class Handler(BaseHTTPRequestHandler):
         if not user:
             if header:  # a request with none guessed nothing, and needn't hold a thread for it
                 time.sleep(FAIL_DELAY_S)
-            self.send(401, "login required", headers={"WWW-Authenticate": 'Basic realm="xrnwal"'})
+            # The page asks for the password itself: the browser's own box would come up over it.
+            challenge = {} if self.headers.get("X-Xrn-Client") else {"WWW-Authenticate": 'Basic realm="xrnwal"'}
+            self.send(401, "login required", headers=challenge)
             return None
         return user
 
@@ -804,7 +1032,9 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/health":
             return self.send(200, "ok")
         known = path in ("/state", "/photos", "/versions")
-        if not known and not path.startswith(("/photos/", "/versions/")):
+        if not known and not path.startswith(("/photos/", "/versions/", "/api/")):
+            return self.static(path)
+        if path.startswith("/api/"):
             return self.send(404, "not found")
         user = self.login()
         if not user:
@@ -897,6 +1127,51 @@ class Handler(BaseHTTPRequestHandler):
         self.send(200, '{"ok":true}', "application/json", doc_headers(doc))
         prune_photos(user)
 
+    def do_POST(self):
+        if self.route() != "/api/session":
+            return self.send(404, "not found")
+        # Only a password signs in: a cookie can't be stretched into a new one, and a device token
+        # can't become a cookie, which every page here would take for 30 days.
+        if not (self.headers.get("Authorization") or "").startswith("Basic "):
+            return self.send(401, "login required")
+        user = self.login()
+        if user:
+            self.send(200, '{"ok":true}', "application/json",
+                      {"Set-Cookie": session_cookie(make_session(user), SESSION_S)})
+
+    def do_DELETE(self):
+        if self.route() != "/api/session":
+            return self.send(404, "not found")
+        end_session(self.headers.get("Cookie"))
+        self.send(200, '{"ok":true}', "application/json", {"Set-Cookie": session_cookie("", 0)})
+
+    def static(self, path):
+        """The laptop page's files: no login (the wallet itself needs one), revalidated each time
+        but for the fonts, which never change under one name."""
+        if path in ("", "/"):
+            path = "/index.html"
+        name = os.path.normpath(path.lstrip("/"))
+        web = getattr(args, "web", None) or ""
+        file = os.path.join(web, name)
+        ctype = WEB_TYPES.get(os.path.splitext(name)[1].lower())
+        if not web or not ctype or name.startswith((".", "/")) or "/." in name or not os.path.isfile(file):
+            return self.send(404, "not found")
+        st = os.stat(file)
+        key = (st.st_ino, st.st_mtime_ns, st.st_size)
+        hit = static_files.get(file)
+        if not hit or hit[0] != key:
+            with open(file, "rb") as f:
+                data = f.read()
+            hit = (key, data, '"' + hashlib.sha256(data).hexdigest()[:32] + '"')
+            if time.time_ns() - st.st_mtime_ns >= STATIC_SETTLE_NS:
+                static_files[file] = hit
+        _, data, tag = hit
+        cache = "public, max-age=2592000" if name.startswith("fonts/") else "no-cache"
+        headers = {"ETag": tag, "Cache-Control": cache, "Vary": "Accept-Encoding"}
+        if tag in (self.headers.get("If-None-Match") or ""):
+            return self.send(304, headers=headers, policy=PAGE_POLICY)
+        self.send(200, data, ctype, headers, policy=PAGE_POLICY)
+
     def put_photo(self, user, name):
         if not PHOTO_NAME.fullmatch(name) or ".." in name:
             return self.send(400, "bad photo name")
@@ -935,16 +1210,22 @@ class Server(ThreadingHTTPServer):
     request_queue_size = 128
 
 
-def main():
-    global args
+def main(argv=None):
+    global args, session_key
+    # Photos, copies and the session key are the owner's alone, whatever umask runit started with.
+    os.umask(0o077)
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=5237)
     p.add_argument("--data", required=True, help="where the documents and photos live")
     p.add_argument("--users", required=True, help="htpasswd file with bcrypt hashes")
-    args = p.parse_args()
+    p.add_argument("--web", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "web"),
+                   help="the laptop page's folder")
+    args = p.parse_args(argv)
     args.data = os.path.expanduser(args.data)
     args.users = os.path.expanduser(args.users)
+    args.web = os.path.abspath(os.path.expanduser(args.web))
+    session_key = load_session_key()
     srv = Server((args.host, args.port), Handler)
     sys.stderr.write(f"xrnwal-sync on http://{args.host}:{args.port}, data in {args.data}\n")
     srv.serve_forever()

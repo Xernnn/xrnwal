@@ -13,6 +13,8 @@ import os
 import shutil
 import socket
 import struct
+import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -60,7 +62,15 @@ class SyncServerTest(unittest.TestCase):
             for name in ("owner", "other"):
                 f.write(f"{name}:" + bcrypt.hashpw(RIGHT.encode(), bcrypt.gensalt(4)).decode() + "\n")
         self.data = os.path.join(self.tmp.name, "data")
-        srv.args = type("Args", (), {"data": self.data, "users": users})()
+        self.web = os.path.join(self.tmp.name, "web")
+        os.makedirs(os.path.join(self.web, "fonts"))
+        for name, body in (("index.html", "<!DOCTYPE html><title>wallet page</title>"), ("app.js", "export {}\n"),
+                           ("fonts/Sans.woff2", "wOF2"), (".hidden", "no"), ("notes.py", "no")):
+            with open(os.path.join(self.web, name), "w") as f:
+                f.write(body)
+        srv.args = type("Args", (), {"data": self.data, "users": users, "web": self.web})()
+        srv.session_key = srv.load_session_key()
+        srv.static_files.clear()
         srv.FAIL_DELAY_S = 0
         srv.failures.clear()
         srv.checking.clear()
@@ -846,6 +856,238 @@ class SyncServerTest(unittest.TestCase):
         self.assertIn("/state", log.getvalue())
         for secret in (token[16:], wrong[16:]):
             self.assertNotIn(secret, log.getvalue())
+
+    # ---- the laptop page: its files, its sign-in cookie, and the phone answered as before -----
+
+    WEB = {"X-Xrn-Client": "xrnwal-web"}
+
+    def sign_in(self, user="owner"):
+        status, _, headers = self.call("POST", "/xrnwal/api/session", headers=self.WEB, user=user)
+        self.assertEqual(200, status)
+        return headers["Set-Cookie"].split(";")[0]
+
+    def as_page(self, cookie):
+        return {**self.WEB, "Cookie": cookie if "=" in cookie else f"{srv.SESSION_COOKIE}={cookie}"}
+
+    def shared_list(self):
+        return os.path.join(os.path.dirname(srv.args.users), "signed-out.json")
+
+    def test_the_page_needs_no_login_and_carries_the_strict_policy(self):
+        status, body, headers = self.call("GET", "/xrnwal/", password=None)
+        self.assertEqual(200, status)
+        self.assertIn(b"wallet page", body)
+        self.assertEqual("text/html; charset=utf-8", headers["Content-Type"])
+        self.assertEqual("no-cache", headers["Cache-Control"])
+        policy = headers["Content-Security-Policy"]
+        self.assertEqual(srv.PAGE_POLICY, policy)
+        self.assertIn("require-trusted-types-for 'script'", policy)
+        self.assertIn("script-src 'self';", policy)
+        self.assertNotIn("unsafe", policy)
+        self.assertEqual(304, self.call("GET", "/", headers={"If-None-Match": headers["ETag"]}, password=None)[0])
+        status, _, headers = self.call("GET", "/xrnwal/app.js", password=None)
+        self.assertEqual((200, "text/javascript; charset=utf-8"), (status, headers["Content-Type"]))
+        status, _, headers = self.call("GET", "/xrnwal/fonts/Sans.woff2", password=None)
+        self.assertEqual((200, "font/woff2", "public, max-age=2592000"),
+                         (status, headers["Content-Type"], headers["Cache-Control"]))
+        for path in ("/xrnwal/.hidden", "/notes.py", "/nothing.js", "/xrnwal/../users", "/%2e%2e/users",
+                     "/xrnwal/fonts/../../users", "/api/session"):
+            self.assertEqual(404, self.call("GET", path, password=None)[0], path)
+
+    def test_without_a_page_folder_there_is_no_page_and_the_phone_still_syncs(self):
+        srv.args.web = None
+        self.assertEqual(404, self.call("GET", "/", password=None)[0])
+        self.assertEqual(200, self.put(document("Lunch"), '"0"')[0])
+
+    def test_data_answers_keep_their_own_policy_and_are_never_kept(self):
+        self.put(document("a"), '"0"')
+        self.call("PUT", "/photos/a.jpg", b"\xff\xd8bytes", raw=True)
+        for path in ("/state", "/photos/a.jpg", "/versions"):
+            status, _, headers = self.call("GET", path)
+            self.assertEqual(200, status, path)
+            self.assertEqual(srv.DATA_POLICY, headers["Content-Security-Policy"], path)
+            self.assertEqual("no-store", headers["Cache-Control"], path)
+            for header, value in (("X-Frame-Options", "DENY"), ("X-Content-Type-Options", "nosniff"),
+                                  ("Referrer-Policy", "no-referrer")):
+                self.assertEqual(value, headers[header], (path, header))
+
+    def test_the_page_signs_in_with_a_cookie_scripts_cannot_read(self):
+        status, _, headers = self.call("POST", "/xrnwal/api/session", headers=self.WEB)
+        self.assertEqual(200, status)
+        set_cookie = headers["Set-Cookie"]
+        for flag in ("HttpOnly", "Secure", "SameSite=Strict", "Path=/", f"Max-Age={srv.SESSION_S}"):
+            self.assertIn(flag, set_cookie)
+        cookie = set_cookie.split(";")[0]
+        page = self.as_page(cookie)
+        # The cookie reads and writes the wallet and its photos as the password does.
+        status, body, headers = self.call("GET", "/state", headers=page, password=None)
+        self.assertEqual((200, {}, '"0"'), (status, json.loads(body), headers["ETag"]))
+        self.assertEqual(200, self.call("PUT", "/xrnwal/state", document("From the page"),
+                                        {**page, "If-Match": '"0"'}, password=None)[0])
+        self.call("PUT", "/photos/a.jpg", b"\xff\xd8bytes", raw=True)
+        self.assertEqual(b"\xff\xd8bytes", self.call("GET", "/photos/a.jpg", headers=page, password=None)[1])
+        self.assertEqual("From the page", json.loads(self.call("GET", "/state")[1])["bills"][0]["note"])
+        # Without the page's header another site's page could have the browser send it.
+        self.assertEqual(401, self.call("GET", "/state", headers={"Cookie": cookie}, password=None)[0])
+        who, expires, mac = cookie.partition("=")[2].split(".")
+        for bad in (f"{who}.{int(expires) + 1}.{mac}", f"{who}.{expires}.{'0' * 64}", "junk", ""):
+            self.assertEqual(401, self.call("GET", "/state", headers=self.as_page(bad), password=None)[0], bad)
+        self.assertIsNone(srv.check_session(f"{srv.SESSION_COOKIE}={who}.{expires}.éé"))
+        # Only a password makes one: not a cookie, not a wrong password.
+        self.assertEqual(401, self.call("POST", "/api/session", headers=page, password=None)[0])
+        status, _, headers = self.call("POST", "/api/session", headers=self.WEB, password="wrong")
+        self.assertEqual(401, status)
+        self.assertIsNone(headers["Set-Cookie"])
+        # Signing out ends it.
+        status, _, headers = self.call("DELETE", "/xrnwal/api/session", headers=page, password=None)
+        self.assertEqual(200, status)
+        self.assertIn("Max-Age=0", headers["Set-Cookie"])
+        self.assertEqual(401, self.call("GET", "/state", headers=page, password=None)[0])
+
+    def test_each_cookie_is_its_users_own(self):
+        cookie = self.sign_in("other")
+        self.put(document("Owner's"), '"0"')
+        status, body, _ = self.call("GET", "/state", headers=self.as_page(cookie), password=None)
+        self.assertEqual((200, {}), (status, json.loads(body)))
+
+    def test_a_new_password_ends_the_old_cookies(self):
+        import bcrypt
+
+        cookie = self.sign_in()
+        self.assertEqual(200, self.call("GET", "/state", headers=self.as_page(cookie), password=None)[0])
+        with open(srv.args.users, "w") as f:
+            f.write("owner:" + bcrypt.hashpw(b"changed", bcrypt.gensalt(4)).decode() + "\n")
+        self.assertEqual(401, self.call("GET", "/state", headers=self.as_page(cookie), password=None)[0])
+
+    def test_a_cookie_another_server_made_with_the_shared_key_signs_in_here(self):
+        # session.key sits beside the users file: whichever server started first made it.
+        key = os.path.join(os.path.dirname(srv.args.users), "session.key")
+        with open(key, "rb") as f:
+            self.assertEqual(f.read(), srv.load_session_key())
+        self.assertEqual(0o600, os.stat(key).st_mode & 0o777)
+        made_elsewhere = srv.make_session("owner")
+        self.assertEqual(200, self.call("GET", "/state", headers=self.as_page(made_elsewhere), password=None)[0])
+
+    def test_a_cookie_signed_out_on_another_server_is_refused_here(self):
+        cookie = self.sign_in().partition("=")[2]
+        self.assertEqual(200, self.call("GET", "/state", headers=self.as_page(cookie), password=None)[0])
+        with open(self.shared_list() + ".test", "w") as f:
+            json.dump({hashlib.sha256(cookie.encode()).hexdigest(): int(cookie.split(".")[1])}, f)
+        os.replace(self.shared_list() + ".test", self.shared_list())
+        self.assertEqual(401, self.call("GET", "/state", headers=self.as_page(cookie), password=None)[0])
+        self.assertEqual(200, self.call("GET", "/state")[0], "the phone's password still works")
+
+    def test_signing_out_here_goes_on_the_shared_list_which_is_private(self):
+        cookie = self.sign_in().partition("=")[2]
+        self.assertEqual(200, self.call("DELETE", "/api/session", headers=self.as_page(cookie), password=None)[0])
+        with open(self.shared_list()) as f:
+            listed = json.load(f)
+        self.assertEqual(int(cookie.split(".")[1]), listed[hashlib.sha256(cookie.encode()).hexdigest()])
+        self.assertEqual(0o600, os.stat(self.shared_list()).st_mode & 0o777)
+        # A cookie that is no good signs nothing out and writes nothing.
+        for bad in ("junk", ""):
+            self.assertEqual(200, self.call("DELETE", "/api/session", headers=self.as_page(bad), password=None)[0])
+        with open(self.shared_list()) as f:
+            self.assertEqual(listed, json.load(f))
+
+    def test_a_token_cant_become_a_sign_in_cookie(self):
+        token, entry = self.a_token()
+        self.write_tokens([entry])
+        status, _, headers = self.call("POST", "/api/session", password=None,
+                                       headers={**self.WEB, "Authorization": f"Bearer {token}"})
+        self.assertEqual(401, status)
+        self.assertIsNone(headers["Set-Cookie"])
+        self.assertEqual(200, self.bearer(token, "198.18.7.20"), "and it still signs in itself")
+
+    def test_the_pages_start_up_check_takes_the_windows_device_login(self):
+        # The xrnhub window signs its pages in with a device login of its own: Authorization: Bearer
+        # on every request the page makes, beside the page's X-Xrn-Client. The page's check at start
+        # is GET /state, which takes it as the phone's /state does.
+        token, entry = self.a_token()
+        other, other_entry = self.a_token(services=("xrnhub",))
+        self.write_tokens([entry, other_entry])
+        self.put(document("Lunch"), '"0"')
+        window = {**self.WEB, "X-Forwarded-For": "198.18.7.30"}
+        status, body, headers = self.call("GET", "/xrnwal/state", password=None, headers={**window, "Authorization": f"Bearer {token}"})
+        self.assertEqual((200, '"1"'), (status, headers["ETag"]))
+        self.assertEqual("Lunch", json.loads(body)["bills"][0]["note"])
+        self.assertIsNone(headers["Set-Cookie"], "a device login makes no cookie")
+        # Right, but not for this service: 403, which sends the window back to the cookie.
+        status, _, headers = self.call("GET", "/xrnwal/state", password=None, headers={**window, "Authorization": f"Bearer {other}"})
+        self.assertEqual(403, status)
+        # Wrong or revoked: 401, with no Basic challenge, so the page shows its own sign-in.
+        status, _, headers = self.call("GET", "/xrnwal/state", password=None, headers={**window, "Authorization": f"Bearer {self.a_token()[0]}"})
+        self.assertEqual(401, status)
+        self.assertIsNone(headers["WWW-Authenticate"])
+
+    def test_the_page_loads_and_writes_with_only_the_windows_device_login(self):
+        token, entry = self.a_token()
+        self.write_tokens([entry])
+        bearer = {"Authorization": f"Bearer {token}", "X-Forwarded-For": "198.18.7.31"}
+        # The page's files, asked by the window with the token on and no cookie.
+        for path in ("/xrnwal/", "/xrnwal/app.js", "/xrnwal/fonts/Sans.woff2"):
+            status, _, headers = self.call("GET", path, password=None, headers=bearer)
+            self.assertEqual(200, status, path)
+            self.assertIsNone(headers["Set-Cookie"], path)
+        page = {**bearer, **self.WEB}
+        self.assertEqual(200, self.call("PUT", "/xrnwal/state", document("From the window"), {**page, "If-Match": '"0"'}, password=None)[0])
+        self.call("PUT", "/photos/a.jpg", b"\xff\xd8bytes", raw=True)
+        self.assertEqual(b"\xff\xd8bytes", self.call("GET", "/xrnwal/photos/a.jpg", headers=page, password=None)[1])
+        self.assertEqual("From the window", json.loads(self.call("GET", "/state")[1])["bills"][0]["note"])
+        # Signing out with only the token is harmless: nothing to end, nothing written, and the
+        # token still signs the page in.
+        status, _, headers = self.call("DELETE", "/xrnwal/api/session", headers=page, password=None)
+        self.assertEqual(200, status)
+        self.assertIn("Max-Age=0", headers["Set-Cookie"])
+        self.assertFalse(os.path.exists(self.shared_list()))
+        self.assertEqual(200, self.call("GET", "/xrnwal/state", headers=page, password=None)[0])
+
+    def test_the_page_is_asked_by_its_own_form_and_the_phone_by_basic_as_before(self):
+        status, _, headers = self.call("GET", "/state", headers=self.WEB, password=None)
+        self.assertEqual(401, status)
+        self.assertIsNone(headers["WWW-Authenticate"])
+        status, _, headers = self.call("GET", "/state", headers=self.WEB, password="wrong")
+        self.assertEqual(401, status)
+        self.assertIsNone(headers["WWW-Authenticate"])
+        for password in (None, "wrong"):
+            status, _, headers = self.call("GET", "/state", password=password)
+            self.assertEqual((401, 'Basic realm="xrnwal"'), (status, headers["WWW-Authenticate"]))
+
+    def test_another_sites_page_cant_sign_in_or_out(self):
+        elsewhere = {**self.WEB, "Sec-Fetch-Site": "cross-site", "Origin": "https://evil.example"}
+        status, _, headers = self.call("POST", "/api/session", headers=elsewhere)
+        self.assertEqual(403, status)
+        self.assertIsNone(headers["Set-Cookie"])
+        cookie = self.sign_in()
+        self.assertEqual(403, self.call("DELETE", "/api/session", headers={**elsewhere, "Cookie": cookie}, password=None)[0])
+        self.assertEqual(200, self.call("GET", "/state", headers=self.as_page(cookie), password=None)[0])
+
+    def test_only_the_page_gets_gzipped_answers(self):
+        big = document(*[f"Lunch {i}" for i in range(200)])
+        self.put(big, '"0"')
+        zipped = {"Accept-Encoding": "gzip"}
+        # The phone's answer is the bytes it always had.
+        status, body, headers = self.call("GET", "/state", headers=zipped)
+        self.assertEqual((200, None), (status, headers["Content-Encoding"]))
+        self.assertEqual(big, json.loads(body))
+        status, body, headers = self.call("GET", "/state", headers={**zipped, **self.WEB})
+        self.assertEqual((200, "gzip"), (status, headers["Content-Encoding"]))
+        self.assertEqual(big, json.loads(gzip.decompress(body)))
+        with open(os.path.join(self.web, "app.js"), "w") as f:
+            f.write("export const notes = [];\n" * 100)
+        status, body, headers = self.call("GET", "/app.js", headers=zipped, password=None)
+        self.assertEqual("gzip", headers["Content-Encoding"])
+        self.assertTrue(gzip.decompress(body).startswith(b"export const notes"))
+
+    def test_the_server_keeps_what_it_writes_to_its_owner(self):
+        before = os.umask(0o022)
+        try:
+            with unittest.mock.patch.object(srv, "Server", side_effect=SystemExit(0)):
+                with self.assertRaises(SystemExit):
+                    srv.main(["--data", self.data, "--users", srv.args.users, "--web", self.web])
+            self.assertEqual(0o077, os.umask(0o022))
+        finally:
+            os.umask(before)
+            srv.args = type("Args", (), {"data": self.data, "users": os.path.join(self.tmp.name, "users"), "web": self.web})()
 
 
 if __name__ == "__main__":
