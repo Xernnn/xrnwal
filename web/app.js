@@ -203,6 +203,18 @@ addEventListener('hashchange', () => {
   render()
 })
 
+// A file dropped where nothing takes it would open in place of the page (the editor and Import take
+// theirs and say so first): refused here, after every drop zone has had its turn.
+const carriesFiles = ev => [...(ev.dataTransfer?.types ?? [])].includes('Files')
+document.addEventListener('dragover', ev => {
+  if (ev.defaultPrevented || !carriesFiles(ev)) return
+  ev.preventDefault()
+  ev.dataTransfer.dropEffect = 'none'
+})
+document.addEventListener('drop', ev => {
+  if (!ev.defaultPrevented && carriesFiles(ev)) ev.preventDefault()
+})
+
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => render())
 
 // ---- keeping up with the phone ----------------------------------------------------------------
