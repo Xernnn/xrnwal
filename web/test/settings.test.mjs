@@ -12,7 +12,7 @@ import { applyEdit, PROBLEMS } from '../lib/doc.js'
 import { EditProblem } from '../lib/edits.js'
 import { moneyFormat } from '../lib/money.js'
 import { dayOf, monthOf, periodRules } from '../lib/periods.js'
-import { converted, copyProblem, currencyInUse, monthPreview, parseRate, rateInput, rateText, rebased, reminderDay, reminderLine, shopCategory, shopDetail, shopsInOrder, whenText } from '../lib/settings.js'
+import { converted, copyProblem, currencyInUse, monthPreview, parseRate, rateInput, rateText, rebased, reminderDay, reminderLine, reminderStart, shopCategory, shopDetail, shopsInOrder, whenText } from '../lib/settings.js'
 import { EXPENSE, INCOME, TRANSFER, Wallet } from '../lib/wallet.js'
 import { richDoc, sampleDoc } from './sample.mjs'
 
@@ -216,6 +216,26 @@ test('a reminder is made on, counting from today, and counts again from today on
   assert.equal(reminderDay({ repeat: 2, startEpochDay: dayOf(2026, 12, 22) }), 'On the 22nd')
   assert.equal(reminderDay({ repeat: 2, startEpochDay: dayOf(2026, 12, 11) }), 'On the 11th')
   assert.equal(reminderDay({ repeat: 0, startEpochDay: today }), null)
+})
+
+test('the weekday or day of the month picked on the laptop is the day a reminder counts from', () => {
+  // Dec 17 2026 is a Thursday.
+  assert.equal(reminderStart(1, 4, today), today)
+  assert.equal(reminderStart(1, 1, today), dayOf(2026, 12, 21))
+  assert.equal(reminderStart(1, 3, today), dayOf(2026, 12, 23))
+  assert.equal(reminderStart(2, 17, today), today)
+  assert.equal(reminderStart(2, 25, today), dayOf(2026, 12, 25))
+  assert.equal(reminderStart(2, 1, today), dayOf(2027, 1, 1))
+  assert.equal(reminderStart(2, 31, dayOf(2027, 2, 2)), dayOf(2027, 3, 31), 'the next month that has it')
+  assert.equal(reminderStart(0, 5, today), today)
+  for (const pick of [1, 2, 3, 4, 5, 6, 7]) assert.equal(reminderDay({ repeat: 1, startEpochDay: reminderStart(1, pick, today) }), `${['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'][pick - 1]}s`)
+  const doc = sampleDoc(today)
+  const made = applyEdit(doc, { kind: 'reminder.save', name: 'Rent', minuteOfDay: 540, repeat: 2, startEpochDay: reminderStart(2, 1, today), today })
+  assert.equal(made.doc.reminders[0].startEpochDay, dayOf(2027, 1, 1))
+  // Picked again, or with the repeat changed at the same time, the pick wins over the phone's rule.
+  const weekly = run(made.doc, { kind: 'reminder.save', id: 1, repeat: 1, startEpochDay: dayOf(2026, 12, 21), today })
+  assert.equal(weekly.reminders[0].startEpochDay, dayOf(2026, 12, 21))
+  refusal(() => applyEdit(doc, { kind: 'reminder.save', name: 'x', minuteOfDay: 60, repeat: 1, startEpochDay: 1.5, today }), 'Choose a time and how often it repeats')
 })
 
 // ---- shops ----

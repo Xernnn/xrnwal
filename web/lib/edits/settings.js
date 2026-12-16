@@ -270,9 +270,11 @@ registerEdit('copy.restore', (doc, edit) => {
 addProblems({ reminder: 'Choose a time and how often it repeats' })
 
 /**
- * {kind: 'reminder.save', id?, name?, minuteOfDay?, repeat?, title?, body?, enabled?, today}: a new
- * reminder, on and counting from [today]; or the fields given changed on one. Set to repeat another
- * way, it counts from [today], as a new one does; switched on or off, it keeps its day.
+ * {kind: 'reminder.save', id?, name?, minuteOfDay?, repeat?, title?, body?, enabled?, startEpochDay?,
+ * today}: a new reminder, on and counting from [today]; or the fields given changed on one. Set to
+ * repeat another way, it counts from [today], as a new one does; switched on or off, it keeps its day.
+ * A [startEpochDay] given (the weekday or day of the month picked on the laptop) is the day it counts
+ * from instead.
  */
 registerEdit('reminder.save', (doc, edit) => {
   const fields = {}
@@ -282,6 +284,8 @@ registerEdit('reminder.save', (doc, edit) => {
   if ('repeat' in fields && ![0, 1, 2].includes(fields.repeat)) throw new EditProblem('reminder')
   for (const k of ['title', 'body']) if (k in fields) fields[k] = String(fields[k])
   if ('enabled' in fields) fields.enabled = !!fields.enabled
+  const start = edit.startEpochDay ?? null
+  if (start !== null && !(Number.isInteger(start) && Math.abs(start) <= 365_000_000)) throw new EditProblem('reminder')
   const list = rows(doc, 'reminders')
   if (edit.id === undefined || edit.id === null) {
     const id = nextId(list)
@@ -293,13 +297,14 @@ registerEdit('reminder.save', (doc, edit) => {
       title: fields.title ?? 'Time to record your accounts',
       body: fields.body ?? 'Record one now',
       enabled: fields.enabled ?? true,
-      startEpochDay: edit.today
+      startEpochDay: start ?? edit.today
     })
     byId(list)
     return id
   }
   const row = rowOf(list, edit.id)
-  if ('repeat' in fields) fields.startEpochDay = (row.repeat ?? 0) === fields.repeat ? row.startEpochDay ?? edit.today : edit.today
+  if (start !== null) fields.startEpochDay = start
+  else if ('repeat' in fields) fields.startEpochDay = (row.repeat ?? 0) === fields.repeat ? row.startEpochDay ?? edit.today : edit.today
   Object.assign(row, fields)
   return row.id
 })

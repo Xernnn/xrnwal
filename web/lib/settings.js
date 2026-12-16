@@ -215,6 +215,26 @@ export function reminderDay(r) {
   return `On the ${d}${suffix}`
 }
 
+/**
+ * The day a reminder counts from for a weekly one on weekday [pick] (1 Monday ... 7 Sunday) or a
+ * monthly one on day [pick] of the month: the first such day from [today] on. The phone rings a weekly
+ * reminder on its start's weekday and a monthly one on its start's day of the month (the month's last
+ * day when it has fewer), so only that is read from it.
+ */
+export function reminderStart(repeat, pick, today) {
+  if (repeat === 1) return today + ((pick - weekday(today) + 7) % 7)
+  if (repeat !== 2) return today
+  const { y, m, d } = ymd(today)
+  for (let i = 0; i < 12; i++) {
+    const ym = y * 12 + (m - 1) + i
+    const yy = Math.floor(ym / 12)
+    const mm = (ym % 12) + 1
+    const length = new Date(Date.UTC(yy, mm, 0)).getUTCDate()
+    if (pick <= length && (i > 0 || pick >= d)) return dayOf(yy, mm, pick)
+  }
+  return today
+}
+
 // ---- shops (ui/Notices.kt) --------------------------------------------------------------------
 
 /** Ids kept as "3,1,2", as Shop.recent and Shop.tagIds are: what can't be read is left out. */
