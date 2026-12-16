@@ -1,1 +1,13 @@
-/* manage: written by its view modules. */
+/* My Ledgers, Category, Tags and Checklist (views/ledgers.js, categories.js, tags.js,
+   checklists.js), and what every list that reorders shares: the grip and the row being dragged. */
+
+/* ---- dragging to reorder ---- */
+.grip { position: absolute; left: 1px; top: 50%; translate: 0 -50%; display: grid; place-items: center; width: 16px; color: var(--muted); opacity: 0; transition: opacity 120ms; cursor: grab; pointer-events: none; }
+:is(.tag-item, .checklist-row, .item-row) { position: relative; }
+:is(.tag-item, .checklist-row, .item-row):hover .grip, :is(.tag-item, .checklist-row, .item-row):focus-visible .grip { opacity: 0.7; }
+.sorting > * { transition: none; }
+.dragging { position: relative; z-index: 5; cursor: grabbing !important; box-shadow: var(--shadow); opacity: 0.96; scale: 1.03; }
+body.dragging-now, body.dragging-now * { cursor: grabbing !important; -webkit-user-select: none; user-select: none; }
+.switch-list { padding: 0; margin-bottom: 14px; }
+.switch-list .list-row { min-height: 54px; }
+.faint { opacity: 0.45; }
