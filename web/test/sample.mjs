@@ -158,3 +158,81 @@ export function receiptPng(width = 120, height = 168) {
   ihdr.set([8, 2, 0, 0, 0], 8)
   return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(Buffer.concat(rows))), chunk('IEND', Buffer.alloc(0))])
 }
+
+/**
+ * The made-up wallet with everything else the phone keeps: a year of bills for the charts, recurring
+ * rules, savings plans with deposits, templates, reminders, more checklists, a shop learned from a
+ * bank's notice and a second savings account. For the screenshots and the tests of those pages; the
+ * plain sampleDoc stays as the older tests know it.
+ */
+export function richDoc(today, options = {}) {
+  const doc = sampleDoc(today, options)
+  const m0 = monthStart(today)
+  let id = Math.max(...doc.bills.map(b => b.id))
+  const bill = (d, minutes, fields) => ({
+    id: ++id, ledgerId: 1, type: 0, categoryId: null, accountId: 2, toAccountId: null, amountCents: 0, currency: 'AUD', rate: 1.0,
+    feeCents: 0, toAmountCents: null, note: '', photo: null, atMillis: at(d, minutes), inBudget: true, recurringId: null, offsetSeconds: OFFSET, ...fields
+  })
+  // A seeded walk, so every run draws the same year.
+  let seed = 7
+  const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647)
+  const more = []
+  for (let back = 11; back >= 1; back--) {
+    const start = monthStart(today, back)
+    const length = monthStart(today, back - 1) - start
+    more.push(bill(start + 1, 9 * 60, { type: 1, categoryId: 30, amountCents: 420000, note: 'Pay' }))
+    more.push(bill(start + 14, 18 * 60, { categoryId: 4, amountCents: 129000, note: 'Rent' }))
+    if (back % 3 === 0) more.push(bill(start + 9, 15 * 60, { type: 1, categoryId: 32, amountCents: 35000 + Math.round(rand() * 40000), note: 'Design job' }))
+    for (let d = 0; d < length; d += 1 + Math.floor(rand() * 3)) {
+      const pick = rand()
+      if (pick < 0.45) more.push(bill(start + d, 8 * 60 + Math.floor(rand() * 90), { categoryId: 2, amountCents: 450 + Math.round(rand() * 2) * 50, accountId: 1, note: 'Flat white' }))
+      else if (pick < 0.75) more.push(bill(start + d, 12 * 60 + Math.floor(rand() * 120), { categoryId: 1, amountCents: 1200 + Math.round(rand() * 2600) }))
+      else if (pick < 0.9) more.push(bill(start + d, 7 * 60 + 40, { categoryId: 3, amountCents: 540 }))
+      else more.push(bill(start + d, 20 * 60, { categoryId: 5, amountCents: 1999 + Math.round(rand() * 6000), inBudget: false, note: 'Game' }))
+    }
+  }
+  // The phone plan, recorded three months running by its rule.
+  const ruleStart = plusMonthsDay(today + 2, -3)
+  for (let i = 0; i < 3; i++) more.push(bill(plusMonthsDay(ruleStart, i), 9 * 60, { categoryId: 9, amountCents: 4500, note: 'Phone plan', recurringId: 1 }))
+  doc.bills = [...doc.bills, ...more].sort((a, b) => a.id - b.id)
+  doc.categories.push({ id: 9, type: 0, name: 'Bills', icon: '🧾', parentId: null, active: true, sort: 6 })
+  doc.accounts.push({ id: 6, name: 'Savings', kind: 0, icon: '💰', color: 0xff26a69a, currency: 'AUD', openingCents: 120000, note: '', includeInTotal: true, archived: false, sort: 5 })
+  doc.recurring = [
+    { id: 1, ledgerId: 1, type: 0, categoryId: 9, accountId: 2, toAccountId: null, amountCents: 4500, currency: 'AUD', note: 'Phone plan', startEpochDay: ruleStart, repeatKind: 'MONTHLY', repeatValue: new Date(ruleStart * 86400000).getUTCDate(), minuteOfDay: 540, times: 0, generated: 3, every: 1, inBudget: true, tagIds: '' },
+    { id: 2, ledgerId: 1, type: 2, categoryId: null, accountId: 2, toAccountId: 6, amountCents: 5000, currency: 'AUD', note: 'Put away', startEpochDay: today + 1, repeatKind: 'WEEKLY', repeatValue: ((today + 1 + 3) % 7) + 1, minuteOfDay: 480, times: 12, generated: 0, every: 1, inBudget: true, tagIds: '' }
+  ]
+  doc.plans = [
+    { id: 1, type: 'FIXED', name: 'Holiday', icon: '🏖', targetCents: 300000, startCents: 0, currency: 'AUD', startEpochDay: monthStart(today, 2), repeatKind: 'MONTHLY', repeatValue: 1, repetitions: 12, accountId: 6, note: '', fromAccountId: 2 },
+    { id: 2, type: 'INCREMENT', name: '52 weeks', icon: '🐖', targetCents: 1378000, startCents: 1000, currency: 'AUD', startEpochDay: monthStart(today, 1), repeatKind: 'WEEKLY', repeatValue: 1, repetitions: 52, accountId: null, note: '', fromAccountId: null },
+    { id: 3, type: 'FLEXIBLE', name: 'New laptop', icon: '📦', targetCents: 200000, startCents: 0, currency: 'AUD', startEpochDay: monthStart(today, 1), repeatKind: 'MONTHLY', repeatValue: 1, repetitions: 12, accountId: null, note: '', fromAccountId: null }
+  ]
+  doc.deposits = [
+    { id: 1, planId: 1, amountCents: 25000, atMillis: at(monthStart(today, 2) + 1, 10 * 60), fromAccountId: 2 },
+    { id: 2, planId: 1, amountCents: 25000, atMillis: at(monthStart(today, 1) + 1, 10 * 60), fromAccountId: 2 },
+    { id: 3, planId: 2, amountCents: 1000, atMillis: at(monthStart(today, 1) + 2, 10 * 60), fromAccountId: null },
+    { id: 4, planId: 2, amountCents: 2000, atMillis: at(monthStart(today, 1) + 9, 10 * 60), fromAccountId: null },
+    { id: 5, planId: 3, amountCents: 40000, atMillis: at(m0, 10 * 60), fromAccountId: null }
+  ]
+  doc.checklists.push({ id: 2, name: 'Before the trip', sort: 1 })
+  doc.checklistItems.push(
+    { id: 2, checklistId: 1, text: 'Bread', done: true, sort: 1 },
+    { id: 3, checklistId: 1, text: 'Eggs', done: false, sort: 2 },
+    { id: 4, checklistId: 2, text: 'Travel card', done: false, sort: 0 },
+    { id: 5, checklistId: 2, text: 'Adapter', done: false, sort: 1 })
+  doc.reminders = [{ id: 1, name: 'Evening', minuteOfDay: 1260, repeat: 0, title: 'Time to record your accounts', body: 'Record one now', enabled: true, startEpochDay: today - 30 }]
+  doc.templates = [
+    { id: 1, type: 0, categoryId: 2, accountId: 1, toAccountId: null, amountCents: 480, currency: 'AUD', feeCents: 0, note: 'Flat white', inBudget: true, tagIds: '', sort: 0 },
+    { id: 2, type: 0, categoryId: 3, accountId: 2, toAccountId: null, amountCents: 540, currency: 'AUD', feeCents: 0, note: '', inBudget: true, tagIds: '1', sort: 1 }
+  ]
+  doc.shops = [{ id: 1, key: 'corner cafe', out: true, name: 'Corner Cafe', type: 0, otherAccountId: null, recent: '2,2,1', tagIds: '', inBudget: true, unchanged: 2, byItself: false, declined: false }]
+  return doc
+}
+
+/** [day] moved by [n] months, kept within the month. */
+function plusMonthsDay(day, n) {
+  const d = new Date(day * 86400000)
+  const y = d.getUTCFullYear()
+  const m = d.getUTCMonth() + n
+  const last = new Date(Date.UTC(y, m + 1, 0)).getUTCDate()
+  return Math.floor(Date.UTC(y, m, Math.min(d.getUTCDate(), last)) / 86400000)
+}

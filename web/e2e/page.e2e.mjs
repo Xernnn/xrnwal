@@ -62,7 +62,7 @@ test('the page asks for the sync login, says when it is wrong, and opens on Home
   await page.press('Enter')
   await page.waitFor('document.querySelectorAll(".bill-row").length > 3', 'Home')
   assert.deepEqual(await text('.summary .stat-value'), homeFigures(stored()))
-  assert.equal(await page.eval('document.title'), 'xrnwal')
+  assert.equal(await page.eval('document.title'), 'Home · xrnwal')
   assert.deepEqual(page.errors, [])
 })
 

@@ -25,8 +25,9 @@
   color-scheme: light dark;
 }
 
+/* Dark: the system's, unless this laptop chose Light or Dark on Appearance (data-theme). */
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme=light]) {
     --background: #000000;
     --text: #FFFFFF;
     --surface: #1E1E20;
@@ -39,6 +40,20 @@
     --sheet: #121214;
   }
 }
+:root[data-theme=dark] {
+  --background: #000000;
+  --text: #FFFFFF;
+  --surface: #1E1E20;
+  --variant: #2C2C2F;
+  --muted: #C2C2C8;
+  --outline: #3C3C40;
+  --hover: rgb(255 255 255 / 0.05);
+  --veil: rgb(0 0 0 / 0.6);
+  --shadow: 0 16px 40px rgb(0 0 0 / 0.7);
+  --sheet: #121214;
+}
+:root[data-theme=light] { color-scheme: light; }
+:root[data-theme=dark] { color-scheme: dark; }
 
 * { box-sizing: border-box; }
 html, body, #app { height: 100%; margin: 0; }

@@ -142,3 +142,87 @@ export function parseIsoDay(text) {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text)
   return m ? dayOf(+m[1], +m[2], +m[3]) : null
 }
+
+// ---- periods: a week, an accounting month, a year of them, or any span (domain/Periods.kt) ----
+//
+// {kind: 'week', day}, {kind: 'month', ym}, {kind: 'year', year} or {kind: 'custom', start, end}:
+// plain objects, so a period can be kept, compared and passed around as data.
+
+export const MONTH_NAMES = MONTHS
+export const WEEKDAY_NAMES = WEEKDAYS
+export const LONG_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
+
+/** ISO 8601's week of [day] and the year it is counted in. */
+export function isoWeek(day) {
+  const thursday = day - weekday(day) + 4
+  const year = ymd(thursday).y
+  return { week: Math.floor((thursday - dayOf(year, 1, 1)) / 7) + 1, year }
+}
+
+export function periodRange(p, rules) {
+  if (p.kind === 'week') return weekRange(p.day, rules)
+  if (p.kind === 'month') return monthRange(p.ym, rules)
+  if (p.kind === 'year') return { start: monthRange(monthOfYear(p.year, 1), rules).start, end: monthRange(monthOfYear(p.year, 12), rules).end }
+  return { start: p.start, end: p.end }
+}
+
+/** The week's number, counted from its fourth day so a week starting on Sunday keeps its usual one. */
+export const weekNumber = (day, rules) => isoWeek(weekRange(day, rules).start + 3)
+
+/** "Nov 2 - 8", "Oct 26 - Nov 1", with the year when it isn't this one; a year or more names both. */
+export function spanText(start, end, today) {
+  const a = ymd(start)
+  const b = ymd(end)
+  if (dayOf(a.y + 1, a.m, Math.min(a.d, monthLength(monthOfYear(a.y + 1, a.m)))) <= end) return `${shortDay(start)}, ${a.y} - ${shortDay(end)}, ${b.y}`
+  const last = a.y === b.y && a.m === b.m ? String(b.d) : shortDay(end)
+  const t = ymd(today).y
+  return `${shortDay(start)} - ${last}${a.y === t && b.y === t ? '' : `, ${b.y}`}`
+}
+
+/** "Week 45", "Nov", "Nov 2025", "2026" or a span, as the phone's period switcher reads. */
+export function periodLabel(p, rules, today) {
+  if (p.kind === 'week') {
+    const { week, year } = weekNumber(p.day, rules)
+    return year === ymd(today).y ? `Week ${week}` : `Week ${week} ${year}`
+  }
+  if (p.kind === 'month') return monthLabel(p.ym, today)
+  if (p.kind === 'year') return String(p.year)
+  return spanText(p.start, p.end, today)
+}
+
+/** The same kind of period [steps] away; a custom span moves by its own length. */
+export function shiftPeriod(p, steps) {
+  if (p.kind === 'week') return { kind: 'week', day: p.day + 7 * steps }
+  if (p.kind === 'month') return { kind: 'month', ym: p.ym + steps }
+  if (p.kind === 'year') return { kind: 'year', year: p.year + steps }
+  const days = (p.end - p.start + 1) * steps
+  return { kind: 'custom', start: p.start + days, end: p.end + days }
+}
+
+/** The period of [kind] holding [day]. */
+export function periodOf(kind, day, rules) {
+  if (kind === 'week') return { kind: 'week', day: weekRange(day, rules).start }
+  if (kind === 'year') return { kind: 'year', year: yearOf(monthOf(day, rules)) }
+  return { kind: 'month', ym: monthOf(day, rules) }
+}
+
+export const samePeriod = (a, b) => !!a && !!b && a.kind === b.kind && JSON.stringify(a) === JSON.stringify(b)
+
+/** Calendar days in [range], so a month with a daylight-saving change is still its full length. */
+export const rangeDays = range => range.end - range.start + 1
+
+/** The day [n] months after [day], kept within the month as java.time's plusMonths keeps it. */
+export function plusMonths(day, n) {
+  const { y, m, d } = ymd(day)
+  const ym = monthOfYear(y, m) + n
+  return dayOf(yearOf(ym), monthNumber(ym), Math.min(d, monthLength(ym)))
+}
+
+/** "Nov 6, 2026", or "Nov 6" in this year. */
+export function dateText(day, today) {
+  const { y } = ymd(day)
+  return y === ymd(today).y ? shortDay(day) : `${shortDay(day)}, ${y}`
+}
+
+/** The month and day of [day] in [ymd] form, with its weekday 1 (Mon) to 7. */
+export const dayParts = day => ({ ...ymd(day), weekday: weekday(day) })
