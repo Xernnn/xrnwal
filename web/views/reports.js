@@ -197,8 +197,8 @@ function filterSheet() {
 
 // ---- cards ---------------------------------------------------------------------------------------
 
-function card(name, { title = null, aside = null, tools = null, className = '' }, ...body) {
-  return h('section', { class: `panel report-card ${className}`, 'data-card': name, 'aria-label': title ?? name },
+function card(name, { title = null, label = null, aside = null, tools = null, className = '' }, ...body) {
+  return h('section', { class: `panel report-card ${className}`, 'data-card': name, 'aria-label': label ?? title ?? name },
     title || aside || tools ? h('div', { class: 'card-head' }, title ? h('h2', { class: 'card-title', text: title }) : null, h('span', { class: 'topbar-gap' }), aside, tools) : null,
     body)
 }
@@ -246,7 +246,7 @@ function trendCard(bills, inPeriod, period, range) {
     title: i => `${pointTitle(points[i], monthly)}  ${w.money(points[i].cents)}`,
     focusDay: monthly ? null : t
   })
-  return card('trend', { className: 'trend-card' },
+  return card('trend', { label: 'Trend', className: 'trend-card' },
     h('div', { class: 'trend-head' },
       h('div', { class: 'figures trend-figures' },
         h('div', { class: 'figure' }, h('div', { class: 'figure-value big', text: w.money(total) }), h('div', { class: 'figure-label', text: TYPE_NAMES[type] })),
@@ -321,7 +321,7 @@ function rankingCard(inPeriod, type, total) {
   const colourOf = i => palette.ranked[i] ?? palette.other
   const open = r => go(`#/reports/category/${type}/${r.category?.id ?? 'none'}/${u.topLevel ? 'top' : 'all'}`)
   const name = type === EXPENSE ? 'expenses' : 'income'
-  const head = { title: TYPE_NAMES[type], aside: h('span', { class: 'card-figure', text: w.money(total) }), className: 'ranking' }
+  const head = { title: TYPE_NAMES[type], label: `${TYPE_NAMES[type]} ranking`, aside: h('span', { class: 'card-figure', text: w.money(total) }), className: 'ranking' }
   if (!ranks.length) return card(name, head, h('div', { class: 'empty', text: 'No bills' }))
   const shown = u.expanded[type] ? ranks : ranks.slice(0, 5)
   let rows = []
@@ -495,10 +495,11 @@ if (typeof document !== 'undefined') {
   document.addEventListener('keydown', ev => {
     if (!onReports() || !S.wallet || ev.defaultPrevented || ev.isComposing || anyLayer() || S.editor) return
     if (ev.ctrlKey || ev.metaKey || ev.altKey || typingIn(ev.target)) return
-    if (ev.target?.getAttribute?.('role') === 'slider') return
     const u = ui()
     const sub = location.hash.startsWith('#/reports/')
-    if (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight') {
+    // On a chart the arrows are the chart's, even at its ends.
+    const onChart = ev.target?.getAttribute?.('role') === 'slider'
+    if ((ev.key === 'ArrowLeft' || ev.key === 'ArrowRight') && !onChart) {
       ev.preventDefault()
       setPeriod(shiftPeriod(u.period, ev.key === 'ArrowLeft' ? -1 : 1))
     } else if (ev.key === 't' || ev.key === 'T') {
