@@ -75,3 +75,52 @@ body.dragging-now, body.dragging-now * { cursor: grabbing !important; -webkit-us
 .tag-swatches .swatches { justify-content: space-between; grid-template-columns: repeat(6, 38px); }
 .tag-swatches .swatch { width: 38px; height: 38px; }
 .tag-preview { display: flex; justify-content: center; padding: 6px 0 2px; }
+
+/* ---- Checklist ---- */
+.checklist-layout { display: grid; grid-template-columns: minmax(280px, 360px) minmax(0, 1fr); gap: 20px; align-items: start; }
+.checklist-side { display: flex; flex-direction: column; gap: 0; position: sticky; top: 0; min-width: 0; }
+.checklist-lists { padding: 4px 0; }
+.checklist-row { min-height: 58px; -webkit-user-select: none; user-select: none; }
+.checklist-row.on { background: var(--variant); }
+.checklist-row .row-label { font-weight: 600; }
+.checklist-row .row-value { font-weight: 600; }
+.list-progress { display: block; height: 4px; margin-top: 6px; border-radius: 2px; background: var(--variant); overflow: hidden; max-width: 180px; }
+.checklist-row.on .list-progress { background: var(--surface); }
+.list-progress-fill { display: block; height: 100%; border-radius: 2px; background: var(--accent); }
+.add-row { display: flex; align-items: center; gap: 12px; margin-top: 10px; padding: 10px 16px; border: 1.5px dashed var(--outline); border-radius: 16px; background: none; color: var(--muted); font-weight: 600; }
+.add-row:hover { background: var(--hover); color: var(--text); }
+.checklist-main { min-width: 0; }
+.checklist-panel { display: flex; flex-direction: column; padding: 8px 8px 10px; }
+.checklist-head { display: flex; align-items: center; gap: 10px; padding: 6px 6px 8px 12px; }
+.checklist-name { font-size: 18px; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.checklist-count { font-weight: 600; }
+.narrow-back { display: none; }
+.checklist-items { display: flex; flex-direction: column; gap: 2px; }
+.item-row { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 4px 6px 4px 18px; border-radius: 12px; outline: none; cursor: pointer; }
+.item-row:hover { background: var(--hover); }
+.item-row:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }
+.item-row.dragging { background: var(--surface); }
+.item-box { display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 2px solid var(--muted); border-radius: 7px; background: none; color: var(--on-accent); flex: none; }
+.item-box.on { border-color: var(--accent); background: var(--accent); }
+.item-box .icon { stroke-width: 2.8; }
+.item-box.add { border-style: dashed; color: var(--muted); border-color: var(--outline); }
+.item-text { min-width: 0; padding: 4px 2px; overflow-wrap: anywhere; cursor: text; }
+.item-row.done .item-text { color: var(--muted); text-decoration: line-through; }
+.item-edit { flex: 1; min-width: 0; padding: 6px 10px; margin: -2px 0; border: 1px solid var(--accent); border-radius: 10px; background: var(--surface); color: var(--text); }
+.item-edit:focus { outline: none; }
+.item-remove { margin-left: auto; width: 32px; height: 32px; color: var(--muted); opacity: 0; }
+.item-row:hover .item-remove, .item-row:focus-within .item-remove { opacity: 1; }
+.item-remove:hover { color: var(--danger); }
+.item-add { display: flex; align-items: center; gap: 12px; margin-top: 4px; padding: 6px 6px 2px 18px; border-top: 1px solid var(--outline); }
+.item-add-input { flex: 1; min-width: 0; padding: 10px 0; border: 0; background: none; color: var(--text); }
+.item-add-input:focus { outline: none; }
+.item-add:focus-within .item-box.add { border-color: var(--accent); color: var(--accent); }
+.checklist-empty { padding: 18px 16px 12px; }
+
+@media (max-width: 900px) {
+  .checklist-layout { grid-template-columns: minmax(0, 1fr); }
+  .checklist-side { position: static; }
+  .manage-checklists:not(.picked) .checklist-main { display: none; }
+  .manage-checklists.picked .checklist-side, .manage-checklists.picked > .page-head { display: none; }
+  .manage-checklists.picked .narrow-back { display: inline-grid; }
+}
