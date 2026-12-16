@@ -123,4 +123,6 @@ body.dragging-now, body.dragging-now * { cursor: grabbing !important; -webkit-us
   .manage-checklists:not(.picked) .checklist-main { display: none; }
   .manage-checklists.picked .checklist-side, .manage-checklists.picked > .page-head { display: none; }
   .manage-checklists.picked .narrow-back { display: inline-grid; }
+  .manage-checklists:not(.picked) .checklist-row.on:not(:hover) { background: none; }
+  .manage-checklists:not(.picked) .checklist-row.on .list-progress { background: var(--variant); }
 }
