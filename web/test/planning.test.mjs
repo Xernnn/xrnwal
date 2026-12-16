@@ -488,6 +488,16 @@ test('saving a rule whose account was deleted asks for another first', () => {
   assert.equal(fixed.generated, 3)
 })
 
+test('a rule keeps a category deleted since while it is changed; a new rule can’t take one', () => {
+  const doc = richDoc(today)
+  doc.categories = doc.categories.filter(c => c.id !== 9)
+  const out = apply(doc, { kind: 'recurring.save', id: 1, rule: { ...ruleOf(doc, 1), note: 'Phone' }, at: noon }).doc.recurring[0]
+  assert.equal(out.categoryId, 9)
+  assert.equal(out.note, 'Phone')
+  assert.throws(() => apply(doc, { kind: 'recurring.save', rule: ruleOf(doc, 1), at: noon }), refused('rule.category'))
+  assert.throws(() => apply(doc, { kind: 'recurring.save', id: 2, rule: { ...ruleOf(doc, 1), id: undefined }, at: noon }), refused('rule.category'))
+})
+
 test('deleting a rule leaves the bills it recorded, free for another rule to take', () => {
   const doc = richDoc(today)
   const rule = ruleOf(doc, 1)

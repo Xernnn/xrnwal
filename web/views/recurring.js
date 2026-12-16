@@ -418,6 +418,7 @@ function editView(id) {
 
   // The top: a category and its note, or a transfer's two accounts and its notes.
   const category = w.categoryById.get(d.categoryId)
+  const categoryGone = d.categoryId !== null && !category
   const top = transfer
     ? h('div', { class: 'pl-transfer' },
       transferEnd('Payment account', d.accountId, () => pickAccount('from')),
@@ -426,7 +427,7 @@ function editView(id) {
     : h('button', { class: 'pl-pick-category', type: 'button', disabled: off, on: { click: async () => {
       const picked = await categoryDialog(d.categoryId)
       if (picked !== undefined) set({ categoryId: picked })
-    } } }, bubble(category?.icon ?? '＋', 48), h('span', { class: `pl-category-name${category ? '' : ' muted'}`, text: category?.name ?? 'Category' }), icon('next', 'icon small muted'))
+    } } }, bubble(category?.icon ?? '＋', 48), h('span', { class: `pl-category-name${category ? '' : categoryGone ? ' danger-text' : ' muted'}`, text: category?.name ?? (categoryGone ? 'Deleted' : 'Category') }), icon('next', 'icon small muted'))
   const note = h('input', { class: 'field-input', type: 'text', value: d.note, placeholder: transfer ? 'Notes' : 'Add a note', 'aria-label': transfer ? 'Notes' : 'Note', maxlength: '200', 'data-focus': 'rule-note', disabled: off, on: { input: ev => { d.note = ev.target.value } } })
   const amount = h('input', { class: 'pl-amount-input', type: 'text', inputmode: 'decimal', value: d.amount, placeholder: '0', 'aria-label': 'Amount per repetition', autocomplete: 'off', maxlength: '24', 'data-focus': 'rule-amount', disabled: off, on: { input: ev => { d.amount = ev.target.value } } })
 
@@ -538,7 +539,7 @@ async function saveRule(d, existing) {
   }
   const rule = {
     ledgerId: d.ledgerId,
-    type: transfer ? TRANSFER : w.categoryById.get(d.categoryId)?.type ?? EXPENSE,
+    type: transfer ? TRANSFER : w.categoryById.get(d.categoryId)?.type ?? (existing && existing.type !== TRANSFER ? existing.type : EXPENSE),
     categoryId: transfer ? null : d.categoryId,
     accountId: d.accountId,
     toAccountId: transfer ? d.toAccountId : null,

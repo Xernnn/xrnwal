@@ -177,14 +177,16 @@ registerEdit('recurring.save', (doc, edit, ctx) => {
   if (problem) throw new EditProblem('accounts')
   safeCents(r.amountCents)
   if (!rows(doc, 'ledgers').some(l => l.id === r.ledgerId)) throw new EditProblem('ledger')
-  if (!transfer && !rows(doc, 'categories').some(c => c.id === r.categoryId)) throw new EditProblem('rule.category')
+  const list = rows(doc, 'recurring')
+  const before = edit.id === undefined || edit.id === null ? null : rowOf(list, edit.id)
+  // A category deleted since may stay on the rule that has it, as the phone keeps it; never a new one.
+  const kept = before !== null && before.categoryId === r.categoryId
+  if (!transfer && !kept && !rows(doc, 'categories').some(c => c.id === r.categoryId)) throw new EditProblem('rule.category')
   const every = r.every ?? 1
   if (repeatProblem(r.repeatKind, r.repeatValue) !== null || !Number.isInteger(every) || every < 1 || every > MAX_EVERY) throw new EditProblem('rule.repeat')
   if (r.repeatKind === 'EVERY_N_DAYS' && !(r.repeatValue >= 1 && r.repeatValue <= MAX_EVERY)) throw new EditProblem('rule.repeat')
   if (!(Number.isInteger(r.minuteOfDay) && r.minuteOfDay >= 0 && r.minuteOfDay < 1440) || !Number.isInteger(r.startEpochDay) || !Number.isFinite(r.times)) throw new EditProblem('rule.repeat')
 
-  const list = rows(doc, 'recurring')
-  const before = edit.id === undefined || edit.id === null ? null : rowOf(list, edit.id)
   // The rule as it will be, keys this page doesn't know kept.
   const row = {
     ...(before ?? {}),
