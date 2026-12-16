@@ -4,7 +4,7 @@
 
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { calendarPage, dayBills, hasBills, homePage, homeStart, moveDay, namesMonth, nextExpense, openLists, periodHolding, rangeWeeks, turnMonth, upcomingBill } from '../lib/home.js'
+import { calendarPage, dayBills, fitClass, hasBills, homePage, homeStart, moveDay, namesMonth, nextExpense, openLists, periodHolding, rangeWeeks, spansMonths, turnMonth, upcomingBill } from '../lib/home.js'
 import { dayOf, monthOfYear, monthRange } from '../lib/periods.js'
 import { upcomingName, whenFrom } from '../lib/schedule.js'
 import { ALL_LEDGERS, EXPENSE, INCOME, TRANSFER, Wallet } from '../lib/wallet.js'
@@ -293,11 +293,20 @@ test('the keys move the picked day and the month together', () => {
   const plain = wallet().rules
   assert.deepEqual(turnMonth(ym(2026, 1), D(2026, 1, 31), 1, plain), { ym: ym(2026, 2), day: D(2026, 2, 28) })
   assert.deepEqual(turnMonth(ym(2026, 3), D(2026, 3, 31), -1, plain), { ym: ym(2026, 2), day: D(2026, 2, 28) })
-  // A cell names its month on the page's first day and on each 1st.
+  // A cell names its month on the page's first day and on each 1st, when the page runs across two.
   const range = monthRange(ym(2026, 11), rules)
   assert.equal(namesMonth(D(2026, 11, 25), range), true)
   assert.equal(namesMonth(D(2026, 11, 26), range), false)
   assert.equal(namesMonth(D(2026, 12, 1), range), true)
+  assert.equal(spansMonths(range), true)
+  const december = monthRange(ym(2026, 12), plain)
+  assert.equal(namesMonth(D(2026, 12, 1), december), false)
+  assert.equal(spansMonths(december), false)
+  // A weekend rule's month, 30 October to 30 November, spans two even from the 1st.
+  assert.equal(spansMonths(monthRange(ym(2026, 11), wallet({ settings: { weekendRule: 1 } }).rules)), true)
+  // A weekend rule's month starting late on the 2nd still isn't a whole calendar month.
+  assert.equal(spansMonths(monthRange(ym(2026, 11), wallet({ settings: { weekendRule: 2 } }).rules)), true)
+  assert.deepEqual([fitClass(['$4.8', '$0']), fitClass(['$1,418.76', '$4,250']), fitClass(['$1,234,567.89'])], ['', ' long', ' longer'])
   assert.deepEqual(rangeWeeks({ start: D(2026, 11, 30), end: D(2026, 12, 6) }, 1), [[30, 1, 2, 3, 4, 5, 6].map((d, i) => (i ? D(2026, 12, d) : D(2026, 11, 30)))])
 })
 

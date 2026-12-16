@@ -193,9 +193,24 @@ export function turnMonth(ym, day, steps, rules) {
 /** The day [by] days from [day], with the month that holds it. */
 export const moveDay = (day, by, rules) => ({ ym: monthOf(day + by, rules), day: day + by })
 
-/** Whether the label of the cell for [day] names its month too: the month's first day and any 1st. */
+/**
+ * Whether the cell for [day] names its month too: on a page running across two calendar months
+ * (from a 25th, say), its first day and the 1st; on a plain month, never.
+ */
 export function namesMonth(day, range) {
+  if (!spansMonths(range)) return false
   return day === range.start || calendarMonth(day) !== calendarMonth(day - 1)
+}
+
+/** Whether [range] is other than one whole calendar month, so its dates are worth naming. */
+export function spansMonths(range) {
+  return calendarMonth(range.start) !== calendarMonth(range.end) || calendarMonth(range.start - 1) === calendarMonth(range.start) || calendarMonth(range.end + 1) === calendarMonth(range.end)
+}
+
+/** '', ' long' or ' longer': how much [texts], figures side by side, must shrink to stay on one line. */
+export function fitClass(texts) {
+  const n = Math.max(...texts.map(t => String(t).length))
+  return n > 12 ? ' longer' : n > 8 ? ' long' : ''
 }
 
 export { yearOf }
