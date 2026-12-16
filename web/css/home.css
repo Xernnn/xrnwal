@@ -1,1 +1,60 @@
-/* home: written by its view modules. */
+/* Home (views/home.js), over style.css's Home. */
+
+/* ---- Home's top bar ---- */
+.home-top .switcher-label { min-width: 128px; }
+.search .search-glass { display: grid; place-items: center; cursor: text; }
+.search-filter { width: 32px; height: 32px; margin-right: -8px; border-radius: 10px; color: var(--muted); }
+.search-filter:hover { color: var(--text); }
+.search input::-webkit-search-cancel-button { cursor: pointer; }
+
+/* ---- the side column: the summary, the budget and the checklists ---- */
+@media (min-width: 901px) { .home-grid { grid-template-columns: minmax(320px, 400px) minmax(0, 1fr); } }
+/* Figures side by side stay on one line, smaller when long (lib/home.js's fitClass). */
+.summary .stat-value { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; }
+.summary.long .stats-row .stat-value { font-size: 15px; }
+.summary.longer .stats-row .stat-value { font-size: 13px; }
+.summary .lead-value { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.home-side { display: flex; flex-direction: column; gap: 14px; max-height: calc(100vh - 36px); overflow-y: auto; scrollbar-width: none; border-radius: 18px; }
+.home-side::-webkit-scrollbar { display: none; }
+.summary .stats-lead { border-radius: 12px; }
+.summary .stats-lead:hover .lead-value { opacity: 0.85; }
+.lead-swap { margin-left: 4px; vertical-align: -3px; }
+.stats-lead .stat-label { display: inline-flex; align-items: center; }
+.stats-lead.centered .stat-label { justify-content: center; }
+.stats-lead.centered .lead-others { text-align: center; }
+.stats-lead.centered .lead-other .stat-label { justify-content: center; display: flex; }
+.budget-link { border-radius: 12px; transition: background 120ms; }
+.budget-link:hover .budget-block { opacity: 0.88; }
+
+.next-expense { display: flex; align-items: center; gap: 10px; margin: 14px -10px -8px; padding: 12px 10px; border-radius: 0 0 12px 12px;
+  /* The line above it as wide as the budget's, while the hover fills the whole row. */
+  background: linear-gradient(var(--outline), var(--outline)) 10px 0 / calc(100% - 20px) 1px no-repeat; }
+.next-expense:hover { background-color: var(--hover); }
+.next-name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 1 auto; }
+.next-when { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.next-amount { font-weight: 650; white-space: nowrap; }
+
+.list-card { display: block; padding: 14px 18px 16px; transition: background 120ms; }
+.list-card:hover { background: var(--variant); }
+.list-card-name { font-size: 15px; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.list-card-item { display: flex; align-items: center; gap: 10px; margin-top: 9px; min-width: 0; }
+.list-card-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.check-box { flex: none; width: 16px; height: 16px; border: 2px solid var(--muted); border-radius: 4px; }
+.list-card-more { margin-top: 8px; font-size: 12.5px; }
+
+/* ---- the list ---- */
+a.bill-row:hover { background: var(--hover); }
+.upcoming-row .row-time { color: var(--muted); }
+.lazy-more { margin-top: -4px; }
+.no-record .round-add:hover:not(:disabled) { filter: brightness(1.06); }
+.round-add:disabled { opacity: 0.4; cursor: default; }
+
+@media (max-width: 900px) {
+  .home-side { max-height: none; overflow: visible; }
+}
+
+@media (max-width: 640px) {
+  .home-top { gap: 8px; }
+  .home-top .switcher { flex: 1; justify-content: space-between; }
+  .home-top .switcher-label { min-width: 0; flex: 1; }
+}
