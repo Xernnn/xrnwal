@@ -1,1 +1,176 @@
-/* reports: written by its view modules. */
+/* Reports: the bar with the period and the filter, the cards in one column or two, and the charts
+   drawn in SVG (views/reports-charts.js), coloured from the theme in dark and light alike. */
+
+/* ---- the bar and the filter ---- */
+.report-bar { gap: 10px; }
+.filter-button .icon { margin-left: -2px; }
+.filter-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: -4px 0 14px; }
+.filter-chip { display: inline-flex; align-items: center; gap: 6px; border-radius: 999px; background: var(--surface); color: var(--text); border: 1px solid var(--outline); font-weight: 500; }
+.filter-chip.on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+.filter-chip-name { display: inline-flex; align-items: center; gap: 6px; padding: 4px 2px 4px 5px; border: 0; background: none; color: inherit; font-weight: inherit; }
+.filter-chip-drop { display: grid; place-items: center; width: 24px; height: 24px; margin-right: 3px; padding: 0; border: 0; border-radius: 50%; background: none; color: inherit; }
+.filter-chip-drop:hover { background: rgb(0 0 0 / 0.12); }
+.filter-chip .bubble, .filter-chip .logo-bubble { flex: none; }
+.filter-reset { padding: 4px 10px; }
+.tag-dot { display: inline-block; width: 10px; height: 10px; margin: 0 2px 0 4px; border-radius: 50%; flex: none; }
+.filter-sheet .sheet-body { gap: 18px; }
+.filter-group { display: flex; flex-direction: column; gap: 8px; }
+.filter-group-title { margin: 0; font-size: 13px; font-weight: 600; color: var(--muted); }
+.filter-options { display: flex; flex-wrap: wrap; gap: 6px; }
+.filter-chip.option { padding: 4px 13px 4px 5px; }
+.filter-chip.option:has(.tag-dot) { padding-left: 8px; }
+.filter-chip.option:hover:not(.on) { background: var(--variant); }
+
+/* ---- the layout ---- */
+.report-totals { margin-bottom: 14px; }
+.report-columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; align-items: start; margin-top: 14px; }
+.report-stack { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.report-card { padding: 16px 18px; min-width: 0; }
+.report-card.ranking { padding-bottom: 8px; }
+.report-card .card-head { align-items: center; gap: 10px; min-height: 30px; margin-bottom: 4px; }
+.report-card .card-title { font-size: 15.5px; font-weight: 650; white-space: nowrap; }
+.card-aside { color: var(--muted); font-size: 13px; white-space: pre; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.card-sub { margin-top: 12px; color: var(--muted); font-size: 12.5px; }
+
+/* A figure over its label, the label marked in its series' colour. */
+.figures { display: grid; grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; gap: 12px; margin: 6px 0 4px; }
+.figure { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.figure[hidden] { display: none; }
+.figure-value { font-size: 15.5px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.figure-value.big { font-size: 20px; font-weight: 700; }
+.figure-label { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12.5px; white-space: nowrap; overflow: hidden; }
+.figure-mark { flex: none; width: 12px; height: 3px; border-radius: 2px; background: var(--muted); }
+.mark-accent { background: var(--accent); }
+.mark-muted { background: var(--muted); opacity: 0.75; }
+.mark-ink { background: var(--text); }
+.mark-income { background: var(--income); }
+.mark-expense { background: var(--expense); }
+.mark-dashed { background: repeating-linear-gradient(90deg, var(--text) 0 4px, transparent 4px 6px); opacity: 0.55; }
+.mark-dashed-accent { background: repeating-linear-gradient(90deg, var(--accent) 0 5px, transparent 5px 7px); }
+
+/* ---- the trend ---- */
+.trend-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+.trend-figures { display: flex; gap: 28px; margin: 0; }
+.type-switch .segment { padding: 5px 12px; }
+.fit-toggle { display: grid; place-items: center; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 50%; background: var(--variant); color: var(--text); }
+.fit-toggle:hover { filter: brightness(1.08); }
+.fit-toggle.on { background: var(--accent); color: var(--on-accent); }
+.trend-chart { display: flex; align-items: stretch; }
+.trend-axis { flex: none; }
+.trend-frame { flex: 1; min-width: 0; height: 100%; }
+.trend-frame.scroll { overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; }
+.trend-plot { position: relative; height: 100%; }
+.trend-svg, .pace-svg, .heat-svg, .flow-svg, .mix-svg, .net-svg, .weekday-svg, .pie-svg { display: block; overflow: visible; }
+
+/* The charts take the keyboard: a ring when reached by Tab, none for the mouse. */
+.trend-chart[role=slider], .pace-chart[role=slider], .flow-chart[role=slider], .mix-chart[role=slider], .net-chart[role=slider] { border-radius: 10px; cursor: crosshair; touch-action: pan-y; }
+.heat-chart[role=slider] { border-radius: 10px; cursor: pointer; touch-action: pan-y; }
+[role=slider]:focus { outline: none; }
+[role=slider]:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+
+/* ---- the charts' marks ---- */
+.chart-label { fill: var(--muted); font-size: 11px; }
+.chart-label.small { font-size: 10px; }
+.chart-figure { fill: var(--muted); font-size: 10px; }
+.trend-axis .chart-figure { font-size: 11px; }
+.chart-figure.ink { fill: var(--text); font-size: 11px; }
+.chart-name { fill: var(--text); font-size: 11px; }
+.month-label { font-size: 10px; }
+.month-label.on { fill: var(--text); font-weight: 650; }
+.chart-grid { stroke: var(--outline); stroke-width: 1; }
+.chart-zero { stroke: var(--text); stroke-opacity: 0.35; stroke-width: 1; }
+.pick-line { stroke: var(--text); stroke-opacity: 0.3; stroke-width: 1; }
+.pick-ring { fill: var(--surface); }
+.pick-dot { fill: var(--accent); }
+.marks { pointer-events: none; }
+
+.trend-grid { stroke: var(--accent); stroke-opacity: 0.28; stroke-width: 1; stroke-dasharray: 4 4; }
+.trend-average { stroke: var(--accent); stroke-opacity: 0.7; stroke-width: 1.5; stroke-dasharray: 7 3; }
+.trend-line { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.trend-line.thin { stroke-width: 1.5; }
+.trend-dot { fill: var(--accent); }
+.trend-chart .pick-ring { fill: var(--text); }
+.trend-chart .pick-line { stroke-opacity: 0.35; }
+
+.chart-tip { position: absolute; z-index: 2; padding: 4px 11px; border-radius: 999px; background: var(--variant); color: var(--text); font-size: 12px; font-weight: 600; white-space: pre; pointer-events: none; box-shadow: 0 2px 8px rgb(0 0 0 / 0.18); }
+.chart-tip[hidden] { display: none; }
+
+/* ---- the pie and the ranking ---- */
+.pie-chart { position: relative; margin: 2px 0 6px; }
+.pie-slice { stroke: none; cursor: pointer; transition: opacity 120ms; }
+.pie-slice.dim { opacity: 0.35; }
+.pie-edge { stroke: var(--surface); stroke-width: 1.5; pointer-events: none; }
+.pie-label { fill: var(--text); font-size: 12px; pointer-events: none; }
+.rank-rows { display: flex; flex-direction: column; }
+button.rank-row { width: calc(100% + 16px); margin: 0 -8px; padding: 8px; border: 0; border-radius: 14px; background: none; color: var(--text); text-align: left; }
+button.rank-row:hover, button.rank-row.lit { background: var(--hover); }
+
+/* ---- spending pace ---- */
+.pace-chart { margin-top: 10px; }
+.pace-now { fill: none; stroke: var(--accent); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+.pace-then { fill: none; stroke: var(--muted); stroke-opacity: 0.75; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.pace-budget { stroke: var(--text); stroke-opacity: 0.5; stroke-width: 1.5; stroke-dasharray: 6 4; }
+.pace-then-dot { fill: var(--muted); }
+
+/* ---- daily spending ---- */
+.heat-chart { margin-top: 10px; }
+.heat-cell.s0 { fill: var(--variant); }
+.heat-cell.s1 { fill: var(--accent); fill-opacity: 0.25; }
+.heat-cell.s2 { fill: var(--accent); fill-opacity: 0.45; }
+.heat-cell.s3 { fill: var(--accent); fill-opacity: 0.7; }
+.heat-cell.s4 { fill: var(--accent); }
+.heat-cell.later { fill: var(--variant); fill-opacity: 0.35; }
+.heat-number { fill: var(--text); font-size: 11px; pointer-events: none; }
+.heat-number.on-dark { fill: #000; }
+.heat-number.later { fill: var(--muted); fill-opacity: 0.6; }
+.heat-pick { fill: none; stroke: var(--text); stroke-width: 1.5; }
+.weekday-bars { margin-top: 4px; }
+.weekday-bar { fill: var(--accent); fill-opacity: 0.45; }
+.weekday-bar.top { fill-opacity: 1; }
+
+/* ---- income and expenses, categories by month ---- */
+.flow-chart, .mix-chart, .net-chart { margin-top: 10px; }
+.flow-income { fill: var(--income); transition: fill-opacity 120ms; }
+.flow-expense { fill: var(--expense); transition: fill-opacity 120ms; }
+.flow-income.dim, .flow-expense.dim { fill-opacity: 0.5; }
+.flow-net { fill: none; stroke: var(--text); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.flow-net-dot { fill: var(--text); }
+.mix-chart { position: relative; }
+.mix-column { transition: opacity 120ms; }
+.mix-column.dim { opacity: 0.55; }
+.mix-names { position: absolute; top: 0; right: 0; bottom: 0; left: 0; pointer-events: none; }
+.mix-name { position: absolute; display: flex; align-items: center; gap: 6px; right: 0; height: 18px; font-size: 11.5px; }
+.mix-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; }
+.mix-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mix-share { flex: none; color: var(--muted); }
+
+/* ---- net assets ---- */
+.net-line { fill: none; stroke: var(--accent); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+
+/* ---- the ten largest bills ---- */
+.top-card { padding-left: 4px; padding-right: 4px; padding-bottom: 6px; }
+.top-card .card-head { padding: 0 14px; }
+.top-rows { padding: 2px 0 0; }
+.ranked-bubble { position: relative; display: inline-grid; flex: none; }
+.rank-badge { position: absolute; right: -3px; bottom: -3px; display: grid; place-items: center; min-width: 20px; height: 20px; padding: 0 4px; border-radius: 999px; background: var(--accent); color: var(--on-accent); font-size: 11px; font-weight: 700; box-shadow: 0 0 0 2px var(--surface); }
+.top-empty { display: grid; place-items: center; padding: 32px 0 26px; }
+.link-button { padding: 4px 8px; border: 0; background: none; color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
+.link-button:hover { color: var(--accent); }
+
+/* ---- a category's bills ---- */
+.category-head .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 0 1 auto; }
+.category-summary { padding: 16px 20px; margin: 0 0 14px; }
+.category-summary .figure + .figure { padding-left: 14px; border-left: 1px solid var(--outline); }
+.sub-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+.sub-chip { display: inline-flex; align-items: center; gap: 8px; padding: 5px 14px 5px 6px; border-radius: 999px; background: var(--surface); }
+.sub-chip:hover { background: var(--variant); }
+.sub-name { font-weight: 600; }
+.category-bills .day { margin-top: 14px; }
+.category-bills .found { margin-top: 4px; }
+
+@media (max-width: 640px) {
+  .trend-figures { gap: 18px; }
+  .figure-value.big { font-size: 18px; }
+  .category-summary { grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .category-summary .figure:nth-child(3) { padding-left: 0; border-left: 0; }
+}
