@@ -51,6 +51,7 @@ body.dragging-now, body.dragging-now * { cursor: grabbing !important; -webkit-us
 .cat-badge:hover { filter: brightness(1.08); }
 .cat-tile.dragging { background: var(--surface); }
 .sub-panel { grid-column: 1 / -1; margin: 2px 0 8px; padding: 6px; border-radius: 16px; background: var(--background); box-shadow: inset 0 0 0 1px var(--outline); animation: grow-in 120ms ease-out; }
+.cat-grid.sorting > .sub-panel { display: none; }
 .sub-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 2px; }
 .sub-tile { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px 4px 8px; border: 0; border-radius: 14px; background: none; color: var(--text); -webkit-user-select: none; user-select: none; }
 .sub-tile:hover { background: var(--hover); }
