@@ -331,8 +331,10 @@ test('Tags: Show on bill card, a new tag in a colour, drag, and Delete takes it 
 
 test('Checklist: a new list, items added one after another, ticked, changed in place, reordered and removed', async () => {
   await open('#/checklists', 'document.querySelector(".checklist-row")')
+  // The made-up copy never set it, so it reads as the phone's default, on; the switch turns it off.
+  await page.waitFor('document.querySelector(".switch-list .switch")?.getAttribute("aria-checked") === "true"', 'the switch on')
   await page.click('.switch-list .switch')
-  await storedWhen(d => settingsOf(d).checklistOnHome === true, 'Show incomplete lists on homepage')
+  await storedWhen(d => settingsOf(d).checklistOnHome === false, 'Show incomplete lists on homepage')
 
   await page.press('n')
   await page.waitFor('document.activeElement?.matches(".sheet input")', 'New list')
