@@ -188,14 +188,14 @@ fun Snapshot.shopOf(draft: Draft): Shop? {
 
 /**
  * The categories of the last bills there, newest first: from what the shop was recorded under, or, before
- * the first time, from the bills that carry its name already.
+ * the first time, from the bills that carry its name already, in the ledgers in use.
  */
 private fun Snapshot.recentCategories(draft: Draft): List<Long> {
     val type = if (draft.out) BillType.EXPENSE else BillType.INCOME
     val learned = shopOf(draft)?.recentCategories.orEmpty()
     val recent = learned.ifEmpty {
         val name = ShopName.key(draft.note).ifEmpty { return emptyList() }
-        bills.asSequence().filter { it.type == type && it.note.isNotBlank() && ShopName.key(it.note) == name }
+        billsInUse.asSequence().filter { it.type == type && it.note.isNotBlank() && ShopName.key(it.note) == name }
             .sortedByDescending { it.atMillis }.take(Shop.RECENT).mapNotNull { it.categoryId }.toList()
     }
     return recent.distinct().filter { id -> categoryById[id].let { it != null && it.type == type && it.active } }
@@ -300,7 +300,7 @@ data class Answer(val billIds: List<Long> = emptyList(), val ruleId: Long? = nul
 /**
  * The bills that are [draft]'s purchase, or null. One bill answers one notice only, so those another draft
  * became or was matched to are out: two coffees at one price on one day are two. A transfer answers two,
- * the bank's the money left and the bank's it came to.
+ * the bank's the money left and the bank's it came to. An archived ledger's bills and rules answer none.
  */
 fun Snapshot.answerTo(draft: Draft): Answer? {
     val others = drafts.filter { it.id != draft.id || draft.id == 0L }
@@ -310,7 +310,7 @@ fun Snapshot.answerTo(draft: Draft): Answer? {
     fun free(bill: Bill) = (bill.id to draft.out) !in taken && (bill.type == BillType.TRANSFER || (bill.id to !draft.out) !in taken)
     // As pairs of a rule and a day, to hold against a bill's, which may have no rule.
     val rules: Set<Pair<Long?, Long?>> = others.filter { it.ruleId != null }.mapTo(HashSet()) { it.ruleId to it.ruleDay }
-    val free = bills.filter { free(it) && (it.recurringId to it.date.toEpochDay()) !in rules && isMoneyOf(draft, it) }
+    val free = billsInUse.filter { free(it) && (it.recurringId to it.date.toEpochDay()) !in rules && isMoneyOf(draft, it) }
 
     val nearest = compareBy<Bill>({ !ShopName.akin(it.note, draft.shop) }, { abs(it.atMillis - draft.atMillis) })
     val typed = free.filter { it.recurringId == null && draft.isTimeOf(it) }
@@ -322,7 +322,7 @@ fun Snapshot.answerTo(draft: Draft): Answer? {
     fun daysFor(bill: Bill) = if (bill.type == BillType.TRANSFER || ShopName.akin(bill.note, draft.shop)) RULE_DAYS else 0
     free.filter { it.recurringId != null && abs(it.date.toEpochDay() - draft.date.toEpochDay()) <= daysFor(it) && close(it) }
         .minWithOrNull(nearest)?.let { return Answer(listOf(it.id)) }
-    return recurring.firstNotNullOfOrNull { rule ->
+    return recurringInUse.firstNotNullOfOrNull { rule ->
         stepsAround(rule, draft.date).firstNotNullOfOrNull { day ->
             val bill = rule.billAt(day.atTime(rule.minuteOfDay / 60, rule.minuteOfDay % 60), baseCurrency, rates, accounts)
             Answer(ruleId = rule.id, ruleDay = day.toEpochDay())
@@ -411,9 +411,13 @@ private const val MAX_STEPS = 2_000
 
 // Recording
 
-/** The ledger a new bill goes in: the one Home shows, or the first while it shows them all. */
+/**
+ * The ledger a new bill goes in: the one Home shows, or the first in use while it shows them all. Never
+ * an archived one (docs/archived.md), but where every ledger is, as two devices archiving one each at
+ * once can leave them.
+ */
 fun Snapshot.newBillLedger(settings: Settings): Long =
-    settings.activeLedger.takeIf { it in ledgerById } ?: ledgers.firstOrNull()?.id ?: 0
+    settings.activeLedger.takeIf { ledgerById[it]?.archived == false } ?: ledgersInUse.firstOrNull()?.id ?: ledgers.firstOrNull()?.id ?: 0
 
 /** Whether a draft can be recorded as it stands: its currency has a rate. */
 fun Snapshot.hasRate(draft: Draft): Boolean = knownRate(draft.currency) != null

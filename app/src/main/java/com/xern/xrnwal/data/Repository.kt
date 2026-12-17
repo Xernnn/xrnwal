@@ -367,11 +367,11 @@ class Repository(
 
     /**
      * Its recurring items go too, as they would only ever record into a ledger that isn't there. The last
-     * ledger stays: see [Snapshot.canDeleteLedger].
+     * ledger stays, and the last in use: see [Snapshot.canDeleteLedger].
      */
     fun deleteLedger(ledger: Ledger) = launchIo {
         db.withTransaction {
-            if (dao.ledgerCount() <= 1) return@withTransaction
+            if (!Snapshot(ledgers = dao.ledgersNow()).canDeleteLedger(ledger.id)) return@withTransaction
             dao.deleteBillTagsOfLedger(ledger.id)
             splits.deletePartsOfLedger(ledger.id)
             splits.deleteSharesOfLedger(ledger.id)
@@ -380,6 +380,22 @@ class Repository(
             dao.delete(ledger)
         }
         store.update { if (it.activeLedger == ledger.id) it.copy(activeLedger = ALL_LEDGERS) else it }
+    }
+
+    /**
+     * Archives [ledger] or puts it back in use (docs/archived.md). The last ledger in use stays in use
+     * ([Snapshot.canArchiveLedger]): a new bill has to start in one. Home showing it shows All ledgers,
+     * as when one is deleted.
+     */
+    fun archiveLedger(ledger: Ledger, archived: Boolean) = launchIo {
+        val done = db.withTransaction {
+            val ledgers = Snapshot(ledgers = dao.ledgersNow())
+            val now = ledgers.ledgerById[ledger.id] ?: return@withTransaction false
+            if (now.archived == archived || (archived && !ledgers.canArchiveLedger(ledger.id))) return@withTransaction false
+            dao.put(now.copy(archived = archived))
+            true
+        }
+        if (done && archived) store.update { if (it.activeLedger == ledger.id) it.copy(activeLedger = ALL_LEDGERS) else it }
     }
 
     /** Its bills stay, unlinked. Its balance corrections go, as they mean nothing without it. */
@@ -643,25 +659,27 @@ class Repository(
 
     // Recurring bills
 
-    /** Records everything due up to [now]. Safe to call repeatedly: progress is kept on the rule. */
+    /**
+     * Records everything due up to [now]. Safe to call repeatedly: progress is kept on the rule. A rule
+     * in an archived ledger records nothing ([dueSteps]).
+     */
     suspend fun runRecurring(now: LocalDateTime = LocalDateTime.now()) {
         db.withTransaction {
             val knownTags = dao.tagsNow().map { it.id }.toSet()
-            val ledgers = dao.ledgersNow().mapTo(HashSet()) { it.id }
             val rates = dao.ratesNow()
             val accounts = dao.accountsNow()
             val accountIds = accounts.mapTo(HashSet()) { it.id }
-            dao.recurringNow().forEach { rule ->
-                val due = rule.due(now, ledgers, accountIds)
+            dueSteps(dao.recurringNow(), dao.ledgersNow(), accountIds, now).forEach { (rule, due) ->
                 due.forEach { addRuleBill(rule, it, knownTags, rates, accounts) }
-                if (due.isNotEmpty()) dao.put(rule.copy(generated = rule.generated + due.size))
+                dao.put(rule.copy(generated = rule.generated + due.size))
             }
         }
     }
 
-    /** Records a bill on each of [dates], for dates a rule passed without one. */
+    /** Records a bill on each of [dates], for dates a rule passed without one. None into an archived ledger. */
     suspend fun recordDates(rule: Recurring, dates: List<LocalDate>) {
         db.withTransaction {
+            if (dao.ledgersNow().any { it.id == rule.ledgerId && it.archived }) return@withTransaction
             val knownTags = dao.tagsNow().map { it.id }.toSet()
             val rates = dao.ratesNow()
             val accounts = dao.accountsNow()

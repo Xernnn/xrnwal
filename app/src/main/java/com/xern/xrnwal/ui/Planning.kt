@@ -34,7 +34,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.xern.xrnwal.data.ALL_LEDGERS
 import com.xern.xrnwal.data.Account
 import com.xern.xrnwal.data.Bill
 import com.xern.xrnwal.data.BillType
@@ -44,6 +43,7 @@ import com.xern.xrnwal.data.Recurring
 import com.xern.xrnwal.data.SavingsPlan
 import com.xern.xrnwal.data.Seed
 import com.xern.xrnwal.data.Stats
+import com.xern.xrnwal.data.newBillLedger
 import com.xern.xrnwal.domain.Calculator
 import com.xern.xrnwal.domain.Currencies
 import com.xern.xrnwal.domain.Dates
@@ -611,7 +611,13 @@ fun RecurringScreen() {
     ) {
         ScrollBody {
             if (s.recurring.isEmpty()) EmptyNote("Nothing recurring yet")
-            s.recurring.forEach { rule -> RecurringCard(rule) { nav.navigate("recurring/view/${rule.id}") } }
+            s.recurringInUse.forEach { rule -> RecurringCard(rule) { nav.navigate("recurring/view/${rule.id}") } }
+            // Those of archived ledgers record nothing (docs/archived.md): last, under Archived.
+            val archived = s.recurring.filter { s.isArchived(it.ledgerId) }
+            if (archived.isNotEmpty()) {
+                SectionTitle("Archived")
+                archived.forEach { rule -> RecurringCard(rule) { nav.navigate("recurring/view/${rule.id}") } }
+            }
         }
     }
 }
@@ -679,7 +685,7 @@ fun RecurringEditScreen(id: Long) {
     var accountId by remember { mutableStateOf(existing?.accountId) }
     var toAccountId by remember { mutableStateOf(existing?.toAccountId) }
     var ledgerId by remember {
-        mutableLongStateOf(existing?.ledgerId ?: s.activeLedger(settings).takeIf { it != ALL_LEDGERS } ?: s.ledgers.firstOrNull()?.id ?: 0)
+        mutableLongStateOf(existing?.ledgerId ?: s.newBillLedger(settings))
     }
     var dialog by remember { mutableStateOf<String?>(null) }
     var pendingPast by remember { mutableStateOf<Recurring?>(null) }
@@ -739,7 +745,8 @@ fun RecurringEditScreen(id: Long) {
             IconButton({
                 val rule = candidate() ?: return@IconButton
                 val first = firstOpenStep(rule)
-                if (pastCount(rule) > first) pendingPast = rule else commit(rule.copy(generated = first))
+                // One kept in an archived ledger records nothing, past dates neither.
+                if (pastCount(rule) > first && !s.isArchived(rule.ledgerId)) pendingPast = rule else commit(rule.copy(generated = first))
             }) { Icon(Icons.Filled.Check, "Save") }
         },
     ) {
@@ -896,7 +903,7 @@ fun RecurringEditScreen(id: Long) {
             toAccountId = it
             dialog = null
         }
-        "ledger" -> LedgerDialog(s.ledgers, ledgerId, allowAll = false, onDismiss = { dialog = null }) {
+        "ledger" -> LedgerDialog(s.ledgersInUse, ledgerId, allowAll = false, onDismiss = { dialog = null }) {
             ledgerId = it
             dialog = null
         }

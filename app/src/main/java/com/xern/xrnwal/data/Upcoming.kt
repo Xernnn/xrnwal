@@ -17,12 +17,12 @@ data class Upcoming(val bills: List<UpcomingBill>, val expenseCents: Long, val i
 /**
  * The bills recurring rules will record after [now] up to the end of the [days]th day from it, soonest
  * first, in [ledgerId] (or every ledger), with their totals. A rule that would record nothing, its
- * ledger or an account gone ([Recurring.due]), shows nothing; nor does a step already due but not yet
+ * ledger gone or archived or an account gone ([dueSteps]), shows nothing; nor does a step already due but not yet
  * recorded, which the next start records.
  */
 fun Snapshot.upcoming(now: LocalDateTime, ledgerId: Long, days: Long = 7): Upcoming {
     val last = now.toLocalDate().plusDays(days)
-    val ledgers = ledgerById.keys
+    val ledgers = ledgersInUse.mapTo(HashSet()) { it.id }
     val accounts = accountById.keys
     val found = recurring.asSequence()
         .filter { ledgerId == ALL_LEDGERS || it.ledgerId == ledgerId }

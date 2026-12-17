@@ -57,11 +57,11 @@ fun SubscriptionsScreen() {
     val f = fmt()
     val context = LocalContext.current
     val today = LocalDate.now()
-    val listing = remember(s.bills, s.subscriptions, today) {
-        SubscriptionFinder.list(SubscriptionFinder.find(s.bills, today), s.subscriptions)
+    val listing = remember(s.billsInUse, s.subscriptions, today) {
+        SubscriptionFinder.list(SubscriptionFinder.find(s.billsInUse, today), s.subscriptions)
     }
     // Only the tracked ones cost, as xrnhub's Review counts them; one two charges late has stopped and is listed under Ended.
-    val totals = remember(s.bills, s.subscriptions, s.allocations, today) { SubscriptionFinder.totals(s.subscriptions, s.bills, s.allocations, today) }
+    val totals = remember(s.billsInUse, s.subscriptions, s.allocations, today) { SubscriptionFinder.totals(s.subscriptions, s.billsInUse, s.allocations, today) }
     val (ended, live) = listing.list.partition { it.status == SubscriptionStatus.TRACKED && it.decisionId in totals.ended }
     var open by remember { mutableStateOf<String?>(null) }
     // Kept on this phone, not synced. A page drawn without a phone has no preferences to read.

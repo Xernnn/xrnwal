@@ -31,7 +31,6 @@ import androidx.core.content.res.ResourcesCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
 import com.xern.xrnwal.R
-import com.xern.xrnwal.data.ALL_LEDGERS
 import com.xern.xrnwal.data.LastEntry
 import com.xern.xrnwal.data.Repository
 import com.xern.xrnwal.data.Settings
@@ -217,10 +216,5 @@ private val walletType = Typography().run {
     )
 }
 
-/** The ledger Home is showing, or the first ledger when the stored choice no longer exists. */
-fun Snapshot.activeLedger(settings: Settings): Long =
-    if (settings.activeLedger == ALL_LEDGERS || ledgerById.containsKey(settings.activeLedger)) {
-        settings.activeLedger
-    } else {
-        ALL_LEDGERS
-    }
+/** The ledger Home is showing: All ledgers when the stored choice no longer exists, or is archived ([Snapshot.homeLedgerFor]). */
+fun Snapshot.activeLedger(settings: Settings): Long = homeLedgerFor(settings.activeLedger)

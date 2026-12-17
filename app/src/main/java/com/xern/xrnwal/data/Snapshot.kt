@@ -116,14 +116,48 @@ data class Snapshot(
     }
 
     /**
-     * Whether ledger [id] may be deleted: any but the last. With none left, a bill saved went into
+     * Whether ledger [id] may be deleted: any but the last, and any but the last in use. With none left, a bill saved went into
      * ledger 0, counted under All ledgers but shown in none, the widgets stopped redrawing, and the next
      * start took the wallet for a new one and added a second Cash account and every category again.
+     * With only archived ones left, a new bill would have no ledger in use to start in.
      */
-    fun canDeleteLedger(id: Long): Boolean = id in ledgerById && ledgers.size > 1
+    fun canDeleteLedger(id: Long): Boolean {
+        val ledger = ledgerById[id] ?: return false
+        return ledgers.size > 1 && (ledger.archived || ledgersInUse.size > 1)
+    }
 
+    // Archived ledgers (docs/archived.md): kept for the record, their bills and recurring rules count
+    // nowhere outside their own page. Balances still count every bill: it is money that moved.
+
+    /** The ids of the archived ledgers. */
+    val archivedLedgers: Set<Long> = ledgers.filter { it.archived }.mapTo(HashSet()) { it.id }
+
+    /** The ledgers in use, in their order: Home's switcher, All ledgers and every picker. */
+    val ledgersInUse: List<Ledger> = if (archivedLedgers.isEmpty()) ledgers else ledgers.inUse()
+
+    /** The archived ledgers, in their order: last, under Archived, where they are listed at all. */
+    val ledgersArchived: List<Ledger> get() = ledgers.filter { it.archived }
+
+    fun isArchived(ledgerId: Long): Boolean = ledgerId in archivedLedgers
+
+    /**
+     * Every bill but those of archived ledgers: what everything outside a ledger's own page counts. A
+     * bill of a ledger deleted by an older build is still counted, as All ledgers always counted it.
+     */
+    val billsInUse: List<Bill> by lazy { if (archivedLedgers.isEmpty()) bills else bills.filter { it.ledgerId !in archivedLedgers } }
+
+    /** Every recurring rule but those of archived ledgers, as [billsInUse]. */
+    val recurringInUse: List<Recurring> by lazy { if (archivedLedgers.isEmpty()) recurring else recurring.filter { it.ledgerId !in archivedLedgers } }
+
+    /** Whether ledger [id] may be archived: one in use, but not the last, which new bills start in. */
+    fun canArchiveLedger(id: Long): Boolean = ledgerById[id]?.archived == false && ledgersInUse.size > 1
+
+    /** The ledger Home shows for the stored choice [chosen]: All ledgers in place of one deleted or archived. */
+    fun homeLedgerFor(chosen: Long): Long = if (chosen == ALL_LEDGERS || ledgerById[chosen]?.archived == false) chosen else ALL_LEDGERS
+
+    /** [ledgerId]'s bills, or with [ALL_LEDGERS] those of every ledger in use ([billsInUse]). */
     fun inLedger(ledgerId: Long): List<Bill> =
-        if (ledgerId == ALL_LEDGERS) bills else bills.filter { it.ledgerId == ledgerId }
+        if (ledgerId == ALL_LEDGERS) billsInUse else bills.filter { it.ledgerId == ledgerId }
 
     private fun inAccountCurrency(bill: Bill, account: Account, cents: Long): Long =
         if (bill.currency == account.currency) cents
@@ -161,11 +195,13 @@ data class Snapshot(
      * [bill] added again at [nowMillis], as a new bill: at today's rate, and with what it puts into an
      * account in another currency fixed at today's rates, as one entered now would be. A currency with
      * no rate here any more keeps the rate the bill had, rather than counting one to one with the base.
+     * A bill of an archived ledger goes again into [newLedger], as a new bill never starts in one.
      */
-    fun againToday(bill: Bill, nowMillis: Long): Bill {
+    fun againToday(bill: Bill, nowMillis: Long, newLedger: Long = ledgersInUse.firstOrNull()?.id ?: bill.ledgerId): Bill {
         val rate = if (bill.currency == baseCurrency) 1.0 else rateByCode[bill.currency] ?: bill.rate
         val copy = bill.copy(
             id = 0, atMillis = nowMillis, offsetSeconds = localOffset(nowMillis), recurringId = null, rate = rate, toAmountCents = null,
+            ledgerId = if (isArchived(bill.ledgerId)) newLedger else bill.ledgerId,
         )
         return copy.copy(toAmountCents = fixedAmount(copy))
     }
@@ -492,7 +528,8 @@ data class BudgetStatus(
 
 object Stats {
     /**
-     * Spending against a monthly budget. Budgets span ledgers. Bills marked as outside the budget
+     * Spending against a monthly budget. Budgets span the ledgers in use: an archived one's bills don't
+     * count, even those in the budget (docs/archived.md). Bills marked as outside the budget
      * do not count, and future bills count only when [includeFuture] is on.
      */
     fun budget(
@@ -508,7 +545,7 @@ object Stats {
         val by = snapshot.allocations
         // Your own part only; a category's budget counts the parts in it or its subcategories.
         fun counts(id: Long?) = id == categoryId || snapshot.categoryById[id]?.parentId == categoryId
-        val spent = snapshot.bills.asSequence()
+        val spent = snapshot.billsInUse.asSequence()
             .filter { it.type == BillType.EXPENSE && it.inBudget && it.date in range }
             .filter { includeFuture || it.date <= today }
             .sumOf { bill ->
@@ -535,7 +572,7 @@ object Stats {
     /**
      * Rollover: what the accounting months from [from] up to, but not including, [month] left of a
      * [budgetCents] budget each, less what they spent over it. Spending is counted as [budget] counts
-     * it (every ledger, only bills in the budget, future ones only with [includeFuture]), so a month
+     * it (every ledger in use, only bills in the budget, future ones only with [includeFuture]), so a month
      * still running carries what it has left so far. Nothing is carried into [from] itself or a month
      * before it, or with no [from] (rollover off). The budget is today's for every month, as budgets
      * keep no history.
@@ -551,7 +588,7 @@ object Stats {
     ): Long {
         if (from == null || month <= from) return 0
         val range = DateRange(rules.monthRange(from).start, rules.monthRange(month.minusMonths(1)).endInclusive)
-        val spent = snapshot.bills.asSequence()
+        val spent = snapshot.billsInUse.asSequence()
             .filter { it.type == BillType.EXPENSE && it.inBudget && it.date in range }
             .filter { includeFuture || it.date <= today }
             .sumOf { snapshot.allocations.ownBase(it) }

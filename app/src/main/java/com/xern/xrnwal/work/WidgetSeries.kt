@@ -101,7 +101,7 @@ data class WidgetSeries(
             val day = (ChronoUnit.DAYS.between(range.start, today) + 1).toInt().coerceIn(1, range.days.toInt())
             val status = Stats.overall(s, settings, settings.periodRules.monthOf(today), today)
             if (status != null) {
-                val spentToday = s.bills.filter { it.type == BillType.EXPENSE && it.inBudget && it.date == today }.sumOf { s.allocations.ownBase(it) }
+                val spentToday = s.billsInUse.filter { it.type == BillType.EXPENSE && it.inBudget && it.date == today }.sumOf { s.allocations.ownBase(it) }
                 return Pace(status.spentCents, status.budgetCents, true, day, range.days.toInt(), spentToday)
             }
             val month = counted.inRange(range).totals(s.allocations)
