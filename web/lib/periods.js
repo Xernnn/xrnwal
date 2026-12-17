@@ -138,8 +138,11 @@ export const localMinutes = (atMillis, offsetSeconds) => {
   return Math.floor((ms - Math.floor(ms / DAY_MS) * DAY_MS) / 60_000)
 }
 
-/** This browser's offset from UTC at [atMillis], in seconds: where a bill entered here is entered. */
-export const browserOffset = atMillis => -new Date(atMillis).getTimezoneOffset() * 60
+/**
+ * This browser's offset from UTC at [atMillis], in seconds: where a bill entered here is entered.
+ * 0 minus, not unary minus, so UTC gives 0 and not -0, which no copy read from JSON holds.
+ */
+export const browserOffset = atMillis => 0 - new Date(atMillis).getTimezoneOffset() * 60
 
 /** Today here. */
 export function today(now = Date.now()) {
