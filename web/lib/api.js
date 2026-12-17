@@ -4,7 +4,8 @@
 // header it puts on the page's requests, which the server takes as the phone's. The tests give a
 // Basic or Bearer login themselves, since node's fetch keeps no cookies.
 
-import { applyEdit, readOnlyReason } from './doc.js'
+import { applyAnswer, diffCopies } from './changes.js'
+import { applyEdit, hasUnsafeNumber, readOnlyReason } from './doc.js'
 
 const CLIENT = 'xrnwal-web'
 const DEVICE = 'Laptop'
@@ -33,11 +34,11 @@ export function problemText(err) {
  * as Funnel strips it), a whole address in the tests. [auth] is a Basic header for the tests.
  */
 export function makeApi({ base = '/xrnwal/', auth = null, fetch = globalThis.fetch.bind(globalThis) } = {}) {
-  async function call(path, { method = 'GET', body, headers = {} } = {}) {
+  async function call(path, { method = 'GET', body, headers = {}, signal } = {}) {
     const h = { 'X-Xrn-Client': CLIENT, ...headers }
     if (auth) h.Authorization = auth
     if (body !== undefined && !h['Content-Type']) h['Content-Type'] = 'application/json'
-    const res = await fetch(base + path, { method, headers: h, body, cache: 'no-store', credentials: 'same-origin' })
+    const res = await fetch(base + path, { method, headers: h, body, cache: 'no-store', credentials: 'same-origin', signal })
     // 401: no login, or a wrong one. 403: a device login that is right but isn't for xrnwal (the
     // xrnhub window then sends this page the cookie instead); either way the page signs in itself.
     if (res.status === 401 || (res.status === 403 && path !== 'api/session')) {
@@ -54,6 +55,21 @@ export function makeApi({ base = '/xrnwal/', auth = null, fetch = globalThis.fet
   }
 
   const version = res => (res.headers.get('ETag') || '').replace(/^W\//, '').replace(/"/g, '')
+
+  /** A JSON answer of one of the [expected] statuses, read with its text; ServerError for any other. */
+  async function answerOf(res, expected) {
+    if (!expected.includes(res.status)) await ok(res)
+    const text = await res.text()
+    if (!expected.includes(res.status)) throw new ServerError(res.status, text)
+    let answer = null
+    try {
+      answer = JSON.parse(text)
+    } catch {
+      // A refusal's body may be plain words.
+    }
+    if (res.status === 200 && (!answer || typeof answer !== 'object')) throw new ServerError(res.status, 'not an answer')
+    return { status: res.status, answer, text }
+  }
 
   return {
     async signIn(user, password) {
@@ -99,6 +115,30 @@ export function makeApi({ base = '/xrnwal/', auth = null, fetch = globalThis.fet
       return { version: version(res), tag: res.headers.get('X-Tag') || '', updated: res.headers.get('X-Updated') || '' }
     },
 
+    /**
+     * Sends [changes] made on the copy at version [base] (tag [tag]), as POST /changes takes them.
+     * {status, answer, text}: 200 with the server's answer ({version, tag, applied, gone, others}),
+     * 409 when only a whole copy can go, 410 when the server can't say what came after [base].
+     */
+    async postChanges({ base, tag, copyVersion = null, changes }) {
+      const body = { base: Number(base), tag: tag || '', changes }
+      if (copyVersion !== null) body.copyVersion = copyVersion
+      const res = await call('changes', { method: 'POST', body: JSON.stringify(body), headers: { 'X-Device': DEVICE } })
+      return answerOf(res, [200, 409, 410])
+    },
+
+    /**
+     * The changes after version [after] (tag [tag]), as soon as there are some, waiting up to [wait]
+     * seconds: {status: 200, answer: {version, tag, changes}, text}, {status: 204} when none came,
+     * or {status: 410} when the server can't say what came after it.
+     */
+    async changes(after, tag, wait = 25, signal = undefined) {
+      const q = new URLSearchParams({ after: String(Number(after)), tag: tag || '', wait: String(wait) })
+      const res = await call(`changes?${q}`, { signal })
+      if (res.status === 204) return { status: 204 }
+      return answerOf(res, [200, 410])
+    },
+
     /** Keeps [blob] as the photo [name] (photoName's rules), for a bill to name afterwards. */
     async putPhoto(name, blob) {
       if (!photoName(name) || photoName(name) !== name) throw new Error('bad photo name')
@@ -131,18 +171,65 @@ export function makeApi({ base = '/xrnwal/', auth = null, fetch = globalThis.fet
 export class ReadOnly extends Error {}
 
 /**
- * Does [edit] to the wallet and writes it. When another device wrote first, reads the newer copy,
- * does the same edit to it and tries again: the newer copy is never written over, and nothing but
- * this one edit changes. Returns the copy as now stored: {doc, text, version, tag, id}.
+ * Does [edit] to the wallet and sends what it changed (POST /changes): the rows and settings it
+ * changed, made at [at]. The server merges them with what other devices changed meanwhile and
+ * answers with those changes too, so the copy returned is the server's, as now stored: {doc, text,
+ * version, tag, updated, id, gone, others}, [gone] naming the rows this edit was dropped for (deleted
+ * meanwhile on another device) and [others] what other devices changed since [current].
+ *
+ * When the server can't say what came after the copy (410), the edit is done again on the copy read
+ * afresh. An edit changes can't say (lib/changes.js's diffCopies), or a copy the server can't change
+ * row by row (409), goes as the whole copy instead, as before (putCommit).
  */
-export async function commit(api, current, edit, tries = 4) {
+export async function commit(api, current, edit, { at = Date.now(), tries = 4 } = {}) {
+  let copy = current
+  for (let i = 0; ; i++) {
+    const reason = readOnlyReason(copy.doc, copy.text)
+    if (reason) throw new ReadOnly(reason)
+    // Going back to an earlier copy makes the wallet that copy, row for row and in its order: it
+    // goes whole, so a change made meanwhile elsewhere doesn't mix into it (Undo goes back again).
+    if (edit.kind === 'copy.restore') return putCommit(api, copy, edit, tries)
+    const { doc, id } = applyEdit(copy.doc, edit)
+    const diff = diffCopies(copy.doc, doc, at)
+    if (!diff) return putCommit(api, copy, edit, tries)
+    if (!diff.changes.length && diff.copyVersion === null) return { ...copy, id, gone: [], others: [] }
+    const sent = await api.postChanges({ base: copy.version, tag: copy.tag, copyVersion: diff.copyVersion, changes: diff.changes })
+    if (sent.status === 200) {
+      const answer = sent.answer
+      // A number this page can't keep exactly: the copy is read whole, and shown read only.
+      if (hasUnsafeNumber(sent.text)) return { ...(await api.state()), id, gone: answer.gone ?? [], others: answer.others ?? [] }
+      const moved = String(answer.version) !== String(copy.version)
+      return {
+        doc: applyAnswer(copy.doc, answer),
+        text: null,
+        version: String(answer.version),
+        tag: answer.tag ?? '',
+        updated: moved ? new Date().toISOString() : copy.updated,
+        id,
+        gone: answer.gone ?? [],
+        others: answer.others ?? []
+      }
+    }
+    if (sent.status === 409) return putCommit(api, copy, edit, tries)
+    if (i + 1 >= tries) throw new ServerError(410, 'changed again and again')
+    copy = await api.state()
+  }
+}
+
+/**
+ * Does [edit] to the wallet and writes the whole copy (PUT /state). When another device wrote first,
+ * reads the newer copy, does the same edit to it and tries again: the newer copy is never written
+ * over, and nothing but this one edit changes. Returns the copy as now stored: {doc, text, version,
+ * tag, id, gone, others}.
+ */
+export async function putCommit(api, current, edit, tries = 4) {
   let copy = current
   for (let i = 0; ; i++) {
     const reason = readOnlyReason(copy.doc, copy.text)
     if (reason) throw new ReadOnly(reason)
     const { doc, id } = applyEdit(copy.doc, edit)
     const written = await api.putState(doc, copy.version, copy.tag)
-    if (written) return { doc, text: JSON.stringify(doc), ...written, id }
+    if (written) return { doc, text: JSON.stringify(doc), ...written, id, gone: [], others: [] }
     if (i + 1 >= tries) throw new ServerError(412, 'changed again and again')
     copy = await api.state()
   }

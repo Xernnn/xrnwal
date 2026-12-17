@@ -5,7 +5,7 @@
 // Days are whole epoch days and months whole month numbers (lib/periods.js), so an average divides
 // by calendar days: a month with a daylight-saving change is still its full length.
 
-import { MONTH_NAMES, monthNumber, monthOf, monthOfYear, monthRange, periodRange, shiftPeriod, weekday, ymd, yearOf } from './periods.js'
+import { calendarMonth, dayOf, MONTH_NAMES, monthNumber, monthOf, monthOfYear, monthRange, periodRange, shiftPeriod, weekday, ymd, yearOf } from './periods.js'
 import { billDay, byCategoryOf, EXPENSE, INCOME, ownCents } from './wallet.js'
 
 // ---- the filter (ui/Reports.kt's ReportFilter) --------------------------------------------------
@@ -49,6 +49,13 @@ export const inRange = (bills, range) => bills.filter(b => {
 
 // ---- the trend (Stats.averageUnits, average, trend, fitLabels) ---------------------------------
 
+// A financial year (docs/next.md part 4) counts as a year does, in twelve months: its calendar months
+// from the 1st of fyStartMonth, which is how lib/periods.js's fyRange places it, so the twelve cover it.
+const fyFirst = (period, rules) => monthOfYear(period.year, rules?.fyStartMonth ?? 7)
+
+/** Whether [period]'s trend and pace go by month: a year, or a financial year. */
+export const byMonths = period => period.kind === 'year' || period.kind === 'fy'
+
 /**
  * What an average divides by. A year: its accounting months begun by [today], or all twelve. Any
  * other period: its calendar days up to today, or all of them once it is over (or still to come).
@@ -56,6 +63,7 @@ export const inRange = (bills, range) => bills.filter(b => {
 export function averageUnits(period, range, today, rules) {
   const holds = today >= range.start && today <= range.end
   if (period.kind === 'year') return holds ? monthOf(today, rules) - monthOfYear(period.year, 1) + 1 : 12
+  if (period.kind === 'fy') return holds ? calendarMonth(today) - fyFirst(period, rules) + 1 : 12
   const end = holds ? today : range.end
   return end - range.start + 1
 }
@@ -79,6 +87,15 @@ export function trend(bills, period, range, type, rules) {
     return byMonth.map((cents, i) => {
       const ym = monthOfYear(period.year, i + 1)
       return { label: MONTH_NAMES[i], cents, day: monthRange(ym, rules).start, ym }
+    })
+  }
+  if (period.kind === 'fy') {
+    const first = fyFirst(period, rules)
+    const byMonth = new Array(12).fill(0)
+    for (const b of matching) byMonth[calendarMonth(billDay(b)) - first] += ownCents(b)
+    return byMonth.map((cents, i) => {
+      const ym = first + i
+      return { label: MONTH_NAMES[monthNumber(ym) - 1], cents, day: dayOf(yearOf(ym), monthNumber(ym), 1), ym }
     })
   }
   const byDay = new Map()
@@ -254,7 +271,7 @@ export function weekdayAverages(bills, range, today, type = EXPENSE) {
 
 /** The twelve accounting months the month charts cover: a year's own, else those up to the period's last month. */
 export function monthWindow(period, range, rules) {
-  const last = period.kind === 'year' ? monthOfYear(period.year, 12) : monthOf(range.end, rules)
+  const last = period.kind === 'year' ? monthOfYear(period.year, 12) : period.kind === 'fy' ? fyFirst(period, rules) + 11 : monthOf(range.end, rules)
   return Array.from({ length: 12 }, (_, i) => last - 11 + i)
 }
 
@@ -311,6 +328,10 @@ export function mix(wallet, bills, months, rules, top = 5) {
  */
 export function focusMonth(period, months, today, rules) {
   const last = months[months.length - 1]
+  if (period.kind === 'fy') {
+    const current = monthOf(today, rules)
+    return months.includes(current) ? current : last
+  }
   if (period.kind !== 'year' || period.year !== ymd(today).y) return last
   const current = monthOf(today, rules)
   return yearOf(current) === period.year ? current : last

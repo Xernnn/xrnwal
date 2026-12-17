@@ -1,0 +1,73 @@
+/* Tax labels, the tax pack and subscriptions (docs/next.md parts 4 and 5). */
+
+/* ---- the editor's chip and the period picker's financial years ---- */
+/* When the chip row is crowded the tax chip gives way first, and the account chip never does: the tax
+   chip grows from its icon alone up to its whole name, which shortens with an ellipsis, and with no
+   room left for a few letters wraps out of sight (the chip is one line high), leaving the icon. Only
+   when even that doesn't fit (a long account name in a narrow window) does the row take a second line. */
+.editor .chips { flex-wrap: wrap; row-gap: 8px; }
+.editor .chips > .account-chip { flex-shrink: 0; }
+.editor .chips > .budget-chip { margin-left: auto; } /* at the right on a second line too */
+.editor .chips > .tax-chip { flex: 1000 0 40px; min-width: 40px; max-width: max-content; height: 34px; flex-wrap: wrap; align-content: flex-start; overflow: hidden; }
+.editor .tax-chip > .icon { margin-block: 8px; }
+.editor .tax-chip > .chip-text { flex: 1 1 1.75em; min-width: 1.75em; max-width: 120px; line-height: 34px; }
+.pp-fys .pp-month { white-space: nowrap; font-size: 13.5px; }
+.pp-kinds:has(> .segment:nth-child(5)) .segment { padding-inline: 4px; }
+
+/* ---- Tax labels ---- */
+.tax-labels .tax-label { position: relative; padding-left: 22px; }
+.tax-labels .tax-label .row-label { font-weight: 600; }
+.tax-label:hover .grip, .tax-label:focus-visible .grip { opacity: 0.7; }
+.tax-labels .tax-label.dragging { background: var(--surface); border-radius: 14px; }
+.tax-foot { display: flex; justify-content: flex-end; margin-top: 10px; }
+.cat-tax { margin-top: 12px; }
+
+/* ---- Start of Month: this financial year under the months ---- */
+.som-fy { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 9px 12px; }
+.som-fy-name { color: var(--muted); }
+.som-fy-days { white-space: nowrap; }
+
+/* ---- Tax pack ---- */
+.tax-save { display: inline-flex; align-items: center; gap: 8px; }
+.tax-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 340px); gap: 20px; align-items: start; }
+.tax-side { position: sticky; top: 0; }
+.tax-side .section-title, .tax-group:first-of-type .section-title { margin-top: 22px; }
+.tax-group-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding-right: 14px; }
+.tax-total { font-weight: 650; font-size: 15px; white-space: nowrap; }
+.tax-bill { grid-template-columns: auto minmax(0, 1fr) auto auto; }
+.tax-receipt { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 9px; color: var(--expense); background: color-mix(in srgb, var(--expense) 14%, transparent); }
+.tax-receipt.has { color: var(--muted); background: none; }
+.tax-income .list-row .row-value { color: var(--income); font-weight: 600; }
+
+/* ---- Subscriptions ---- */
+.subs-grid { display: grid; grid-template-columns: minmax(260px, 340px) minmax(0, 1fr); gap: 20px; align-items: start; }
+.subs-side { position: sticky; top: 0; }
+.subs-side .stats-row { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.subs-side .stat + .stat { border-left: 0; border-top: 1px solid var(--outline); padding-top: 14px; }
+.subs-side .stat-value { font-size: 22px; }
+.subs-main .subs-group:first-child .section-title { margin-top: 0; }
+.subs-row { grid-template-columns: auto minmax(0, 1fr) auto auto; cursor: pointer; }
+.subs-row:hover, .subs-row:focus-visible { background: var(--hover); outline: none; }
+.subs-row.ended { opacity: 0.6; }
+.subs-name { display: flex; align-items: center; gap: 6px; }
+.subs-name > span:first-child { overflow: hidden; text-overflow: ellipsis; }
+.subs-up { display: inline-grid; place-items: center; flex: none; width: 18px; height: 18px; border-radius: 6px; background: color-mix(in srgb, var(--expense) 16%, transparent); }
+.subs-quick { display: flex; gap: 2px; min-width: 0; }
+.subs-quick:empty { display: none; }
+.subs-quick .icon-button { color: var(--muted); }
+.subs-quick .icon-button:hover { color: var(--text); }
+.subs-hidden .list-row { opacity: 0.75; }
+.subs-sheet .list-group + .subs-bills { margin-top: 12px; }
+.subs-bills { max-height: 260px; overflow-y: auto; }
+.subs-up-row .row-value { color: var(--expense); }
+
+@media (max-width: 900px) {
+  .tax-grid, .subs-grid { grid-template-columns: minmax(0, 1fr); }
+  .tax-side, .subs-side { position: static; }
+  .subs-side .stats-row { grid-template-columns: repeat(3, 1fr); gap: 0; }
+  .subs-side .stat + .stat { border-top: 0; border-left: 1px solid var(--outline); padding-top: 0; }
+  .subs-side .stat-value { font-size: 17px; }
+}
+@media (max-width: 640px) {
+  .tax-bill { gap: 10px; padding: 10px 10px; }
+}

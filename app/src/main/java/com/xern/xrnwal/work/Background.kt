@@ -39,6 +39,8 @@ class RecurringWorker(context: Context, params: WorkerParameters) : CoroutineWor
         val repo = (applicationContext as WalletApp).repository
         repo.runRecurring()
         repo.expireDrafts()
+        // A yearly subscription comes due as the days pass, with nothing in the wallet changing.
+        SubscriptionNotes.checkNow(applicationContext as WalletApp)
         return Result.success()
     }
 

@@ -4,6 +4,7 @@
 
 import { browserOffset } from './periods.js'
 import { EditProblem, freshId, rows } from './edits.js'
+import { categoryTax } from './edits/tax.js'
 import { TRANSFER } from './wallet.js'
 
 /** Puts [tagIds] on bill [billId] in place of its own, leaving out tags the wallet doesn't have. */
@@ -21,7 +22,7 @@ export function putTags(doc, billId, tagIds) {
  * recurringId?, rate?}): a transfer has no category, the others no second account and no fee; the
  * rate is the currency's now unless given; what lands in an account in another currency is fixed.
  */
-export function billRow(wallet, fields, id) {
+export function billRow(wallet, fields, id, doc = null) {
   const transfer = fields.type === TRANSFER
   const row = {
     id,
@@ -43,6 +44,13 @@ export function billRow(wallet, fields, id) {
     offsetSeconds: fields.offsetSeconds ?? browserOffset(fields.atMillis)
   }
   row.toAmountCents = wallet.fixedAmount(row)
+  // Its tax label (docs/next.md part 4): the one given, else its category's (own, else its parent's);
+  // left out while there is none, as the phone writes Bill.taxId.
+  if (!transfer && doc) {
+    const labels = new Set((doc.taxKinds ?? []).map(t => t.id))
+    const taxId = fields.taxId !== undefined ? fields.taxId : categoryTax(doc, row.categoryId)
+    if (taxId !== null && taxId !== undefined && labels.has(taxId)) row.taxId = taxId
+  }
   return row
 }
 
@@ -61,7 +69,7 @@ export function checkBill(wallet, bill, ledger = true) {
 export function addBill(doc, wallet, fields, tagIds = [], { check = true } = {}) {
   const bills = rows(doc, 'bills')
   const id = freshId(doc, 'bills')
-  const row = billRow(wallet, fields, id)
+  const row = billRow(wallet, fields, id, doc)
   if (check) checkBill(wallet, row)
   bills.push(row)
   bills.sort((a, b) => a.id - b.id)

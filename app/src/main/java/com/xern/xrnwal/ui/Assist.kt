@@ -62,7 +62,9 @@ import com.xern.xrnwal.data.totals
 import com.xern.xrnwal.data.Totals
 import com.xern.xrnwal.domain.Belonging
 import com.xern.xrnwal.domain.Currencies
+import com.xern.xrnwal.domain.DateRange
 import com.xern.xrnwal.domain.Dates
+import com.xern.xrnwal.domain.PeriodRules
 import com.xern.xrnwal.domain.DecimalMode
 import com.xern.xrnwal.domain.Calculator
 import com.xern.xrnwal.domain.Money
@@ -372,6 +374,8 @@ data class BillQuery(
     val ledgers: Set<Long> = emptySet(),
     val accounts: Set<Long> = emptySet(),
     val tags: Set<Long> = emptySet(),
+    /** Tax labels ([com.xern.xrnwal.data.TaxKind] ids): a bill with any of them. */
+    val taxKinds: Set<Long> = emptySet(),
     val minCents: Long? = null,
     val maxCents: Long? = null,
     val start: LocalDate? = null,
@@ -388,6 +392,7 @@ data class BillQuery(
                 (ledgers.isEmpty() || bill.ledgerId in ledgers) &&
                 (accounts.isEmpty() || bill.accountId in accounts || bill.toAccountId in accounts) &&
                 (tags.isEmpty() || s.tagIdsOf(bill.id).any { it in tags }) &&
+                (taxKinds.isEmpty() || bill.taxId in taxKinds) &&
                 (minCents == null || bill.baseCents >= minCents) &&
                 (maxCents == null || bill.baseCents <= maxCents) &&
                 (start == null || bill.date >= start) &&
@@ -414,6 +419,24 @@ data class BillQuery(
         }
         return Totals(expense, income)
     }
+
+    /** The financial year its dates cover exactly, if they do. */
+    fun financialYear(rules: PeriodRules): Int? {
+        val from = start ?: return null
+        val to = end ?: return null
+        return rules.fyOf(from).takeIf { rules.fyRange(it) == DateRange(from, to) }
+    }
+
+    fun inFinancialYear(year: Int, rules: PeriodRules): BillQuery {
+        val range = rules.fyRange(year)
+        return copy(start = range.start, end = range.endInclusive)
+    }
+}
+
+/** The financial years a filter offers: the next one, this one and the five before, newest first. */
+internal fun financialYearChoices(today: LocalDate, rules: PeriodRules): List<Int> {
+    val now = rules.fyOf(today)
+    return (now + 1 downTo now - 5).toList()
 }
 
 /** Each begins where the one before ends: 199.50 was in none of 0-199 and 200-499. */
@@ -443,6 +466,19 @@ private fun QueryDialogs(open: String?, query: BillQuery, onClose: () -> Unit, o
             onChange(query.copy(end = it))
             onClose()
         }
+        "fy" -> {
+            val rules = prefs().periodRules
+            OptionDialog(
+                "Financial year",
+                financialYearChoices(LocalDate.now(), rules),
+                query.financialYear(rules),
+                { rules.fyLabel(it) },
+                onClose,
+            ) {
+                onChange(query.inFinancialYear(it, rules))
+                onClose()
+            }
+        }
     }
 }
 
@@ -466,6 +502,9 @@ private fun DropPanel(open: String?, query: BillQuery, onClose: () -> Unit, onCh
         "ledger" -> FilterPanel(s.ledgers.map { it.id to it.name }, query.ledgers, onClose) { onChange(query.copy(ledgers = it)) }
         "account" -> FilterPanel(s.accounts.map { it.id to it.name.trim() }, query.accounts, onClose) { onChange(query.copy(accounts = it)) }
         "tags" -> FilterPanel(s.tags.map { it.id to it.name }, query.tags, onClose) { onChange(query.copy(tags = it)) }
+        "tax" -> FilterPanel(s.taxKinds.sortedWith(compareBy({ it.sort }, { it.id })).map { it.id to it.name }, query.taxKinds, onClose) {
+            onChange(query.copy(taxKinds = it))
+        }
     }
 }
 
@@ -559,6 +598,7 @@ fun FilterScreen(category: Long, start: Long, end: Long, type: Int) {
         )
     }
     var open by remember { mutableStateOf<String?>(null) }
+    val rules = prefs().periodRules
     val results = remember(s, query) { query.apply(s) }
     val totals = remember(s, query, results) { query.totals(s, results) }
     val days = remember(results) { results.groupBy { it.date }.toList() }
@@ -585,7 +625,12 @@ fun FilterScreen(category: Long, start: Long, end: Long, type: Int) {
                 DropPill("Ledger", query.ledgers.isNotEmpty(), open == "ledger") { open = "ledger".takeIf { it != open } }
                 DropPill("Account", query.accounts.isNotEmpty(), open == "account") { open = "account".takeIf { it != open } }
                 DropPill("Tags", query.tags.isNotEmpty(), open == "tags") { open = "tags".takeIf { it != open } }
+                if (s.taxKinds.isNotEmpty()) {
+                    DropPill("Tax label", query.taxKinds.isNotEmpty(), open == "tax") { open = "tax".takeIf { it != open } }
+                }
                 Pill("Amount", query.minCents != null || query.maxCents != null) { open = "amount" }
+                val fy = query.financialYear(rules)
+                Pill(fy?.let(rules::fyLabel) ?: "Financial year", fy != null) { open = "fy" }
                 Pill(query.start?.let(Dates::iso) ?: "From", query.start != null) { open = "start" }
                 Pill(query.end?.let(Dates::iso) ?: "To", query.end != null) { open = "end" }
                 if (query != BillQuery()) Pill("Reset", false) { query = BillQuery() }
@@ -651,9 +696,12 @@ fun ExportScreen() {
         }
     }
 
+    val rules = prefs().periodRules
     Page("Export Data") {
         ScrollBody {
             Panel {
+                ListRow("Financial year", query.financialYear(rules)?.let(rules::fyLabel)) { open = "fy" }
+                Divider()
                 ListRow("Start time", query.start?.let(Dates::iso)) { open = "start" }
                 Divider()
                 ListRow("End time", query.end?.let(Dates::iso)) { open = "end" }
@@ -837,6 +885,8 @@ fun BackupScreen() {
     }
 }
 
+private val MONTH_NAMES = (1..12).map { java.time.Month.of(it).getDisplayName(TextStyle.FULL, Locale.ENGLISH) }
+
 @Composable
 fun StartOfMonthScreen() {
     val settings = prefs()
@@ -860,6 +910,9 @@ fun StartOfMonthScreen() {
                     "Today : ${Dates.short(today)}\n${Dates.short(range.start)} - ${Dates.short(range.endInclusive)}: $monthName",
                 ) { dialog = "belonging" }
             }
+            Panel {
+                ListRow("Financial year starts", MONTH_NAMES[rules.fyFirst - 1]) { dialog = "fy" }
+            }
         }
     }
     when (dialog) {
@@ -873,6 +926,10 @@ fun StartOfMonthScreen() {
         }
         "belonging" -> WheelDialog("Belonging month", Belonging.entries.toList(), rules.belonging, { it.label }, { dialog = null }) { rule ->
             repo.store.update { it.copy(belonging = rule.ordinal) }
+            dialog = null
+        }
+        "fy" -> WheelDialog("Financial year starts", (1..12).toList(), rules.fyFirst, { MONTH_NAMES[it - 1] }, { dialog = null }) { month ->
+            repo.store.update { it.copy(fyStartMonth = month) }
             dialog = null
         }
     }

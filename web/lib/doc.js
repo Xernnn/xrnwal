@@ -109,11 +109,12 @@ export function formOf(wallet, bill) {
     inBudget: bill.inBudget,
     photo: bill.photo ?? null,
     when: null, // null: the bill keeps its moment; {day, minutes} to move it
-    tagIds: [...wallet.tagIdsOf(bill.id)].sort((a, b) => a - b)
+    tagIds: [...wallet.tagIdsOf(bill.id)].sort((a, b) => a - b),
+    taxId: bill.taxId ?? null // its tax label (docs/next.md part 4)
   }
 }
 
-const FIELDS = ['type', 'categoryId', 'accountId', 'toAccountId', 'amountCents', 'currency', 'feeCents', 'note', 'ledgerId', 'inBudget', 'photo']
+const FIELDS = ['type', 'categoryId', 'accountId', 'toAccountId', 'amountCents', 'currency', 'feeCents', 'note', 'ledgerId', 'inBudget', 'photo', 'taxId']
 
 /** The fields of [after] that differ from [before]: what an edit changes. */
 export function changes(before, after) {
@@ -202,6 +203,12 @@ function doEdit(out, edit, now) {
     } else {
       row.toAccountId = null
       row.feeCents = 0
+    }
+    // A tax label (Bill.taxId); a transfer has none, nor one deleted meanwhile. None: null where the bill
+    // had the field (a change can't take one out of a row), else left out (lib/edits/tax.js).
+    if (type === TRANSFER || row.taxId === null || !(out.taxKinds ?? []).some(t => t.id === row.taxId)) {
+      if (Object.hasOwn(raw, 'taxId')) row.taxId = null
+      else delete row.taxId
     }
     if ('currency' in c && c.currency !== before.currency) row.rate = wallet.rate(c.currency)
     if (c.when) {

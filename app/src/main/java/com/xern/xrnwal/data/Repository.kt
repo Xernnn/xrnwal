@@ -1001,9 +1001,10 @@ class Repository(
 
     suspend fun saveHolding(holding: Holding): Long = withContext(Dispatchers.IO) { holdings.put(holding) }
 
-    /** Its lots and values go with it. */
+    /** Its lots and values go with it, and the transfers its lots recorded ([lotBill]). */
     fun deleteHolding(holding: Holding) = launchIo {
         db.withTransaction {
+            holdings.lotsNow().filter { it.holdingId == holding.id }.forEach { lot -> lot.billId?.let { deleteBillNow(it) } }
             holdings.deleteLotsOf(holding.id)
             holdings.deleteValuationsOf(holding.id)
             holdings.delete(holding)
@@ -1012,10 +1013,42 @@ class Repository(
 
     suspend fun saveLot(lot: Lot): Long = withContext(Dispatchers.IO) { holdings.put(lot) }
 
-    fun deleteLot(lot: Lot) = launchIo { holdings.delete(lot) }
+    /**
+     * [lot] with the transfer that moved its money ([Snapshot.lotBill]) in one step: [bill] saved and
+     * linked, or with none, the bill it had deleted. Returns the lot's id.
+     */
+    suspend fun saveLot(lot: Lot, bill: Bill?): Long = withContext(Dispatchers.IO) {
+        db.withTransaction {
+            val billId = bill?.let { dao.put(it) }
+            val had = lot.billId
+            if (had != null && had != billId) deleteBillNow(had)
+            holdings.put(lot.copy(billId = billId))
+        }
+    }
+
+    /** [lot] and the transfer it recorded. */
+    fun deleteLot(lot: Lot) = launchIo {
+        db.withTransaction {
+            lot.billId?.let { deleteBillNow(it) }
+            holdings.delete(lot)
+        }
+    }
 
     /** A holding's value on a day, in place of any it had that day. */
     fun saveValuation(valuation: Valuation) = launchIo { holdings.put(valuation) }
+
+    /** [valuation] in place of [old] (the value being changed, whose day may have moved) and of any on its day. */
+    fun replaceValuation(old: Valuation?, valuation: Valuation) = launchIo {
+        db.withTransaction {
+            if (old != null && old.epochDay != valuation.epochDay) holdings.delete(old)
+            holdings.put(valuation)
+        }
+    }
+
+    fun archiveHolding(holding: Holding, archived: Boolean) = launchIo { holdings.put(holding.copy(archived = archived)) }
+
+    /** Holdings dragged into a new [order]: they take the places 0, 1, 2... */
+    fun reorderHoldings(order: List<Holding>) = launchIo { holdings.putHoldings(order.mapIndexed { i, h -> h.copy(sort = i) }) }
 
     fun deleteValuation(valuation: Valuation) = launchIo { holdings.delete(valuation) }
 
