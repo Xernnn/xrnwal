@@ -79,9 +79,9 @@ function pickMany(title, options, chosen) {
 function exportView() {
   const w = S.wallet
   const t = today()
+  // Until a choice is made, the phone's: from the oldest bill to today, as the wallet now has them.
   const state = uiOf('export', () => ({ query: null }))
-  if (!state.query) state.query = exportQuery(w, t)
-  const q = state.query
+  const q = state.query ?? exportQuery(w, t)
   const bills = exportBills(w, q)
   const set = changed => {
     state.query = { ...q, ...changed }
@@ -117,7 +117,7 @@ function exportView() {
   }
   const foot = h('div', { class: 'data-foot' }, h('span', { class: 'data-count', 'data-count': String(bills.length), text: billCount(bills.length) }),
     button('Save to a file', save, { disabled: !bills.length, attrs: { 'data-save': '', title: 'Save to a file (Ctrl+S)' } }))
-  const changed = JSON.stringify(q) !== JSON.stringify(exportQuery(w, t))
+  const changed = state.query !== null && JSON.stringify(q) !== JSON.stringify(exportQuery(w, t))
   const totals = bills.reduce((s, b) => {
     if (b.type === EXPENSE) s.expense += Math.round(b.amountCents * b.rate)
     else if (b.type === INCOME) s.income += Math.round(b.amountCents * b.rate)

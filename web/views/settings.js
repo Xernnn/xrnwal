@@ -168,7 +168,7 @@ function appearanceView() {
     theme()
     render()
   }
-  const themes = listGroup('Theme', THEMES.map(([value, label]) => listRow({
+  const themes = listGroup(null, THEMES.map(([value, label]) => listRow({
     title: label,
     end: chosen === value ? icon('check', 'icon small accent-text') : h('span', { class: 'check-gap' }),
     onClick: () => pickTheme(value),
