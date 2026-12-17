@@ -82,8 +82,9 @@ with a job), and the widgets from the made-up month in `ui/WidgetPreviews.kt`, w
   next, and budgets per category, recurring bills that record themselves
   (and ask what to do about dates already past), and savings plans that are fixed, growing or open,
   each deposit moving money from the account it is paid from into the plan's.
-- **Currencies:** a base currency, others with their rates, and a converter. A bill keeps the rate it
-  was recorded at, so history doesn't move when rates change.
+- **Currencies:** a base currency, others with their rates, and a converter. Rates come each day from
+  your own sync server, unless you type one; each currency has its line over time. A bill takes the
+  rate of its own day and keeps it, so history doesn't move when rates change.
 - **Made to fit:** ledgers, categories and subcategories, tags, light and dark with colour accents,
   your own start of month, number formats, reminders that ring on the minute (their page says when
   notifications, Autostart or battery optimisation would stop one) and eight icon colours.

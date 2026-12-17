@@ -309,7 +309,8 @@ opens Home. Web pages can't open these links.
 
 Converter: editing one currency's amount updates all others. Amounts are typed as anywhere else in
 the app, following the Thousands Separator, and the others are written with its decimal mark.
-Refresh button, which tells the rate service the base currency and the app's name, not the phone's.
+Refresh button (with a sync login): today's rates from the phone's own server at once, but for the
+currencies kept by hand. The phone asks no other service.
 
 ### Filter (also Home search)
 
@@ -395,6 +396,12 @@ and the + still works because the new bill page opens behind the lock screen.
 ### Currencies
 
 Base currency, billing currencies with rates, full ISO list, long press sorts, swipe deletes.
+Automatic (`ratesAuto`, with when the rates last came): each day's rates from the sync server, once
+on each day the phone is used (docs/next.md part 2). A rate typed by hand is marked Manual
+(`ratesManual`) and kept. A currency added is offered at the server's rate of today. Without a sync
+login the row says Sign in, and every rate stays as typed. A tap on a currency opens its page: the
+rate of the latest day kept and the change over the span, its line over 30 days, a year or every day
+the server keeps (a day picked by a tap or a drag), and Rate, Manual, Make base currency and Remove.
 
 ### Haptic feedback
 
@@ -409,7 +416,9 @@ future bills on, as on Home.
 
 ## Multi-currency rules
 
-- Each bill keeps the rate it was recorded with, so history does not move when rates change.
+- Each bill keeps the rate it was recorded with, so history does not move when rates change. A new
+  bill in another currency takes the rate of its own day from the server; the editor's rule, and
+  typing a bill's own rate, are in docs/next.md part 2 ("The editor's rate").
 - Account balances are held natively and converted at the current rate for display and net assets.
 - A bill or transfer into an account in another currency keeps the amount it put there, worked out
   at the rates of the moment it was saved or recorded. Bills saved before that are still worked out at
@@ -729,14 +738,16 @@ a phone (below).
   Reminders, Shops (learned from the banks' notices), Exchange Rate, Filter, Data synchronization
   (the server's copy and the earlier copies, which can be gone back to), Export Data and Import Data
   (the phone's CSV, both ways), Start of Month, Balance Carryover, Preference Settings, and
-  Currencies and exchange rates (rates typed, the base changed as the phone changes it).
+  Currencies and exchange rates (rates typed, the base changed as the phone changes it, Automatic and
+  Manual, and each currency's page with its line over time).
 - **Everywhere:** a right click (or the menu key) offers what a long press offers on the phone;
   rows reorder by dragging or with Alt and the arrows; N makes a new one on a list page; Enter and
   Escape answer every dialog; deleting has Undo where the phone has it.
 - **Saving:** every change is one edit, which leaves the copy as the phone's own action would,
   cascades included (a ledger deleted takes its bills, their tags and its recurring rules). A bill
   saved changes only that bill, as the phone's Save would (a transfer has no
-  category, the others no second account or fee; a new currency takes its rate now; the amount
+  category, the others no second account or fee; it is saved at the rate the editor worked out, the
+day's or one typed, else a new currency takes its rate now; the amount
   fixed into an account in another currency is worked out again only when the amount, type,
   account or currency changed, or when the bill had none). A bill keeps its moment unless its date
   or time were changed; then it is in the laptop's zone. A new bill takes the moment the editor opened and the laptop's
@@ -752,6 +763,6 @@ a phone (below).
 - **Read only:** a copy from a newer app (past version 4), one whose settings can't be read, or one with a whole
   number past 2^53 (which a browser can't keep exactly) is shown but never written.
 - **Only on the phone:** the app lock, haptics, app icons, widgets, the language, reading the
-  banks' notifications and their drafts, the camera, backups to a file, and refreshing the rates from
-  the rate service (the page reaches only its own server). The page never records a recurring
+  banks' notifications and their drafts, the camera, and backups to a file. The page updates the
+  rates only when the phone hasn't for a day (docs/next.md part 2). The page never records a recurring
   rule's due bills by itself, so the phone and the page never both record the same one.
