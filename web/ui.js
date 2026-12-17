@@ -33,6 +33,7 @@ const ICONS = {
   home: ['M4 10.5L12 4l8 6.5V20h-5.5v-5.5h-5V20H4z'],
   accounts: ['M3.5 7h17v12h-17z', 'M3.5 10.5h17', 'M15 15h2.5'],
   reports: ['M5 20V11', 'M10 20V5', 'M15 20v-7', 'M20 20V8'],
+  analysis: ['M4 4.5h16v15H4z', 'M4 9.5h16', 'M4 14.5h16', 'M9.5 4.5v15'],
   category: ['M4.5 4.5h6v6h-6z', 'M13.5 4.5h6v6h-6z', 'M4.5 13.5h6v6h-6z', 'M13.5 13.5h6v6h-6z'],
   budget: ['M12 4a8 8 0 1 0 8 8', 'M12 4v8h8a8 8 0 0 0-8-8z'],
   plus: ['M12 5v14', 'M5 12h14'],

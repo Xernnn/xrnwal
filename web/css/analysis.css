@@ -1,0 +1,90 @@
+/* Analysis (views/analysis.js): the grid of bills, its saved views and the duplicates. */
+.main > .analysis { max-width: 1480px; }
+.an-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; align-items: start; }
+.analysis.wide .an-layout { grid-template-columns: 220px minmax(0, 1fr); }
+.an-main { min-width: 0; }
+
+/* The views: a side panel in a wide window, a row of chips otherwise. */
+.an-side { position: sticky; top: 0; display: flex; flex-direction: column; gap: 2px; padding: 8px; }
+.an-view-list { display: flex; flex-direction: column; gap: 2px; }
+.an-view-list:not(:empty) { margin: 6px 0; padding: 6px 0; border-top: 1px solid var(--outline); border-bottom: 1px solid var(--outline); }
+.an-view { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 12px; color: var(--muted); }
+.an-view:hover { background: var(--hover); }
+.an-view.on { background: var(--variant); color: var(--text); font-weight: 650; }
+.an-view-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.an-badge { margin-left: auto; padding: 1px 8px; border-radius: 999px; background: var(--accent); color: var(--on-accent); font-size: 12px; font-weight: 700; }
+.an-chips { display: flex; gap: 6px; margin: -4px 0 12px; overflow-x: auto; padding-bottom: 2px; }
+.an-chips .an-view-list { display: contents; }
+.an-chip { flex: none; padding: 6px 14px; font-size: 13px; }
+.an-chip .icon { opacity: 0.75; }
+.an-chip.on .icon { opacity: 1; }
+.an-chip .an-badge { margin-left: 2px; padding: 0 7px; background: var(--variant); color: var(--text); }
+.an-chip.on .an-badge { background: var(--on-accent); color: var(--accent); }
+
+/* The bar over the grid. */
+.an-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 14px; }
+.an-span-label { min-width: 150px; }
+.an-span-label:disabled, .an-span .icon-button:disabled { opacity: 0.4; cursor: default; }
+.an-change-toggle { flex: none; padding: 5px 12px; font-size: 13px; }
+.an-change-toggle.on span { font-weight: 650; }
+.an-save { padding: 7px 14px; }
+.an-save:disabled { opacity: 0.5; }
+
+/* The grid. */
+.an-card { padding: 6px 6px 8px; }
+.an-card-head { display: flex; align-items: center; gap: 12px; padding: 6px 6px 2px 12px; }
+.an-readout { flex: 1; display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; min-width: 0; min-height: 40px; padding: 8px 0 4px; }
+.an-read-name { color: var(--muted); }
+.an-read-value { font-size: 17px; font-weight: 700; }
+.an-read-change { color: var(--muted); font-size: 13px; white-space: pre; }
+.an-read-change.expense { color: var(--expense); }
+.an-read-change.income { color: var(--income); }
+.an-scroll { overflow-x: auto; padding-bottom: 4px; }
+.an-grid { border-collapse: separate; border-spacing: 3px; min-width: 100%; font-size: 13px; }
+.an-grid th { font-weight: 500; color: var(--muted); white-space: nowrap; }
+.an-col { padding: 6px 10px; text-align: right; }
+.an-corner, .an-row { position: sticky; left: 0; z-index: 1; background: var(--surface); text-align: left; box-shadow: 3px 0 0 var(--surface), 4px 0 0 var(--outline); }
+.an-corner { padding: 0 6px 0 0; }
+.an-row { padding: 0 10px 0 6px; color: var(--text) !important; }
+.an-row-in { display: flex; align-items: center; gap: 8px; max-width: 210px; }
+.an-row-name { overflow: hidden; text-overflow: ellipsis; }
+.an-row .glyph { font-size: 17px; }
+.an-rows { display: inline-flex; align-items: center; gap: 4px; padding: 6px 10px; border: 0; border-radius: 10px; background: var(--variant); color: var(--text); font-weight: 650; font-size: 13px; white-space: nowrap; }
+.an-rows:hover { background: var(--hover); box-shadow: inset 0 0 0 1px var(--outline); }
+.an-cell { min-width: 86px; height: 40px; padding: 4px 10px; border-radius: 8px; text-align: right; white-space: nowrap; cursor: pointer; outline: none; }
+.an-cell:hover { box-shadow: inset 0 0 0 1.5px var(--muted); }
+.an-cell:focus-visible { box-shadow: inset 0 0 0 2px var(--text); }
+.an-cell.on { box-shadow: inset 0 0 0 2px var(--text); }
+.an-cell.strong { color: var(--on-accent); }
+.an-value { display: block; }
+.an-change { display: block; font-size: 11px; color: var(--muted); }
+.an-change.expense { color: var(--expense); }
+.an-change.income { color: var(--income); }
+.an-cell.strong .an-change { color: var(--on-accent); opacity: 0.7; }
+.an-total { font-weight: 650; }
+td.an-total { background: var(--variant); }
+th.an-total { color: var(--text); }
+tfoot .an-row { color: var(--text); }
+
+/* A cell's bills. */
+.an-bills { margin-top: 18px; }
+.an-bills-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-bottom: 10px; }
+.an-bills-title { margin: 0; font-size: 17px; font-weight: 650; }
+.an-bills-figure { font-size: 17px; font-weight: 700; }
+
+/* Duplicates. */
+.dup-list { display: flex; flex-direction: column; gap: 14px; }
+.dup-pair { padding: 12px; }
+.dup-bills { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.dup-bill { min-width: 0; }
+.dup-bill .rows { background: var(--variant); }
+.dup-bill.kept .rows { box-shadow: inset 0 0 0 2px var(--accent); }
+.dup-when { display: flex; align-items: center; gap: 8px; margin: 2px 4px 6px; color: var(--muted); font-size: 13px; }
+.dup-keep { padding: 1px 8px; border-radius: 999px; background: var(--accent); color: var(--on-accent); font-size: 11px; font-weight: 700; }
+.dup-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; }
+
+@media (max-width: 640px) {
+  .dup-bills { grid-template-columns: minmax(0, 1fr); }
+  .an-cell { min-width: 74px; }
+  .an-row-in { max-width: 130px; }
+}

@@ -523,6 +523,19 @@ a phone (below).
   its pie, a category's own bills, Spending pace, Daily spending with weekday averages, Income and
   expenses and Categories by month over twelve accounting months, Net Assets, and the ten largest
   bills. Charts answer the pointer and the arrow keys.
+- **Analysis** (laptop only): a grid of the bills the Filter keeps, rows by category, top category,
+  account, ledger, tag, person, tax label, shop or weekday, columns of weeks, accounting months,
+  quarters, financial years (from the synced `fyStartMonth`) or years, each cell spending, income,
+  net, the count or the average, shaded by size, with totals and each cell's change from the one
+  before. A split or shared bill counts by the allocation rule (`docs/cases/allocation.json`). A
+  cell opens its bills; the grid and any bill list save as CSV. Saved views (the `views` table) keep
+  a grid with its filters, at `#/analysis/<id>`; Duplicates lists bills that look entered twice,
+  to merge (the one with the photo and note kept) or to keep apart on this laptop. Arrows move in
+  the grid, Enter opens a cell, ← → move the columns off it, T comes back to today's.
+- **Picking bills:** in Home's list, the Filter's results, the Calendar's day and an Analysis cell,
+  Ctrl-click, Shift-click and Ctrl+A pick bills and Escape lets go; a bar then changes their
+  category, tags, account, ledger, tax label or budget, moves their dates or deletes them, by the
+  bill editor's own rules (a bill a change doesn't suit is skipped and counted), with one Undo.
 - **Accounts:** Net Assets, Assets and Debts, the eye (kept on this laptop), Net Assets over twelve
   months, the accounts grouped with logos and foreign balances; making, changing, archiving,
   deleting and reordering accounts; Balance Correction and a correction's details; an account's
