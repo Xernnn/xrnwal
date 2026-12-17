@@ -1,0 +1,16 @@
+/* Split bills and people (docs/next.md part 3): a split bill's circle, and the people's rows and page. */
+
+/* ---- a split bill's circle: its category, the next part's small over the corner ---- */
+.split-bubble { position: relative; display: inline-grid; flex: none; }
+.split-mark { position: absolute; right: -5px; bottom: -5px; display: inline-grid; }
+.split-mark .bubble { box-shadow: 0 0 0 2px var(--surface); font-size: 0.85em; }
+
+/* ---- Accounts: the people's rows, and a person's page ---- */
+.person-row .account-balance.income { color: var(--income); }
+.person-row .account-balance.expense { color: var(--expense); }
+.person-owed { display: flex; flex-direction: column; gap: 2px; padding: 0 18px 14px; }
+.person-owed-amount { font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.person-actions { display: flex; padding: 0 18px 18px; }
+.person-actions .settle-button { flex: 1; height: 42px; }
+.person .day-total.income { color: var(--income); }
+.person .day-total.expense { color: var(--expense); }
