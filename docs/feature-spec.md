@@ -743,10 +743,25 @@ a phone (below).
   zone. A new row of any table takes an id by version 4's rule (Backups), and past every id the copy
   holds or names, so an id of a row that has gone but is still named is never given again. A copy
   that comes to hold what only version 4 has (a person, a tax label, a row of a new list, a new
-  setting) is written as version 4, so an app from before it refuses the copy rather than drop them. The whole copy goes up with `If-Match` and `X-Base-Tag`, as the phone sends
-  it. When another device wrote first, the page reads that copy and does the same edit to it, so
-  it never writes over a newer copy, and the phone takes the page's copy as following its own.
-  Everything the page doesn't edit, keys it doesn't know included, goes back as it came.
+  setting) is written as version 4 (`copyVersion`), so an app from before it refuses the copy rather
+  than drop them. Edits go out one at a time, each sending only what it changed (Sending changes):
+  the rows it made, changed (only the fields changed) or deleted, and settings by key, with the moment
+  it was made. The server merges them with what other devices changed meanwhile, and the page's copy
+  is then the server's. A change to a bill deleted meanwhile is dropped and the page says it was
+  deleted on another device. When the server can't say what came after the page's copy (410), the
+  page reads the copy and does the same edit to it. What changes can't say (a field taken out of a
+  row, a table taken away, a changed table left out of key order), a copy the server can't change row
+  by row (409), and going back to an earlier copy go up whole with `If-Match` and `X-Base-Tag`, as the
+  phone sends it; when another device wrote first, the page reads that copy and does the same edit
+  to it, so it never writes over a newer copy. Everything the page doesn't edit, keys it doesn't know
+  included, stays as it came.
+- **Live:** while it is open and shown, the page hears each change another device makes (`GET
+  /changes`) and shows it within moments, with no reload. What the owner is doing stays: an open
+  bill keeps its form (its save sends only the fields changed in it), a scrolled page its place,
+  picked bills those still there, a field being typed in its words; while a button is held or the
+  keyboard is in a field the page can't draw back as it was, the page is drawn again once that is
+  over. A bill open on the page that another device deleted closes, saying so. Hidden, the page
+  asks nothing, and catches up when shown again.
 - **People** (Backups) are kept out of the page's accounts, its pickers, lists and figures, and out
   of the accounts an imported file's rows can go to.
 - **Read only:** a copy from a newer app (past version 4), one whose settings can't be read, or one with a whole
