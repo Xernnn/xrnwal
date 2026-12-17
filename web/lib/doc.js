@@ -204,8 +204,12 @@ function doEdit(out, edit, now) {
       row.toAccountId = null
       row.feeCents = 0
     }
-    // A tax label, left out while there is none (Bill.taxId); a transfer has none, nor one deleted meanwhile.
-    if (type === TRANSFER || row.taxId === null || !(out.taxKinds ?? []).some(t => t.id === row.taxId)) delete row.taxId
+    // A tax label (Bill.taxId); a transfer has none, nor one deleted meanwhile. None: null where the bill
+    // had the field (a change can't take one out of a row), else left out (lib/edits/tax.js).
+    if (type === TRANSFER || row.taxId === null || !(out.taxKinds ?? []).some(t => t.id === row.taxId)) {
+      if (Object.hasOwn(raw, 'taxId')) row.taxId = null
+      else delete row.taxId
+    }
     // The rate the editor worked out (its day's, or one typed: lib/rates.js's editorRate), else
     // today's for a new currency, as the phone's draft() values it.
     if (typeof c.rate === 'number' && Number.isFinite(c.rate) && c.rate > 0) row.rate = c.rate

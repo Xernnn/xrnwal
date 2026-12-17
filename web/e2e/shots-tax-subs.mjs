@@ -1,6 +1,7 @@
 // Screenshots of the financial year, tax labels, the tax pack and subscriptions (docs/next.md parts 4
 // and 5) from the made-up wallet (web/test/sample.mjs's nextDoc) on a throwaway server: Reports on a
-// financial year and its picker, Start of Month, the editor's tax label, Tax labels, the tax pack,
+// financial year and its picker, Start of Month, the editor's tax label (and, narrow, its chip row
+// crowded), Tax labels, the tax pack,
 // Subscriptions and one's sheet, at the xrnhub window's page size (1094 × 862) dark and light, a wide
 // window and a narrow one.
 //
@@ -120,6 +121,16 @@ try {
   await both('wide-subscriptions')
 
   await size(420, 860)
+  // The editor's chip row, narrow: the account chip whole, the tax label shortened; narrower still, its icon.
+  await open(`#/filter/q=Online course`, `document.querySelector('.filter-results .bill-row[data-bill="${course.id}"]')`)
+  await page.click(`.filter-results .bill-row[data-bill="${course.id}"]`)
+  await page.waitFor('document.querySelector(".editor .tax-chip")', 'the editor')
+  await both('narrow-editor-tax')
+  await size(400, 860)
+  await both('narrow-editor-tax-icon')
+  await size(420, 860)
+  await page.press('Escape')
+  await page.waitFor('!document.querySelector(".editor-veil")', 'the editor to close')
   await open('#/taxpack', 'document.querySelector(".tax-group")')
   await both('narrow-taxpack')
   await open('#/subscriptions', 'document.querySelector(".subs-row")')

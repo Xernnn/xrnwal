@@ -34,6 +34,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
+import com.xern.xrnwal.data.BillType
 import com.xern.xrnwal.data.TaxKind
 import com.xern.xrnwal.data.TaxPack
 import com.xern.xrnwal.domain.Dates
@@ -188,7 +189,12 @@ fun TaxPackScreen() {
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                            Text(f.money(bill.amountCents, bill.currency), Modifier.padding(start = 8.dp), style = MaterialTheme.typography.bodyLarge)
+                            // An income isn't in the label's total; it reads as income does everywhere, +$.
+                            if (bill.type == BillType.INCOME) {
+                                Text(f.signed(bill.amountCents, bill.currency), Modifier.padding(start = 8.dp), color = f.incomeColor, style = MaterialTheme.typography.bodyLarge)
+                            } else {
+                                Text(f.money(bill.amountCents, bill.currency), Modifier.padding(start = 8.dp), style = MaterialTheme.typography.bodyLarge)
+                            }
                             Box20 {
                                 if (!bill.photo.isNullOrEmpty()) {
                                     Icon(Icons.Outlined.Receipt, "Receipt", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)

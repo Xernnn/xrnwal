@@ -19,17 +19,17 @@ export function taxKindsOf(doc) {
 export const taxKindOf = (doc, id) => (id === null || id === undefined ? null : taxKindsOf(doc).find(t => t.id === id) ?? null)
 
 /**
- * What a labelled bill counts for, in the base currency: an expense its whole amount, an income its
- * whole amount taken off. The bill as it is recorded: its parts and shares don't change it.
+ * What a labelled bill counts for, in the base currency: an expense its whole amount, as a deduction;
+ * an income nothing (null), listed with its label but not in the total. The bill as it is recorded:
+ * its parts and shares don't change it.
  */
 export function counted(bill) {
-  const cents = toBase(bill.amountCents, bill.rate ?? 1)
-  return bill.type === INCOME ? -cents : cents
+  return bill.type === EXPENSE ? toBase(bill.amountCents, bill.rate ?? 1) : null
 }
 
 /**
  * The tax pack of financial year [year] (the year it starts in): {year, range, name, labels: [{kind,
- * bills: [{bill, counted}], total}], missing, income: [{categoryId, name, cents}], count}. Bills of
+ * bills: [{bill, counted}], total (its expenses')}], missing, income: [{categoryId, name, cents}], count}. Bills of
  * every ledger, expenses and incomes, on their own day.
  */
 export function taxPack(w, doc, year) {
@@ -41,7 +41,7 @@ export function taxPack(w, doc, year) {
   const labelled = inYear.filter(b => b.taxId !== null && known.has(b.taxId))
   const labels = kinds.map(kind => {
     const bills = labelled.filter(b => b.taxId === kind.id).map(bill => ({ bill, counted: counted(bill) }))
-    return { kind, bills, total: bills.reduce((s, x) => s + x.counted, 0) }
+    return { kind, bills, total: bills.reduce((s, x) => s + (x.counted ?? 0), 0) }
   }).filter(l => l.bills.length)
   const byCategory = new Map()
   for (const b of inYear) {
@@ -101,13 +101,13 @@ export const PACK_HEADER = ['Kind', 'Label', 'Date', 'Category', 'Note', 'Amount
 
 /**
  * The pack as a CSV (Csv.write's): each label's bills, then its total; then income by category.
- * Counted is in the base currency, an income taken off; Receipt names the photo in the zip.
+ * Counted is in the base currency, empty for an income; Receipt names the photo in the zip.
  */
 export function packCsv(pack, w, names = new Map()) {
   const rows = [PACK_HEADER]
   for (const label of pack.labels) {
     for (const { bill, counted: c } of label.bills) {
-      rows.push(['Bill', label.kind.name, isoDay(billDay(bill)), w.categoryById.get(bill.categoryId)?.name ?? '', bill.note, cents2(bill.amountCents), bill.currency, cents2(c), names.get(bill.id) ?? ''])
+      rows.push(['Bill', label.kind.name, isoDay(billDay(bill)), w.categoryById.get(bill.categoryId)?.name ?? '', bill.note, cents2(bill.amountCents), bill.currency, c === null ? '' : cents2(c), names.get(bill.id) ?? ''])
     }
     rows.push(['Total', label.kind.name, '', '', '', '', '', cents2(label.total), ''])
   }

@@ -26,7 +26,10 @@ function freePort() {
   })
 }
 
-/** The server, running; `stop()` ends it and removes its data. */
+/**
+ * The server, running; `stop()` ends it and removes its data. It fetches no rates or prices from
+ * outside (--no-fetch): tests never reach the internet, and its daily job would write the copy.
+ */
 export async function startServer({ web = join(ROOT, 'web') } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'xrnwal-web-'))
   const hash = execFileSync('python3', ['-c', 'import bcrypt, sys; print(bcrypt.hashpw(sys.argv[1].encode(), bcrypt.gensalt(4)).decode())', LOGIN], { encoding: 'utf8' }).trim()

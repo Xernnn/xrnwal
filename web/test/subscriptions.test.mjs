@@ -1,5 +1,6 @@
-// Subscriptions (docs/next.md part 5) on made-up bills: the shared cases (docs/cases/subscriptions.json),
-// which the phone runs too, the pieces of the rule on their own, and the page's choices kept in the copy.
+// Subscriptions (docs/next.md part 5) on made-up bills: the shared cases (docs/cases/subscriptions.json
+// and subscription-totals.json), which the phone runs too, the pieces of the rule on their own, and the
+// page's choices kept in the copy.
 
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -7,8 +8,9 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { applyEdit, EditProblem } from '../lib/doc.js'
 import { ruleFrom } from '../lib/edits/tax.js'
-import { dayOf, isoDay, parseIsoDay, weekday } from '../lib/periods.js'
-import { cadenceBetween, close, decisionOf, dueNotice, findSubscriptions, monthly, MONTHLY, NOT_ONE, raisedNotice, stepOn, subscriptionKey, subscriptionList, subscriptionsOf, TRACKED, WEEKLY, YEARLY, yearly } from '../lib/subscriptions.js'
+import { allocationIndex } from '../lib/allocation.js'
+import { dayOf, isoDay, localDay, parseIsoDay, weekday } from '../lib/periods.js'
+import { cadenceBetween, close, decisionOf, dueNotice, findSubscriptions, monthly, MONTHLY, NOT_ONE, raisedNotice, stepOn, subscriptionKey, subscriptionList, subscriptionsOf, subscriptionTotals, TRACKED, twelfth, WEEKLY, YEARLY, yearly } from '../lib/subscriptions.js'
 import { Wallet } from '../lib/wallet.js'
 import { at, nextDoc } from './sample.mjs'
 import { ROOT } from './support.mjs'
@@ -16,7 +18,7 @@ import { ROOT } from './support.mjs'
 const D = (y, m, d) => dayOf(y, m, d)
 const file = JSON.parse(readFileSync(join(ROOT, 'docs', 'cases', 'subscriptions.json'), 'utf8'))
 
-test('every shared case: what is found, what the page shows, its totals and the phone\'s notices', () => {
+test('every shared case: what is found, what the page shows and the phone\'s notices', () => {
   assert.ok(file.cases.length >= 12)
   for (const c of file.cases) {
     const today = parseIsoDay(c.today)
@@ -26,7 +28,6 @@ test('every shared case: what is found, what the page shows, its totals and the 
     assert.deepEqual(found.map(f => ({ ...f, lastDay: iso(f.lastDay), nextDue: iso(f.nextDue), upSince: iso(f.upSince) })), c.found, c.name)
     const shown = subscriptionList(found, c.decisions)
     assert.deepEqual(shown.list.map(s => s.key), c.shown, c.name)
-    assert.deepEqual([shown.perMonth, shown.perYear], [c.perMonth, c.perYear], c.name)
     const notices = shown.list.flatMap(s => [raisedNotice(s, today), dueNotice(s, today)].filter(Boolean))
       .map(k => (k.startsWith('due:') ? k.replace(/:(\d+)$/, (_, d) => `:${isoDay(+d)}`) : k))
     assert.deepEqual(notices, c.notices, c.name)
@@ -90,9 +91,97 @@ test('the page reads every ledger\'s bills: Music tracked and up, coffee hidden,
   assert.ok(music.upSince !== null)
   assert.deepEqual(hidden.map(s => s.key), ['flat white'])
   assert.ok(!list.some(s => s.key === 'flat white'))
-  const live = list.filter(s => !s.ended)
-  assert.equal(perMonth, live.reduce((a, s) => a + s.monthlyBase, 0))
-  assert.equal(perYear, live.reduce((a, s) => a + s.yearlyBase, 0))
+  // Only the tracked one costs: Rent is found, nothing decided, and listed without counting.
+  assert.ok(list.some(s => s.key === 'rent' && s.status === null))
+  assert.equal(perYear, 1299 * 12)
+  assert.equal(perMonth, 1299)
+  const hub = hubSubscriptions(doc, TODAY)
+  assert.deepEqual([perMonth, perYear], [hub.monthCents, hub.yearCents])
+})
+
+// ---- what the tracked ones cost, as xrnhub's Review counts it ----
+
+const TOTALS = JSON.parse(readFileSync(join(ROOT, 'docs', 'cases', 'subscription-totals.json'), 'utf8'))
+
+/** The totals case as a copy: one ledger, its bills at noon on their own day. */
+function totalsDoc(input) {
+  return {
+    version: 4,
+    settings: JSON.stringify(input.settings),
+    ledgers: [{ id: 1, name: 'General', cover: 0, currency: input.settings.baseCurrency, sort: 0 }],
+    accounts: input.accounts,
+    categories: input.categories,
+    billShares: input.billShares,
+    billParts: [],
+    subscriptions: input.subscriptions,
+    bills: input.bills.map(({ day, ...b }) => ({ ...b, ledgerId: 1, atMillis: parseIsoDay(day) * 86400000 + 12 * 3600000, offsetSeconds: 0 }))
+  }
+}
+
+/**
+ * xrnhub's figure, as server/hublib/moneyreview.py's subscriptions() works it out, over the raw copy;
+ * written apart from lib/subscriptions.js so that each checks the other.
+ */
+function hubSubscriptions(doc) {
+  const index = allocationIndex(doc)
+  const casefold = t => [...(typeof t === 'string' ? t : '').trim()].map(c => (c === 'ß' ? 'ss' : c.toLowerCase())).join('')
+  const expenses = (doc.bills ?? []).filter(b => b.type === 0).map(b => ({ b, day: localDay(b.atMillis, b.offsetSeconds), cents: index.of(b).ownBase }))
+  const PER_YEAR = { weekly: 52, monthly: 12, yearly: 1 }
+  const items = []
+  for (const sub of doc.subscriptions ?? []) {
+    if (sub.status !== 0) continue
+    const names = new Set([casefold(sub.name), casefold(sub.key)].filter(n => n !== ''))
+    const rid = sub.recurringId
+    const mine = expenses.filter(({ b }) => (rid != null ? b.recurringId === rid : (sub.categoryId == null || b.categoryId === sub.categoryId) && names.has(casefold(b.note))))
+    const last = mine.reduce((best, x) => (best === null || x.day > best.day || (x.day === best.day && x.cents > best.cents) ? x : best), null)
+    const perYear = PER_YEAR[casefold(sub.cadence)]
+    items.push({ id: sub.id, lastCents: last ? last.cents : null, yearCents: last && perYear ? last.cents * perYear : 0 })
+  }
+  const yearCents = items.reduce((a, x) => a + x.yearCents, 0)
+  // Python's round: a half goes to the even neighbour.
+  const low = Math.floor(yearCents / 12)
+  const half = yearCents - low * 12 === 6
+  const monthCents = half ? (low % 2 === 0 ? low : low + 1) : Math.round(yearCents / 12)
+  return { count: items.length, yearCents, monthCents, items }
+}
+
+test('the shared totals case: the page counts the tracked ones as xrnhub\'s Review does, to the cent', () => {
+  const doc = totalsDoc(TOTALS.input)
+  const today = parseIsoDay(TOTALS.input.today)
+  const e = TOTALS.expected
+  const hub = hubSubscriptions(doc)
+  assert.deepEqual(hub, { count: e.count, yearCents: e.perYear, monthCents: e.perMonth, items: e.items })
+  const w = new Wallet(doc)
+  const { list, perMonth, perYear } = subscriptionsOf(w, doc, today)
+  assert.deepEqual([perMonth, perYear], [e.perMonth, e.perYear])
+  // The year's total is six over a multiple of 24: the month rounds to the even cent, not up.
+  assert.equal(perMonth, (perYear - 6) / 12)
+  assert.notEqual(perMonth, Math.round(perYear / 12))
+  // Rent is found and listed, nothing decided; it doesn't count.
+  assert.ok(list.some(s => s.key === 'rent' && s.status === null))
+  assert.ok(!e.items.some(i => TOTALS.input.subscriptions.find(x => x.id === i.id).key === 'rent'))
+})
+
+test('the totals take each tracked row\'s newest bill, its own part, by its rule or its name', () => {
+  const bills = [
+    { type: 0, categoryId: 1, note: 'Music', recurringId: null, day: 10, own: 1199 },
+    { type: 0, categoryId: 1, note: ' MUSIC ', recurringId: null, day: 40, own: 1299 },
+    { type: 1, categoryId: 1, note: 'Music', recurringId: null, day: 50, own: 9999 },
+    { type: 0, categoryId: 2, note: 'Music', recurringId: null, day: 60, own: 8888 },
+    { type: 0, categoryId: 3, note: 'Gym', recurringId: 7, day: 30, own: 2500 },
+    { type: 0, categoryId: 3, note: 'Gym', recurringId: null, day: 35, own: 7777 }
+  ]
+  const rows = [
+    { id: 1, key: 'music', name: 'Music', categoryId: 1, cadence: 'MONTHLY', status: TRACKED, recurringId: null },
+    { id: 2, key: 'gym', name: 'Gym', categoryId: 3, cadence: 'WEEKLY', status: TRACKED, recurringId: 7 },
+    { id: 3, key: 'music', name: 'Music', categoryId: null, cadence: 'YEARLY', status: NOT_ONE, recurringId: null },
+    { id: 4, key: 'none', name: 'None', categoryId: 1, cadence: 'MONTHLY', status: TRACKED, recurringId: null }
+  ]
+  const t = subscriptionTotals(rows, bills)
+  assert.deepEqual(t.items, [{ id: 1, lastCents: 1299, yearCents: 1299 * 12 }, { id: 2, lastCents: 2500, yearCents: 2500 * 52 }, { id: 4, lastCents: null, yearCents: 0 }])
+  assert.equal(t.count, 3)
+  assert.equal(t.perYear, 1299 * 12 + 2500 * 52)
+  assert.deepEqual([twelfth(18), twelfth(30), twelfth(31), twelfth(-6), twelfth(-18)], [2, 2, 3, 0, -2])
 })
 
 test('Make recurring fills a rule from the subscription: its newest price, from the next due day, for ever', () => {

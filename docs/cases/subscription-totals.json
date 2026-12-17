@@ -1,0 +1,950 @@
+{
+  "rule": [
+    "What the Subscriptions page's Per month and Per year count (docs/next.md part 5), on the phone and the laptop page, the same as xrnhub's Review (server/hublib/moneyreview.py, subscriptions()). The expected figures below are that function's own output on this copy.",
+    "Every subscriptions row with status 0 (tracked; Make recurring tracks one too) counts, each row on its own. Rows with status 1 (not a subscription) and subscriptions found but not decided count not.",
+    "A row's bills: the expenses (type 0) of every ledger, ahead of today too. With a recurringId, that recurring rule's bills (bills.recurringId), whatever their note or category. Without one, the bills in its categoryId (in any category when it has none) whose note, trimmed and case-folded (Python's casefold: lower case, ß as ss), is its name or its key, trimmed and case-folded.",
+    "Its cost a year: its newest bill (the latest day; on one day, the larger amount) at your own part in the base currency, by the allocation rule (docs/cases/allocation.json), times 52 (WEEKLY), 12 (MONTHLY) or 1 (YEARLY). A row with no bill costs 0.",
+    "Whether its charges have stopped doesn't matter: a tracked row counts until it is marked otherwise.",
+    "perYear: the sum of the rows' costs a year. perMonth: perYear / 12, rounded half to even (Python's round)."
+  ],
+  "input": {
+    "today": "2026-12-17",
+    "settings": {
+      "baseCurrency": "AUD",
+      "fyStartMonth": 7
+    },
+    "accounts": [
+      {
+        "id": 1,
+        "name": "Everyday",
+        "kind": 0,
+        "currency": "AUD"
+      },
+      {
+        "id": 2,
+        "name": "Travel card",
+        "kind": 0,
+        "currency": "USD"
+      },
+      {
+        "id": 9,
+        "name": "Sam",
+        "kind": 2,
+        "currency": "AUD"
+      }
+    ],
+    "categories": [
+      {
+        "id": 1,
+        "type": 0,
+        "name": "Digital",
+        "parentId": null
+      },
+      {
+        "id": 2,
+        "type": 0,
+        "name": "Fitness",
+        "parentId": null
+      },
+      {
+        "id": 3,
+        "type": 0,
+        "name": "Rent",
+        "parentId": null
+      },
+      {
+        "id": 4,
+        "type": 0,
+        "name": "Insurance",
+        "parentId": null
+      },
+      {
+        "id": 5,
+        "type": 0,
+        "name": "Transport",
+        "parentId": null
+      },
+      {
+        "id": 6,
+        "type": 1,
+        "name": "Salary",
+        "parentId": null
+      }
+    ],
+    "bills": [
+      {
+        "id": 1,
+        "type": 0,
+        "day": "2026-01-05",
+        "categoryId": 1,
+        "accountId": 1,
+        "amountCents": 1199,
+        "currency": "AUD",
+        "rate": 1,
+        "note": "Music",
+        "recurringId": null
+      },
+      {
+        "id": 2,
+        "type": 0,
+        "day": "2026-02-05",
+        "categoryId": 1,
+        "accountId": 1,
+        "amountCents": 1199,
+        "currency": "AUD",
+        "rate": 1,
+        "note": "Music",
+        "recurringId": null
+      },
+      {
+        "id": 3,
+        "type": 0,
+        "day": "2026-03-05",
+        "categoryId": 1,
+        "accountId": 1,
+        "amountCents": 1199,
+        "currency": "AUD",
+        "rate": 1,
+        "note": "Music",
+        "recurringId": null
+      },
+      {
+        "id": 4,
+        "type": 0,
+        "day": "2026-04-05",
+        "categoryId": 1,
+        "accountId": 1,
+        "amountCents": 1199,
+        "currency": "AUD",
+        "rate": 1,
+        "note": "Music",
+        "recurringId": null
+      },
+      {
+        "id": 5,
+        "type": 0,
+        "day": "2026-05-05",
+        "categoryId": 1,
+        "accountId": 1,
+        "amountCents": 1199,
+        "currency": "AUD",
+        "rate": 1,
+        "note": "Music",
+        "recurringId": null
+      },
+      {
+        "id": 6,
+        "type": 0,
+        "day": "2026-06-05",
+        "categoryId": 1,
+        "accountId": 1,
+        "amountCents": 1199,
+        "currency": "AUD",
+        "rate": 1,
+        "note": "Music",
+        "recurringId": null
+      },
+      {
+        "id": 7,
+        "type": 0,
+        "day": "2026-07-05",
+        "categoryId": 1,
+        "accountId": 1,
+        "amountCents": 1199,
+        "currency": "AUD",
+        "rate": 1,
+        "note": "Music",
+        "recurringId": null
+      },
+      {
+        "id": 8,
+        "type": 0,
+        "day": "2026-08-05",
+        "categoryId": 1,
+        "accountId": 1,
+        "amountCents": 1199,
+        "currency": "AUD",
+        "rate": 1,
+        "note": "Music",
+        "recurringId": null
+      },
+      {
+        "id": 9,
+        "type": 0,
+        "day": "2026-09-05",
+        "categoryId": 1,
+        "accountId": 1,
+        "amountCents": 1199,
+        "currency": "AUD",
+        "rate": 1,
+        "note": "Music",
+        "recurringId": null
+      },
+      {
+        "id": 10,
+        "type": 0,
+        "day": "2026-10-05",
+        "categoryId": 1,
+        "accountId": 1,
+        "amountCents": 1299,
+        "currency": "AUD",
+        "rate": 1,
+        "note": "Music",
+        "recurringId": null
+      },
+      {
+        "id": 11,
+        "type": 0,
+        "day": "2026-11-05",
+        "categoryId": 1,
+        "accountId": 1,
+        "amountCents": 1299,
+        "currency": "AUD",
+        "rate": 1,
+        "note": "Music",
+        "recurringId": null
+      },
+      {
+        "id": 12,
+        "type": 0,
+        "day": "2026-12-05",
+        "categoryId": 1,
+        "accountId": 1,
+        "amountCents": 1299,
+        "currency": "AUD",
+        "rate": 1,
+        "note": "Music",
+        "recurringId": null
+      },
+      {
+        "id": 13,
+        "type": 1,
+        "day": "2026-12-10",
+        "categoryId": 6,
+        "accountId": 1,
+        "amountCents": 5000,
+        "currency": "AUD",
+        "rate": 1,
+        "note": "Music",
+        "recurringId": null
+      },
+      {
+        "id": 14,
+        "type": 2,
+        "day": "2026-12-11",
+        "categoryId": null,
+        "accountId": 1,
+        "amountCents": 7000,
+        "currency": "AUD",
+        "rate": 1,
+        "note": "Music",
+        "recurringId": null
+      },
+      {
+        "id": 15,
+        "type": 0,
+        "day": "2026-06-20",
+        "categoryId": 1,
+        "accountId": 1,
+        "amountCents": 1000,
+        "currency": "AUD",
+        "rate": 1,
+        "note": "Cloud.Storage",
+        "recurringId": null
+      },
+      {
+        "id": 16,
+        "type": 0,
+        "day": "2026-07-20",
+        "categoryId": 1,
+        "accountId": 1,
+        "amountCents": 1000,
+        "currency": "AUD",
+        "rate": 1,
+        "note": "Cloud.Storage",
+        "recurringId": null
+      },
+      {
+        "id": 17,
+        "type": 0,
+        "day": "2026-08-20",
+        "categoryId": 1,
+        "accountId": 1,
+        "amountCents": 1000,
+        "currency": "AUD",
+        "rate": 1,
+        "note": "Cloud.Storage",
+        "recurringId": null
+      },
+      {
+        "id": 18,
+        "type": 0,
+        "day": "2026-09-20",
+        "categoryId": 1,
+        "accountId": 1,
+        "amountCents": 1000,
+        "currency": "AUD",
+        "rate": 1,
+        "note": "Cloud.Storage",
+        "recurringId": null
+      },
+      {
+        "id": 19,
+        "type": 0,
+        "day": "2026-10-20",
+        "categoryId": 1,
+        "accountId": 1,
+        "amountCents": 1000,
+        "currency": "AUD",
+        "rate": 1,
+        "note": "Cloud.Storage",
+        "recurringId": null
+      },
+      {
+        "id": 20,
+        "type": 0,
+        "day": "2026-11-20",
+        "categoryId": 1,
+        "accountId": 1,
+        "amountCents": 1000,
+        "currency": "AUD",
+        "rate": 1,
+        "note": "Cloud.Storage",
+        "recurringId": null
+      },
+      {
+        "id": 21,
+        "type": 0,
+        "day": "2026-12-20",
+        "categoryId": 1,
+        "accountId": 1,
+        "amountCents": 1000,
+        "currency": "AUD",
+        "rate": 1,
+        "note": "  CLOUD STORAGE ",
+        "recurringId": null
+      },
+      {
+        "id": 22,
+        "type": 0,
+        "day": "2026-12-21",
+        "categoryId": 5,
+        "accountId": 1,
+        "amountCents": 4000,
+        "currency": "AUD",
+        "rate": 1,
+        "note": "Cloud storage",
+        "recurringId": null
+      },
+      {
+        "id": 23,
+        "type": 0,
+        "day": "2026-11-24",
+        "categoryId": 2,
+        "accountId": 1,
+        "amountCents": 2500,
+        "currency": "AUD",
+        "rate": 1,
+        "note": "Gym membership",
+        "recurringId": 501
+      },
+      {
+        "id": 24,
+        "type": 0,
+        "day": "2026-12-01",
+        "categoryId": 2,
+        "accountId": 1,
+        "amountCents": 2500,
+        "currency": "AUD",
+        "rate": 1,
+        "note": "Gym membership",
+        "recurringId": 501
+      },
+      {
+        "id": 25,
+        "type": 0,
+        "day": "2026-12-08",
+        "categoryId": 2,
+        "accountId": 1,
+        "amountCents": 2500,
+        "currency": "AUD",
+        "rate": 1,
+        "note": "Gym membership",
+        "recurringId": 501
+      },
+      {
+        "id": 26,
+        "type": 0,
+        "day": "2026-12-15",
+        "categoryId": 2,
+        "accountId": 1,
+        "amountCents": 2500,
+        "currency": "AUD",
+        "rate": 1,
+        "note": "Gym membership",
+        "recurringId": 501
+      },
+      {
+        "id": 27,
+        "type": 0,
+        "day": "2026-12-16",
+        "categoryId": 2,
+        "accountId": 1,
+        "amountCents": 9999,
+        "currency": "AUD",
+        "rate": 1,
+        "note": "Gym",
+        "recurringId": null
+      },
+      {
+        "id": 28,
+        "type": 0,
+        "day": "2024-03-02",
+        "categoryId": 4,
+        "accountId": 1,
+        "amountCents": 84000,
+        "currency": "AUD",
+        "rate": 1,
+        "note": "Car insurance",
+        "recurringId": null
+      },
+      {
+        "id": 29,
+        "type": 0,
+        "day": "2025-03-03",
+        "categoryId": 4,
+        "accountId": 1,
+        "amountCents": 86000,
+        "currency": "AUD",
+        "rate": 1,
+        "note": "Car insurance",
+        "recurringId": null
+      },
+      {
+        "id": 30,
+        "type": 0,
+        "day": "2026-03-01",
+        "categoryId": 4,
+        "accountId": 1,
+        "amountCents": 89910,
+        "currency": "AUD",
+        "rate": 1,
+        "note": "Car insurance",
+        "recurringId": null
+      },
+      {
+        "id": 31,
+        "type": 0,
+        "day": "2026-11-21",
+        "categoryId": 5,
+        "accountId": 1,
+        "amountCents": 450,
+        "currency": "AUD",
+        "rate": 1,
+        "note": "Weekend paper",
+        "recurringId": null
+      },
+      {
+        "id": 32,
+        "type": 0,
+        "day": "2026-11-28",
+        "categoryId": 5,
+        "accountId": 1,
+        "amountCents": 450,
+        "currency": "AUD",
+        "rate": 1,
+        "note": "Weekend paper",
+        "recurringId": null
+      },
+      {
+        "id": 33,
+        "type": 0,
+        "day": "2026-12-05",
+        "categoryId": 5,
+        "accountId": 1,
+        "amountCents": 450,
+        "currency": "AUD",
+        "rate": 1,
+        "note": "Weekend paper",
+        "recurringId": null
+      },
+      {
+        "id": 34,
+        "type": 0,
+        "day": "2026-12-12",
+        "categoryId": 5,
+        "accountId": 1,
+        "amountCents": 450,
+        "currency": "AUD",
+        "rate": 1,
+        "note": "Weekend paper",
+        "recurringId": null
+      },
+      {
+        "id": 35,
+        "type": 0,
+        "day": "2026-12-12",
+        "categoryId": 1,
+        "accountId": 1,
+        "amountCents": 500,
+        "currency": "AUD",
+        "rate": 1,
+        "note": "weekend paper",
+        "recurringId": null
+      },
+      {
+        "id": 36,
+        "type": 0,
+        "day": "2026-09-14",
+        "categoryId": 1,
+        "accountId": 2,
+        "amountCents": 999,
+        "currency": "USD",
+        "rate": 1.5234,
+        "note": "VPN",
+        "recurringId": null
+      },
+      {
+        "id": 37,
+        "type": 0,
+        "day": "2026-10-14",
+        "categoryId": 1,
+        "accountId": 2,
+        "amountCents": 999,
+        "currency": "USD",
+        "rate": 1.5234,
+        "note": "VPN",
+        "recurringId": null
+      },
+      {
+        "id": 38,
+        "type": 0,
+        "day": "2026-11-14",
+        "categoryId": 1,
+        "accountId": 2,
+        "amountCents": 999,
+        "currency": "USD",
+        "rate": 1.5234,
+        "note": "VPN",
+        "recurringId": null
+      },
+      {
+        "id": 39,
+        "type": 0,
+        "day": "2026-12-14",
+        "categoryId": 1,
+        "accountId": 2,
+        "amountCents": 999,
+        "currency": "USD",
+        "rate": 1.5234,
+        "note": "VPN",
+        "recurringId": null
+      },
+      {
+        "id": 40,
+        "type": 0,
+        "day": "2026-03-10",
+        "categoryId": 1,
+        "accountId": 1,
+        "amountCents": 399,
+        "currency": "AUD",
+        "rate": 1,
+        "note": "Old app",
+        "recurringId": null
+      },
+      {
+        "id": 41,
+        "type": 0,
+        "day": "2026-04-10",
+        "categoryId": 1,
+        "accountId": 1,
+        "amountCents": 399,
+        "currency": "AUD",
+        "rate": 1,
+        "note": "Old app",
+        "recurringId": null
+      },
+      {
+        "id": 42,
+        "type": 0,
+        "day": "2026-05-10",
+        "categoryId": 1,
+        "accountId": 1,
+        "amountCents": 399,
+        "currency": "AUD",
+        "rate": 1,
+        "note": "Old app",
+        "recurringId": null
+      },
+      {
+        "id": 43,
+        "type": 0,
+        "day": "2026-06-10",
+        "categoryId": 1,
+        "accountId": 1,
+        "amountCents": 399,
+        "currency": "AUD",
+        "rate": 1,
+        "note": "Old app",
+        "recurringId": null
+      },
+      {
+        "id": 44,
+        "type": 0,
+        "day": "2026-11-26",
+        "categoryId": 5,
+        "accountId": 1,
+        "amountCents": 1200,
+        "currency": "AUD",
+        "rate": 1,
+        "note": "STRASSENBAHN",
+        "recurringId": null
+      },
+      {
+        "id": 45,
+        "type": 0,
+        "day": "2026-12-03",
+        "categoryId": 5,
+        "accountId": 1,
+        "amountCents": 1200,
+        "currency": "AUD",
+        "rate": 1,
+        "note": "STRASSENBAHN",
+        "recurringId": null
+      },
+      {
+        "id": 46,
+        "type": 0,
+        "day": "2026-12-10",
+        "categoryId": 5,
+        "accountId": 1,
+        "amountCents": 1200,
+        "currency": "AUD",
+        "rate": 1,
+        "note": "STRASSENBAHN",
+        "recurringId": null
+      },
+      {
+        "id": 47,
+        "type": 0,
+        "day": "2026-10-03",
+        "categoryId": 1,
+        "accountId": 1,
+        "amountCents": 3000,
+        "currency": "AUD",
+        "rate": 1,
+        "note": "Phone plan",
+        "recurringId": null
+      },
+      {
+        "id": 48,
+        "type": 0,
+        "day": "2026-11-03",
+        "categoryId": 1,
+        "accountId": 1,
+        "amountCents": 3000,
+        "currency": "AUD",
+        "rate": 1,
+        "note": "Phone plan",
+        "recurringId": null
+      },
+      {
+        "id": 49,
+        "type": 0,
+        "day": "2026-12-03",
+        "categoryId": 1,
+        "accountId": 1,
+        "amountCents": 3000,
+        "currency": "AUD",
+        "rate": 1,
+        "note": "Phone plan",
+        "recurringId": null
+      },
+      {
+        "id": 50,
+        "type": 0,
+        "day": "2027-01-03",
+        "categoryId": 1,
+        "accountId": 1,
+        "amountCents": 3500,
+        "currency": "AUD",
+        "rate": 1,
+        "note": "Phone plan",
+        "recurringId": null
+      },
+      {
+        "id": 51,
+        "type": 0,
+        "day": "2026-12-01",
+        "categoryId": 1,
+        "accountId": 1,
+        "amountCents": 520,
+        "currency": "AUD",
+        "rate": 1,
+        "note": "Coffee",
+        "recurringId": null
+      },
+      {
+        "id": 52,
+        "type": 0,
+        "day": "2026-12-08",
+        "categoryId": 1,
+        "accountId": 1,
+        "amountCents": 520,
+        "currency": "AUD",
+        "rate": 1,
+        "note": "Coffee",
+        "recurringId": null
+      },
+      {
+        "id": 53,
+        "type": 0,
+        "day": "2026-12-15",
+        "categoryId": 1,
+        "accountId": 1,
+        "amountCents": 520,
+        "currency": "AUD",
+        "rate": 1,
+        "note": "Coffee",
+        "recurringId": null
+      },
+      {
+        "id": 54,
+        "type": 0,
+        "day": "2026-07-01",
+        "categoryId": 3,
+        "accountId": 1,
+        "amountCents": 129000,
+        "currency": "AUD",
+        "rate": 1,
+        "note": "Rent",
+        "recurringId": null
+      },
+      {
+        "id": 55,
+        "type": 0,
+        "day": "2026-08-01",
+        "categoryId": 3,
+        "accountId": 1,
+        "amountCents": 129000,
+        "currency": "AUD",
+        "rate": 1,
+        "note": "Rent",
+        "recurringId": null
+      },
+      {
+        "id": 56,
+        "type": 0,
+        "day": "2026-09-01",
+        "categoryId": 3,
+        "accountId": 1,
+        "amountCents": 129000,
+        "currency": "AUD",
+        "rate": 1,
+        "note": "Rent",
+        "recurringId": null
+      },
+      {
+        "id": 57,
+        "type": 0,
+        "day": "2026-10-01",
+        "categoryId": 3,
+        "accountId": 1,
+        "amountCents": 129000,
+        "currency": "AUD",
+        "rate": 1,
+        "note": "Rent",
+        "recurringId": null
+      },
+      {
+        "id": 58,
+        "type": 0,
+        "day": "2026-11-01",
+        "categoryId": 3,
+        "accountId": 1,
+        "amountCents": 129000,
+        "currency": "AUD",
+        "rate": 1,
+        "note": "Rent",
+        "recurringId": null
+      },
+      {
+        "id": 59,
+        "type": 0,
+        "day": "2026-12-01",
+        "categoryId": 3,
+        "accountId": 1,
+        "amountCents": 129000,
+        "currency": "AUD",
+        "rate": 1,
+        "note": "Rent",
+        "recurringId": null
+      }
+    ],
+    "billShares": [
+      {
+        "billId": 21,
+        "accountId": 9,
+        "amountCents": 400
+      }
+    ],
+    "subscriptions": [
+      {
+        "id": 1,
+        "key": "music",
+        "name": "Music",
+        "categoryId": 1,
+        "cadence": "MONTHLY",
+        "status": 0,
+        "recurringId": null
+      },
+      {
+        "id": 2,
+        "key": "cloud storage",
+        "name": "Cloud.Storage",
+        "categoryId": 1,
+        "cadence": "MONTHLY",
+        "status": 0,
+        "recurringId": null
+      },
+      {
+        "id": 3,
+        "key": "gym membership",
+        "name": "Gym membership",
+        "categoryId": 2,
+        "cadence": "WEEKLY",
+        "status": 0,
+        "recurringId": 501
+      },
+      {
+        "id": 4,
+        "key": "car insurance",
+        "name": "Car insurance",
+        "categoryId": 4,
+        "cadence": "YEARLY",
+        "status": 0,
+        "recurringId": null
+      },
+      {
+        "id": 5,
+        "key": "weekend paper",
+        "name": "Weekend paper",
+        "categoryId": null,
+        "cadence": "WEEKLY",
+        "status": 0,
+        "recurringId": null
+      },
+      {
+        "id": 6,
+        "key": "vpn",
+        "name": "VPN",
+        "categoryId": 1,
+        "cadence": "MONTHLY",
+        "status": 0,
+        "recurringId": null
+      },
+      {
+        "id": 7,
+        "key": "old app",
+        "name": "Old app",
+        "categoryId": 1,
+        "cadence": "MONTHLY",
+        "status": 0,
+        "recurringId": null
+      },
+      {
+        "id": 8,
+        "key": "strassenbahn",
+        "name": "Straßenbahn",
+        "categoryId": 5,
+        "cadence": "WEEKLY",
+        "status": 0,
+        "recurringId": null
+      },
+      {
+        "id": 9,
+        "key": "phone plan",
+        "name": "Phone plan",
+        "categoryId": 1,
+        "cadence": "MONTHLY",
+        "status": 0,
+        "recurringId": null
+      },
+      {
+        "id": 10,
+        "key": "new thing",
+        "name": "New thing",
+        "categoryId": 1,
+        "cadence": "MONTHLY",
+        "status": 0,
+        "recurringId": null
+      },
+      {
+        "id": 11,
+        "key": "coffee",
+        "name": "Coffee",
+        "categoryId": 1,
+        "cadence": "WEEKLY",
+        "status": 1,
+        "recurringId": null
+      }
+    ]
+  },
+  "expected": {
+    "count": 10,
+    "perYear": 396150,
+    "perMonth": 33012,
+    "items": [
+      {
+        "id": 1,
+        "lastCents": 1299,
+        "yearCents": 15588
+      },
+      {
+        "id": 2,
+        "lastCents": 600,
+        "yearCents": 7200
+      },
+      {
+        "id": 3,
+        "lastCents": 2500,
+        "yearCents": 130000
+      },
+      {
+        "id": 4,
+        "lastCents": 89910,
+        "yearCents": 89910
+      },
+      {
+        "id": 5,
+        "lastCents": 500,
+        "yearCents": 26000
+      },
+      {
+        "id": 6,
+        "lastCents": 1522,
+        "yearCents": 18264
+      },
+      {
+        "id": 7,
+        "lastCents": 399,
+        "yearCents": 4788
+      },
+      {
+        "id": 8,
+        "lastCents": 1200,
+        "yearCents": 62400
+      },
+      {
+        "id": 9,
+        "lastCents": 3500,
+        "yearCents": 42000
+      },
+      {
+        "id": 10,
+        "lastCents": null,
+        "yearCents": 0
+      }
+    ]
+  }
+}

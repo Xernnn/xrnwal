@@ -32,7 +32,7 @@ export function taxChip(form, redraw) {
     type: 'button',
     'aria-haspopup': 'menu',
     'aria-label': label ? `Tax label: ${label.name}` : 'Tax label',
-    title: 'Tax label',
+    title: label ? `Tax label: ${label.name}` : 'Tax label',
     'data-focus': 'ed-tax',
     on: { click: ev => choose(ev.currentTarget) }
   }, icon('receipt', 'icon small'), label ? h('span', { class: 'chip-text', text: label.name }) : null)

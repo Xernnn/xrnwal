@@ -26,6 +26,7 @@ import kotlinx.serialization.json.long
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
@@ -97,6 +98,19 @@ class TaxPackTest {
     private val expected = case["expected"]!!.jsonObject
 
     @Test
+    fun aLabelledIncomeIsListedButNotInTheTotalWhichNeverGoesBelowZero() {
+        val incomes = pack.labels.flatMap { it.lines }.filter { it.bill.type == BillType.INCOME }
+        assertTrue(incomes.isNotEmpty())
+        incomes.forEach { assertNull(it.counted) }
+        pack.labels.forEach { label ->
+            assertTrue(label.kind.name, label.total >= 0)
+            assertEquals(label.lines.filter { it.bill.type == BillType.EXPENSE }.sumOf { it.counted!! }, label.total)
+        }
+        val only = TaxPack.Label(TaxKind(77, "Side work", 9), incomes.take(1))
+        assertEquals(0L, only.total)
+    }
+
+    @Test
     fun thePackMatchesTheSharedCase() {
         assertEquals(expected["name"]!!.jsonPrimitive.content, pack.name)
         assertEquals(expected["label"]!!.jsonPrimitive.content, pack.label)
@@ -104,7 +118,7 @@ class TaxPackTest {
         assertEquals(labels.map { it["name"]!!.jsonPrimitive.content }, pack.labels.map { it.kind.name })
         labels.zip(pack.labels).forEach { (want, got) ->
             assertEquals(want["billIds"]!!.jsonArray.map { it.jsonPrimitive.long }, got.lines.map { it.bill.id })
-            assertEquals(want["counted"]!!.jsonArray.map { it.jsonPrimitive.long }, got.lines.map { it.counted })
+            assertEquals(want["counted"]!!.jsonArray.map { it.longOrNull() }, got.lines.map { it.counted })
             assertEquals(want["total"]!!.jsonPrimitive.long, got.total)
         }
         assertEquals(expected["missing"]!!.jsonPrimitive.int, pack.missing)
