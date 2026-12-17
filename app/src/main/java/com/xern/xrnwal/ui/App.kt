@@ -245,6 +245,7 @@ private fun NavGraphBuilder.routes() {
     editRoute("account/edit") { AccountEditScreen(it) }
     idRoute("account") { AccountDetailScreen(it) }
     idRoute("adjustment") { AdjustmentScreen(it) }
+    idRoute("person") { PersonScreen(it) }
 
     composable("budget") { BudgetScreen() }
     composable("savings") { SavingsScreen() }
