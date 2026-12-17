@@ -117,9 +117,9 @@
 .editor .when { display: flex; align-items: center; gap: 10px; min-width: 0; color: var(--text); }
 .time { display: inline-flex; align-items: center; gap: 2px; flex: none; padding: 3px 6px 3px 8px; border-radius: 12px; background: var(--variant); }
 .time > .icon { margin-right: 4px; }
-.time-field { width: 2.2em; padding: 4px 2px; border: 0; border-radius: 8px; background: none; text-align: center; font-weight: 600; font-variant-numeric: tabular-nums; }
-.time-field:hover { background: var(--hover); }
-.time-field:focus { outline: none; background: var(--surface); box-shadow: inset 0 0 0 1.5px var(--accent); }
+.editor .time-field { width: 2.2em; padding: 4px 2px; border: 0; border-radius: 8px; background: none; text-align: center; font-weight: 600; font-variant-numeric: tabular-nums; }
+.editor .time-field:hover { background: var(--hover); }
+.editor .time-field:focus { outline: none; background: var(--surface); box-shadow: inset 0 0 0 1.5px var(--accent); }
 .time-colon { color: var(--muted); font-weight: 600; }
 .ampm { margin-left: 2px; padding: 4px 8px; border: 0; border-radius: 8px; background: none; font-weight: 600; font-size: 12.5px; color: var(--muted); }
 .ampm:hover { background: var(--hover); color: var(--text); }
