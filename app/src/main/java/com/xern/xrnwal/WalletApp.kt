@@ -54,6 +54,7 @@ class WalletApp : Application() {
                 .collectLatest { if (it.answersSome()) repository.closeAnswered() }
         }
         scope.launch { DraftNotes.follow(this@WalletApp) }
+        scope.launch { com.xern.xrnwal.work.SubscriptionNotes.follow(this@WalletApp) }
         // As the app starts, before a deleted bill's Undo can be on offer, and between syncs.
         scope.launch { sync.unlessSyncing { repository.sweepPhotos() } }
         RecurringWorker.schedule(this)

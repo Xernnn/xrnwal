@@ -7,7 +7,7 @@
 
 import { chooseDialog, colourGrid, dayCells, listGroup, listRow, pageHead, sheet, toggle, weekdayNames } from '../components.js'
 import { money as moneyText, moneyFormat } from '../lib/money.js'
-import { MONTH_NAMES, monthOf, monthRange, timeText, ymd } from '../lib/periods.js'
+import { fyLabel, fyOf, fyRange, LONG_MONTHS, MONTH_NAMES, monthOf, monthRange, shortDay, timeText, ymd } from '../lib/periods.js'
 import { BELONGING_LABELS, DECIMAL_LABELS, DEFAULT_EXPENSE, DEFAULT_INCOME, monthPreview, SEPARATOR_LABELS, SWATCHES, WEEKDAY_LONG, WEEKEND_LABELS } from '../lib/settings.js'
 import { argb, billDay, carriedBalance, totals } from '../lib/wallet.js'
 import { ACCENT_NAMES, ACCENTS, arrows, go, render, S, setLocal, shownLedger, theme, themeChoice, today, write } from '../state.js'
@@ -249,13 +249,23 @@ function startOfMonthView() {
     valueRow('On weekends', WEEKEND_LABELS[s.weekendRule] ?? WEEKEND_LABELS[0], () => pick('On weekends', 'weekendRule', WEEKEND_LABELS), { attrs: { 'data-row': 'weekend' } }),
     valueRow('Belonging month', BELONGING_LABELS[s.belonging] ?? BELONGING_LABELS[0], () => pick('Belonging month', 'belonging', BELONGING_LABELS), { attrs: { 'data-row': 'belonging' } })
   ])
+  // The month a financial year starts in (docs/next.md part 4; tax-subs).
+  const pickFyStart = async () => {
+    const v = await chooseDialog({ title: 'Financial year starts', selected: w.rules.fyStartMonth, options: LONG_MONTHS.map((label, i) => ({ value: i + 1, label })) })
+    if (v !== undefined && v !== w.rules.fyStartMonth) setSettings({ fyStartMonth: v })
+  }
+  const fyList = listGroup(null, [valueRow('Financial year starts', LONG_MONTHS[w.rules.fyStartMonth - 1], pickFyStart, { attrs: { 'data-row': 'fy-start' } })])
+  const fy = fyOf(t, w.rules)
+  const fyDays = fyRange(fy, w.rules)
   const d = ymd(t)
   const side = sideCard('Preview',
     h('div', { class: 'som-today' }, h('span', { class: 'muted', text: 'Today' }), h('span', { class: 'som-today-date', text: `${MONTH_NAMES[d.m - 1]} ${d.d}` })),
     h('div', { class: 'som-months' }, months.map((m, i) => h('div', { class: `som-range${i === 0 ? ' current' : ''}`, 'data-month': String(i) },
       h('span', { class: 'som-range-name', text: m.label }), h('span', { class: 'som-range-days', text: m.text })))),
-    monthStrip(w, months[0]))
-  return settingsPage('start-of-month', { title: 'Start of Month', back: '#/mine' }, list, side)
+    monthStrip(w, months[0]),
+    h('div', { class: 'som-fy', 'data-fy': String(fy) }, h('span', { class: 'som-fy-name', text: fyLabel(fy, w.rules) }),
+      h('span', { class: 'som-fy-days', text: `${shortDay(fyDays.start)}, ${ymd(fyDays.start).y} - ${shortDay(fyDays.end)}, ${ymd(fyDays.end).y}` })))
+  return settingsPage('start-of-month', { title: 'Start of Month', back: '#/mine' }, [list, fyList], side)
 }
 
 // ---- Balance Carryover --------------------------------------------------------------------------

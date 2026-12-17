@@ -22,6 +22,8 @@ fun isLink(address: String?): Boolean = address?.startsWith("xrnwal:") == true
  */
 fun linkRoute(link: String, lockShown: Boolean, s: Snapshot): String? {
     if (lockShown || s.ledgers.isEmpty()) return null
+    // A subscription's notice opens the Subscriptions page.
+    if (link == "xrnwal://subscriptions") return "subscriptions"
     val (kind, number) = LINK.matchEntire(link)?.destructured ?: return START
     val id = number.toLongOrNull() ?: return START
     return when (kind) {
