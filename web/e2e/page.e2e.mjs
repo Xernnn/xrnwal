@@ -45,7 +45,7 @@ const unloadAsks = () => page.eval('(() => { const e = new Event("beforeunload",
 /** Home's Expenses, Income and Balance as the phone would show them for this copy. */
 function homeFigures(doc) {
   const w = new Wallet(doc)
-  const p = w.home(monthOf(today, w.rules), w.homeLedger(), today)
+  const p = w.home(monthOf(today, w.rules), w.defaultLedger, today)
   return [w.money(p.expense), w.money(p.income), w.money(p.balance)]
 }
 

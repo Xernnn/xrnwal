@@ -4,22 +4,37 @@
 // the filters sit in a panel beside the results and answer at once; on a narrow one they are the
 // phone's row of pills, each opening its choices. The query stays while the page is open. Other pages
 // open it with a query through its address (lib/filter.js's filterHash). The panel and the pills
-// work on any page's query: Analysis shows them for its own (filterPills, filterSections).
+// work on any page's query: Analysis shows them for its own (filterPills, filterSections). It starts on
+// the ledger Home shows (the default ledger unless another is picked there; every ledger in use for All
+// ledgers), Reset goes back to it, and so do its ledgers when the picks do (docs/default-ledger.md).
 
 import { anyLayer, datePicker, emptyNote, pageHead, periodPicker, popover } from '../components.js'
 import { AMOUNT_PRESETS, applyQuery, BILL_TYPES, categoryChoices, emptyQuery, isEmptyQuery, presetLabel, presetOf, queryOfArgs, readAmount, toggled, typedAmount } from '../lib/filter.js'
 import { byDay, fitClass, hasBills } from '../lib/home.js'
 import { dateText, monthOf, periodRange } from '../lib/periods.js'
+import { ledgersOf, sameIds } from '../lib/picks.js'
 import { argb, totals } from '../lib/wallet.js'
 import { coverBubble } from '../parts.js'
 import { accountBubble, dayBlock } from '../rows.js'
 import { selectable } from '../select.js'
-import { render, S, today, uiOf } from '../state.js'
+import { onPicksBack, render, S, shownLedger, today, uiOf } from '../state.js'
 import { glyph, h, icon } from '../ui.js'
 import { lazyBlocks, routeName } from './home.js'
 import { taxKindsOf } from '../lib/tax.js'
 
-const ui = () => uiOf('filter', () => ({ query: emptyQuery(), minText: '', maxText: '', shown: null, from: null }))
+// [asOpened]: the ledgers are those the Filter starts with ([startLedgers]), until others are chosen.
+const ui = () => uiOf('filter', () => ({ query: emptyQuery(), minText: '', maxText: '', shown: null, from: null, asOpened: true }))
+
+/** The ledgers the Filter starts with: the one Home shows, or none (every ledger in use) for All ledgers. */
+const startLedgers = () => ledgersOf(shownLedger())
+
+/** Whether [q] is the query the Filter starts with, so Reset has nothing to undo. */
+const atStart = q => isEmptyQuery({ ...q, ledgers: [] }) && sameIds(q.ledgers, startLedgers())
+
+// Another section opened, or the page opened anew: the ledgers go back to those it starts with.
+onPicksBack(() => {
+  if (S.ui.filter) S.ui.filter.asOpened = true
+})
 
 /** A narrow window: the phone's pills instead of the side panel. */
 const NARROW = matchMedia('(max-width: 900px)')
@@ -32,9 +47,21 @@ function filterView(args) {
   const u = ui()
   const asked = queryOfArgs(args)
   if (asked) {
-    // Opened with a query, as the phone opens FilterScreen with its arguments: it starts from that.
+    // Opened with a query, as the phone opens FilterScreen with its arguments: it starts from that,
+    // on the ledgers it names, or else on those the Filter starts with.
     setQuery(asked)
+    u.asOpened = asked.ledgers.length === 0
     history.replaceState(null, '', '#/filter')
+  }
+  // Every ledger picked deleted since: back to the one it starts on, as Home goes back to the default.
+  const live = u.query.ledgers.filter(id => w.ledgerById.has(id))
+  if (live.length < u.query.ledgers.length) {
+    u.query = { ...u.query, ledgers: live }
+    if (!live.length) u.asOpened = true
+  }
+  if (u.asOpened && !sameIds(u.query.ledgers, startLedgers())) {
+    u.query = { ...u.query, ledgers: startLedgers() }
+    u.shown = null
   }
   const q = u.query
   const results = applyQuery(w, q)
@@ -44,7 +71,7 @@ function filterView(args) {
     pageHead({
       title: 'Filter',
       back: u.from ?? '#/mine',
-      actions: isEmptyQuery(q) ? [] : [h('button', { class: 'text-button filter-reset', type: 'button', text: 'Reset', on: { click: () => { setQuery(emptyQuery()); render() } } })]
+      actions: atStart(q) ? [] : [h('button', { class: 'text-button filter-reset', type: 'button', text: 'Reset', on: { click: () => { setQuery(emptyQuery()); u.asOpened = true; render() } } })]
     }),
     searchRow(q),
     narrow ? pills(u) : null,
@@ -64,6 +91,8 @@ export function setQuery(q, u = ui()) {
 
 /** [u]'s query changed into [next]: the results again, and the open choices with them. */
 function change(u, next) {
+  // Other ledgers chosen: they stay as chosen.
+  if (u.asOpened && !sameIds(next.ledgers, u.query.ledgers)) u.asOpened = false
   u.query = next
   u.shown = null
   render()

@@ -17,6 +17,7 @@ import { applyQuery, emptyQuery } from '../lib/filter.js'
 import { calendarPage, hasBills, homePage } from '../lib/home.js'
 import { canArchiveLedger, canDeleteLedger } from '../lib/manage.js'
 import { parseIsoDay, parseMonth } from '../lib/periods.js'
+import { shownLedger } from '../lib/picks.js'
 import { pastDates } from '../lib/planning.js'
 import { recordingRules, upcoming } from '../lib/schedule.js'
 import { copyProblem } from '../lib/settings.js'
@@ -68,16 +69,69 @@ test('the case: Home lists the ledgers in use, and All ledgers counts only their
   assert.deepEqual(ids(gridBills(w, emptyQuery(), TODAY)), all.billIds)
 })
 
-test('the case: Home on an archived ledger shows All ledgers, as on a deleted one', () => {
-  const doc = caseDoc()
-  doc.settings = JSON.stringify({ ...JSON.parse(doc.settings), homeLedger: 3 })
-  const w = new Wallet(doc)
-  assert.equal(w.homeLedger(), ALL_LEDGERS)
-  assert.equal(new Wallet({ ...doc, settings: JSON.stringify({ baseCurrency: 'AUD', homeLedger: 2 }) }).homeLedger(), 2)
-  // A new bill starts in a ledger in use: the one shown, else the first.
+// The default ledger (docs/default-ledger.md): the case's three wallets, as its rule makes them.
+const defaultLedgerCases = () => {
+  const mainArchived = caseDoc()
+  mainArchived.ledgers.find(l => l.id === 1).archived = true
+  const tripFirst = caseDoc()
+  tripFirst.ledgers.find(l => l.id === 2).sort = -1
+  return { asIs: caseWallet(), onceMainIsArchived: new Wallet(mainArchived), onceTripIsBeforeMain: new Wallet(tripFirst) }
+}
+
+test('the case: the default ledger is the first in use by sort, then id', () => {
+  const wallets = defaultLedgerCases()
+  assert.deepEqual(Object.keys(wallets).sort(), Object.keys(E.defaultLedger).sort())
+  for (const [name, w] of Object.entries(wallets)) {
+    assert.equal(w.defaultLedger, E.defaultLedger[name], name)
+    // Home with nothing picked shows it, and a new bill or rule starts in it.
+    assert.equal(shownLedger(w, null), E.defaultLedger[name], name)
+    assert.equal(w.newBillLedger(ALL_LEDGERS), E.defaultLedger[name], name)
+  }
+  // Two ledgers on the same sort: the lower id first.
+  const tied = caseDoc()
+  tied.ledgers.find(l => l.id === 2).sort = 0
+  assert.equal(new Wallet(tied).defaultLedger, 1)
+})
+
+test('the case: Home opens counting the default ledger alone, as picked [1] counts', () => {
+  const w = caseWallet()
+  const opens = E.picked.find(p => p.ledgers.length === 1 && p.ledgers[0] === E.defaultLedger.asIs)
+  assert.ok(opens, 'the case gives picked [1]')
+  const want = { expenseCents: opens.expenseCents, incomeCents: opens.incomeCents }
+  const ledger = shownLedger(w, null)
+  const home = homePage(w, { kind: 'month', ym: MONTH }, ledger, TODAY)
+  assert.deepEqual({ expenseCents: home.expense, incomeCents: home.income }, want)
+  assert.deepEqual(ids(home.days.flatMap(d => d.bills)), opens.billIds)
+  const cal = calendarPage(w, MONTH, ledger, TODAY)
+  assert.deepEqual({ expenseCents: cal.expense, incomeCents: cal.income }, want)
+  // Its search finds the default ledger's bills alone; All ledgers', those of every ledger in use.
+  assert.deepEqual(ids(w.search(E.search.query, ledger)), E.search.none.filter(id => w.billById.get(id).ledgerId === ledger))
+  assert.deepEqual(ids(w.search(E.search.query, ALL_LEDGERS)), E.search.none)
+  // homeLedger, which older phones wrote, is read no more: Trip or the archived Old named there changes nothing.
+  for (const homeLedger of [2, 3]) {
+    const doc = caseDoc()
+    doc.settings = JSON.stringify({ ...JSON.parse(doc.settings), homeLedger, activeLedger: homeLedger })
+    assert.equal(shownLedger(new Wallet(doc), null), E.defaultLedger.asIs, `homeLedger ${homeLedger}`)
+  }
+})
+
+test('the case: Home shows its pick while it is in use, All ledgers as All, else the default ledger', () => {
+  const w = caseWallet()
+  assert.equal(shownLedger(w, ALL_LEDGERS), ALL_LEDGERS)
+  assert.equal(shownLedger(w, 2), 2)
+  assert.equal(shownLedger(w, 3), 1, 'an archived ledger')
+  assert.equal(shownLedger(w, 99), 1, 'a ledger not there')
+  // Trip picked, then archived or deleted on another device: the default ledger.
+  assert.equal(shownLedger(new Wallet(applyEdit(caseDoc(), { kind: 'ledger.archive', id: 2, archived: true }).doc), 2), 1)
+  assert.equal(shownLedger(new Wallet(applyEdit(caseDoc(), { kind: 'ledger.delete', id: 2 }).doc), 2), 1)
+  // Main, the default, picked and then archived: the default it gives way to.
+  assert.equal(shownLedger(defaultLedgerCases().onceMainIsArchived, 1), 2)
+  // A new bill starts in the ledger Home shows, else the default ledger; never an archived one.
+  assert.equal(w.newBillLedger(shownLedger(w, 2)), 2)
+  assert.equal(w.newBillLedger(shownLedger(w, ALL_LEDGERS)), 1)
+  assert.equal(w.newBillLedger(shownLedger(w, null)), 1)
   assert.equal(w.newBillLedger(3), 1)
-  assert.equal(w.newBillLedger(2), 2)
-  assert.equal(w.newBillLedger(ALL_LEDGERS), 1)
+  assert.equal(defaultLedgerCases().onceTripIsBeforeMain.newBillLedger(ALL_LEDGERS), 2)
 })
 
 test('the case: Reports and Search with ledgers picked count exactly those, archived or not', () => {
@@ -185,11 +239,11 @@ test('an edit to a ledger keeps its archived field, and a new one is in use', ()
   // Archiving one already archived, or unarchiving one in use, changes nothing.
   assert.deepEqual(applyEdit(doc, { kind: 'ledger.archive', id: 3, archived: true }).doc.ledgers, doc.ledgers)
   assert.deepEqual(applyEdit(doc, { kind: 'ledger.archive', id: 1, archived: false }).doc.ledgers, doc.ledgers)
-  // Settings, Home's ledger among them, are left as they are: Home reads an archived one as All ledgers.
+  // Settings, an older phone's homeLedger among them, are left as they are; Home picked on it shows the default ledger.
   doc.settings = JSON.stringify({ baseCurrency: 'AUD', homeLedger: 2 })
   const { doc: archived } = applyEdit(doc, { kind: 'ledger.archive', id: 2, archived: true })
   assert.equal(archived.settings, doc.settings)
-  assert.equal(new Wallet(archived).homeLedger(), ALL_LEDGERS)
+  assert.equal(shownLedger(new Wallet(archived), 2), 1)
 })
 
 // ---- bills and rules in an archived ledger ----
@@ -211,10 +265,17 @@ test('a bill never starts in an archived ledger or moves into one, but moves out
   assert.equal(cannot(w, null, w.billById.get(101), { ledgerId: 3 }, TODAY), 'ledger')
   assert.equal(cannot(w, null, w.billById.get(103), { ledgerId: 2 }, TODAY), null)
   refused(doc, { kind: 'bills.bulk', ids: [101], change: { ledgerId: 3 } }, 'nothing')
-  // Add again today from an archived ledger: the new bill goes where a new bill starts.
-  const again = applyEdit(doc, { kind: 'bill.again', id: 103, at: at(TODAY, 600) })
-  assert.equal(again.doc.bills.find(b => b.id === again.id).ledgerId, 1)
-  const same = applyEdit(doc, { kind: 'bill.again', id: 102, at: at(TODAY, 600) })
+  // Add again today from an archived ledger: the new bill goes where a new bill starts, the ledger
+  // Home shows, else the default ledger.
+  const againIn = shown => {
+    const again = applyEdit(doc, { kind: 'bill.again', id: 103, at: at(TODAY, 600), ...(shown === undefined ? {} : { shown }) })
+    return again.doc.bills.find(b => b.id === again.id).ledgerId
+  }
+  assert.equal(againIn(undefined), 1)
+  assert.equal(againIn(ALL_LEDGERS), 1)
+  assert.equal(againIn(2), 2)
+  assert.equal(againIn(3), 1)
+  const same = applyEdit(doc, { kind: 'bill.again', id: 102, at: at(TODAY, 600), shown: 1 })
   assert.equal(same.doc.bills.find(b => b.id === same.id).ledgerId, 2)
 })
 
@@ -278,16 +339,18 @@ test('subscriptions, tax, suggestions, duplicates and Analysis leave an archived
   assert.equal(hasBills(new Wallet(unarchived), { kind: 'month', ym: MONTH - 1 }), true)
 })
 
-test('a lot\'s new bill goes in a ledger in use', () => {
+test('a lot\'s new bill goes in the ledger Home shows, else the default ledger; one in use', () => {
   const start = nextDoc(TODAY)
-  start.settings = JSON.stringify({ ...JSON.parse(start.settings), activeLedger: 2 })
+  // The phone's own activeLedger is read no more (docs/default-ledger.md).
+  start.settings = JSON.stringify({ ...JSON.parse(start.settings), activeLedger: 2, homeLedger: 2 })
   const fund = start.holdings.find(x => x.name === 'Index fund').id
   const lot = { kind: 'lot.save', holdingId: fund, sale: false, epochDay: TODAY - 1, units: '2', cents: 20000, accountId: 2, at: at(TODAY, 600) }
-  const shown = applyEdit(start, lot)
-  assert.equal(shown.doc.bills.find(b => b.id === shown.doc.lots.find(l => l.id === shown.id).billId).ledgerId, 2)
+  const ledgerOf = made => made.doc.bills.find(b => b.id === made.doc.lots.find(l => l.id === made.id).billId).ledgerId
+  assert.equal(ledgerOf(applyEdit(start, lot)), 1)
+  assert.equal(ledgerOf(applyEdit(start, { ...lot, shown: ALL_LEDGERS })), 1)
+  assert.equal(ledgerOf(applyEdit(start, { ...lot, shown: 2 })), 2)
   const doc = applyEdit(start, { kind: 'ledger.archive', id: 2, archived: true }).doc
-  const out = applyEdit(doc, lot)
-  assert.equal(out.doc.bills.find(b => b.id === out.doc.lots.find(l => l.id === out.id).billId).ledgerId, 1)
+  assert.equal(ledgerOf(applyEdit(doc, { ...lot, shown: 2 })), 1)
 })
 
 test('a version 3 or 4 copy with no archived field reads every ledger as in use', () => {

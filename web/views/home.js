@@ -2,8 +2,9 @@
 // the ledger, a week, an accounting month or a year with its Expenses, Income and Balance, the
 // month's budget with the next expense to come under it, the incomplete checklists, then the bills
 // by day, newest first, with Today kept even when empty and Upcoming under it. Search finds any bill
-// as you type and hands its words to the Filter page. ← and → turn the period, T comes back to the
-// one holding today, F opens the Filter.
+// of the ledger shown as you type and hands its words to the Filter page, which starts on that ledger
+// too. ← and → turn the period, T comes back to the one holding today, F opens the Filter. Home opens
+// on the default ledger; another picked, or All ledgers, is for the moment (docs/default-ledger.md).
 
 import { anyLayer, emptyNote, periodSwitcher, typingIn } from '../components.js'
 import { emptyQuery, filterHash } from '../lib/filter.js'
@@ -14,7 +15,7 @@ import { argb, EXPENSE, INCOME, TRANSFER } from '../lib/wallet.js'
 import { budgetBlock, ledgerPicker } from '../parts.js'
 import { billIcon, dayBlock, foundLine } from '../rows.js'
 import { selectable } from '../select.js'
-import { arrows, go, openEditor, render, S, shownLedger, today, uiOf } from '../state.js'
+import { arrows, go, onPicksBack, openEditor, render, S, shownLedger, today, uiOf } from '../state.js'
 import { bubble, glyph, h, icon } from '../ui.js'
 
 // state.js's shownLedger may have made Home's state first, holding only the ledger: what it lacks is filled in.
@@ -27,6 +28,14 @@ const ui = () => {
   u.shown ??= null
   return u
 }
+
+// Another section opened, or the page opened anew: Home shows the default ledger again.
+onPicksBack(() => {
+  const u = S.ui.home
+  if (!u || u.ledger === null || u.ledger === undefined) return
+  u.ledger = null
+  u.shown = null
+})
 
 function homeView() {
   const w = S.wallet
@@ -93,7 +102,7 @@ function searchBox(page, t) {
   return box
 }
 
-/** The Filter page with the words typed here, or as it was left when there are none. */
+/** The Filter page with the words typed here, or as it was left when there are none. It starts on the ledger shown here. */
 function toFilter() {
   const words = ui().search.trim()
   go(words ? filterHash({ ...emptyQuery(), text: words }) : '#/filter')
@@ -114,7 +123,7 @@ function homeList(page, t) {
   const w = S.wallet
   const u = ui()
   if (u.search.trim()) {
-    const found = w.search(u.search)
+    const found = w.search(u.search, shownLedger())
     selectable(found.map(b => b.id))
     if (!found.length) return [emptyNote('No bills')]
     return [foundLine(found), ...lazyBlocks([...byDay(found)].map(([day, bills]) => () => dayBlock(day, bills)), u)]

@@ -248,12 +248,11 @@ export class Wallet {
   }
 
   /**
-   * Home's ledger: the one the phone last showed (homeLedger), or every ledger in use. One deleted or
-   * archived since is every ledger in use.
+   * The default ledger (docs/default-ledger.md), which Home, Reports and the Filter open on: the first
+   * ledger in use as My Ledgers lists them (by sort, then id). ALL_LEDGERS in a wallet with none in use.
    */
-  homeLedger() {
-    const id = this.settings.homeLedger
-    return id !== ALL_LEDGERS && this.ledgerInUse(id) ? id : ALL_LEDGERS
+  get defaultLedger() {
+    return this.ledgersInUse[0]?.id ?? ALL_LEDGERS
   }
 
   /** The bills of [ledgerId]; every ledger's in use for All ledgers. */
@@ -261,10 +260,13 @@ export class Wallet {
     return ledgerId === ALL_LEDGERS ? this.billsInUse : this.bills.filter(b => b.ledgerId === ledgerId)
   }
 
-  /** The ledger a new bill goes in: the one shown, else the first; never an archived one. */
+  /**
+   * The ledger a new bill (or recurring rule) goes in: the one Home shows, else the default ledger,
+   * as while Home shows All ledgers; never an archived one.
+   */
   newBillLedger(shown) {
     if (shown !== ALL_LEDGERS && this.ledgerInUse(shown)) return shown
-    return this.ledgersInUse[0]?.id ?? 0
+    return this.defaultLedger
   }
 
   /** The currencies a bill may be in: the base, then those with a rate. */
@@ -589,11 +591,14 @@ export class Wallet {
 
   // ---- search ----
 
-  /** The bills of the ledgers in use any of the words in [text] hits: category, its parent, note, tags or amount. */
-  search(text) {
+  /**
+   * The bills of [ledgerId] (every ledger's in use for All ledgers) any of the words in [text] hits:
+   * category, its parent, note, tags or amount.
+   */
+  search(text, ledgerId = ALL_LEDGERS) {
     const terms = searchTerms(text)
     if (!terms.length) return []
-    return this.billsInUse.filter(b => {
+    return this.inLedger(ledgerId).filter(b => {
       const amount = fromCents(b.amountCents).stripped().plain()
       const hay = [this.categoryLabel(b.categoryId), this.topCategory(b.categoryId)?.name ?? '', b.note, ...this.tagsOf(b.id).map(t => t.name), amount, amount.replace('.', ',')]
         .map(s => s.toLowerCase())
