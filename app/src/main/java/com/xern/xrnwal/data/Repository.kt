@@ -243,7 +243,8 @@ class Repository(
     private fun rateSource(): RateSource? {
         val sync = SyncStore(context)
         if (sync.holdsBack(System.currentTimeMillis())) return null
-        return sync.login()?.takeUnless { it.incomplete }?.let(::RateServer)
+        // A login the server turns down holds the sync back too (SyncStore.refusal).
+        return sync.login()?.takeUnless { it.incomplete }?.let { RefusalsNoted(RateServer(it), sync) }
     }
 
     val snapshot: StateFlow<Snapshot> = run {
@@ -319,7 +320,8 @@ class Repository(
 
     suspend fun saveBill(bill: Bill, tagIds: List<Long>): Long = db.withTransaction {
         val id = dao.put(bill)
-        dao.deleteBillTags(id)
+        // Only the tags taken off go: the sync sends a row deleted and made again as a new one.
+        dao.deleteBillTagsExcept(id, tagIds)
         dao.putBillTags(tagIds.map { BillTag(id, it) })
         id
     }
@@ -330,14 +332,16 @@ class Repository(
      */
     suspend fun saveBill(bill: Bill, tagIds: List<Long>, parts: List<BillPart>, shares: List<BillShare>): Long = db.withTransaction {
         val id = dao.put(bill)
-        dao.deleteBillTags(id)
+        // Only the rows taken off go, and the rest are written over: the sync sends a row deleted and
+        // made again as a new one, every field and all, over another device's edit of it.
+        dao.deleteBillTagsExcept(id, tagIds)
         dao.putBillTags(tagIds.map { BillTag(id, it) })
-        splits.deletePartsOf(id)
-        splits.deleteSharesOf(id)
-        if (bill.type != BillType.TRANSFER) {
-            splits.putParts(parts.map { it.copy(billId = id) })
-            if (bill.type == BillType.EXPENSE) splits.putShares(shares.map { it.copy(billId = id) })
-        }
+        val keptParts = if (bill.type != BillType.TRANSFER) parts else emptyList()
+        val keptShares = if (bill.type == BillType.EXPENSE) shares else emptyList()
+        splits.deletePartsExcept(id, keptParts.map { it.categoryId })
+        splits.deleteSharesExcept(id, keptShares.map { it.accountId })
+        splits.putParts(keptParts.map { it.copy(billId = id) })
+        splits.putShares(keptShares.map { it.copy(billId = id) })
         id
     }
 
@@ -819,45 +823,6 @@ class Repository(
         }
     }
 
-    /**
-     * What the home server keeps: a backup, with photos named rather than included. Rows are in a
-     * fixed order, because the sync compares this text to see what changed.
-     */
-    suspend fun syncDocument(): String = withContext(Dispatchers.IO) { db.withTransaction { document() } }
-
-    /** [syncDocument] inside a transaction already open. */
-    private suspend fun document(): String = json.encodeToString(
-        Backup(
-            settings = store.export(),
-            ledgers = dao.ledgersNow(),
-            accounts = dao.accountsNow(),
-            categories = dao.categoriesNow(),
-            tags = dao.tagsNow(),
-            bills = dao.billsNow().map { it.copy(photo = it.photo?.let(::File)?.name) },
-            billTags = dao.billTagsNow(),
-            budgets = dao.budgetsNow(),
-            recurring = dao.recurringNow(),
-            plans = dao.plansNow(),
-            deposits = dao.depositsNow(),
-            checklists = dao.checklistsNow(),
-            checklistItems = dao.checklistItemsNow(),
-            reminders = dao.remindersNow(),
-            rates = dao.ratesNow(),
-            adjustments = dao.adjustmentsNow(),
-            templates = dao.templatesNow(),
-            shops = dao.shopsNow(),
-            billParts = splits.partsNow(),
-            billShares = splits.sharesNow(),
-            holdings = holdings.holdingsNow(),
-            lots = holdings.lotsNow(),
-            valuations = holdings.valuationsNow(),
-            prices = holdings.pricesNow(),
-            subscriptions = subscriptions.subscriptionsNow(),
-            taxKinds = tax.taxKindsNow(),
-            views = views.viewsNow(),
-        ).inOrder(),
-    )
-
     /** See [BackupReader.photoNames]. */
     fun photosIn(body: String): List<String> = BackupReader.photoNames(body)
 
@@ -874,23 +839,19 @@ class Repository(
      */
     suspend fun restore(text: String) {
         try {
-            replace(text, expected = null, staged = stagedPhotos)
+            replace(text, staged = stagedPhotos)
         } finally {
             withContext(Dispatchers.IO) { stagedPhotos.deleteRecursively() }
         }
     }
 
-    /** For [SyncedWallet.replaceWith]: a server copy, which leaves the app lock out, so this phone keeps its own. */
-    suspend fun replaceIfUnchanged(text: String, expected: String): String? = replace(text, expected)
-
     /**
-     * Replaces everything with a backup and returns the hash of the new [syncDocument]. The file is
-     * fully parsed and checked by [BackupReader] before anything is deleted. With [expected], only
-     * while the document here still hashes to it, else null with nothing replaced. The check, the
-     * change and the new hash are one transaction, so a bill saved meanwhile waits for it and lands
-     * after, still to be sent. The photo files in [staged] move in first.
+     * Replaces everything with a backup. The file is fully parsed and checked by [BackupReader] before
+     * anything is deleted. The photo files in [staged] move in first. The changes it records aren't
+     * edits to send: while connected, the whole wallet goes over the server's instead
+     * ([SyncManager.restoreHere]), so it forgets every change waiting, in the same transaction.
      */
-    private suspend fun replace(text: String, expected: String?, staged: File? = null): String? = withContext(Dispatchers.IO) {
+    private suspend fun replace(text: String, staged: File? = null) = withContext(Dispatchers.IO) {
         val backup = BackupReader.read(text)
         val decoder = Base64.getDecoder()
         val photos = backup.photos.mapValues { decoder.decode(it.value) }
@@ -901,8 +862,7 @@ class Repository(
         }
         // Names come from the file, so only the last part of each is ever used as a path.
         photos.forEach { (name, bytes) -> File(folder, File(name).name).writeBytes(bytes) }
-        val hash = db.withTransaction {
-            if (expected != null && sha256(document()) != expected) return@withTransaction null
+        db.withTransaction {
             val before = dao.billsNow().associateBy { it.id }
             clearWallet()
             dao.putLedgers(backup.ledgers)
@@ -935,11 +895,36 @@ class Repository(
             // whose bill isn't in it waits again.
             walletNow().let { wallet -> dao.putDrafts(wallet.drafts.map { wallet.reopened(it, before) }) }
             store.restore(backup.settings)
-            sha256(document())
-        } ?: return@withContext null
+            db.pendingChanges().deleteAll()
+        }
         Reminders.scheduleAll(context, backup.reminders)
-        hash
     }
+
+    /**
+     * After changes from the server landed ([SyncHooks.landed]): drafts whose bills went wait again,
+     * as after a restore, and the reminders changed have their alarms set again, or taken off.
+     */
+    suspend fun landed(goneBills: Map<Long, Bill>, reminders: Set<Long>) = withContext(Dispatchers.IO) {
+        if (goneBills.isNotEmpty()) {
+            db.withTransaction { walletNow().let { wallet -> dao.putDrafts(wallet.drafts.map { wallet.reopened(it, goneBills) }) } }
+        }
+        if (reminders.isNotEmpty()) {
+            val now = dao.remindersNow().associateBy { it.id }
+            reminders.forEach { id -> now[id]?.let { Reminders.schedule(context, it) } ?: Reminders.cancel(context, id) }
+        }
+    }
+
+    /** Forgets every change waiting to be sent: this phone isn't syncing, or starts again. */
+    suspend fun forgetChanges() = withContext(Dispatchers.IO) {
+        db.pendingChanges().deleteAll()
+        store.sent(store.waiting.value)
+    }
+
+    /** The newest change waiting to be sent, as it changes: see [PendingChange]. */
+    val pendingChanges: Flow<Long?> = db.pendingChanges().lastSeqFlow()
+
+    /** The database as the sync reads and writes it. */
+    val syncDatabase: SyncDatabase = RoomSyncDatabase(db)
 
     /** Every table of the wallet emptied, inside a transaction already open. The drafts are the phone's and stay. */
     private suspend fun clearWallet() {
@@ -967,7 +952,7 @@ class Repository(
     /** Bill [billId]'s parts ([BillPart]) in place of the ones it had; none makes it one category's again. */
     suspend fun saveBillParts(billId: Long, parts: List<BillPart>) = withContext(Dispatchers.IO) {
         db.withTransaction {
-            splits.deletePartsOf(billId)
+            splits.deletePartsExcept(billId, parts.map { it.categoryId })
             splits.putParts(parts.map { it.copy(billId = billId) })
         }
     }
@@ -975,7 +960,7 @@ class Repository(
     /** Bill [billId]'s shares ([BillShare]) in place of the ones it had. */
     suspend fun saveBillShares(billId: Long, shares: List<BillShare>) = withContext(Dispatchers.IO) {
         db.withTransaction {
-            splits.deleteSharesOf(billId)
+            splits.deleteSharesExcept(billId, shares.map { it.accountId })
             splits.putShares(shares.map { it.copy(billId = billId) })
         }
     }

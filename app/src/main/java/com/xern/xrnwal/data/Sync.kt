@@ -1,8 +1,10 @@
 package com.xern.xrnwal.data
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonObject
 import java.io.File
 import java.security.MessageDigest
+import java.time.LocalDate
 
 /** The server copy this phone last matched, and what may have reached it since. */
 data class SyncMeta(
@@ -16,16 +18,19 @@ data class SyncMeta(
      * server's data is restored from a backup, naming another copy. Empty from a server too old to say.
      */
     val tag: String = "",
+    /**
+     * This phone's wallet was replaced on purpose (a backup file or an earlier copy restored), so the
+     * next sync puts it over the server's copy whole, which the server files under Earlier copies.
+     */
+    val owed: Boolean = false,
 )
 
-/** [follows] is false when the server says this isn't the copy this phone matched, or one written on top of it. */
 data class ServerCopy(
     val version: Long,
     val hash: String,
     val body: String,
     val updated: String,
     val tag: String = "",
-    val follows: Boolean = true,
 )
 
 sealed interface PushResult {
@@ -42,9 +47,35 @@ sealed interface SyncOutcome {
     data object UpToDate : SyncOutcome
     data object Uploaded : SyncOutcome
     data object Downloaded : SyncOutcome
+}
 
-    /** The phone and the server each hold something the other lacks. Only a person can choose. */
-    data class Conflict(val updated: String) : SyncOutcome
+/** The server's answer to `POST /changes` (docs/feature-spec.md, "Sending changes"). */
+sealed interface ChangesAnswer {
+    /** 200: the changes kept, as they now stand ([applied]), those dropped for rows deleted meanwhile ([gone]), and every change logged after the base ([others]). */
+    data class Merged(
+        val version: Long,
+        val tag: String,
+        val applied: List<JsonObject>,
+        val gone: List<JsonObject>,
+        val others: List<JsonObject>,
+    ) : ChangesAnswer
+
+    /** 410: the server's log doesn't reach back to the version sent. Nothing was kept. */
+    data object Behind : ChangesAnswer
+
+    /** 409: no copy there yet, or one that can't be changed row by row. Nothing was kept. */
+    data object NoCopy : ChangesAnswer
+}
+
+/** What `GET /changes` heard. */
+sealed interface Heard {
+    data class Changes(val version: Long, val tag: String, val changes: List<JsonObject>) : Heard
+
+    /** 204: nothing came while it waited. */
+    data object Nothing : Heard
+
+    /** 410: as [ChangesAnswer.Behind]. */
+    data object Behind : Heard
 }
 
 class ServerFailure(val status: Int) : Exception(failureText(status)) {
@@ -68,6 +99,28 @@ data class Refusal(val status: Int, val at: Long) {
 
         fun of(failure: Exception?, now: Long): Refusal? =
             (failure as? ServerFailure)?.status?.takeIf { it == 401 || it == 429 }?.let { Refusal(it, now) }
+    }
+}
+
+/**
+ * [source], remembering a login the server turned down ([Refusal]) as the sync does, so neither the
+ * sync nor the rates send it again by themselves until it is entered again: each try would count as
+ * one more wrong password.
+ */
+class RefusalsNoted(
+    private val source: RateSource,
+    private val store: SyncStore,
+    private val clock: () -> Long = System::currentTimeMillis,
+) : RateSource {
+    override fun day(day: LocalDate, codes: Collection<String>, base: String) = noted { source.day(day, codes, base) }
+
+    override fun series(code: String, from: LocalDate, to: LocalDate, base: String) = noted { source.series(code, from, to, base) }
+
+    private inline fun <T> noted(ask: () -> T): T = try {
+        ask()
+    } catch (e: ServerFailure) {
+        Refusal.of(e, clock())?.let { store.refusal = it }
+        throw e
     }
 }
 
@@ -114,16 +167,20 @@ fun sha256(text: String): String =
     MessageDigest.getInstance("SHA-256").digest(text.toByteArray()).joinToString("") { "%02x".format(it) }
 
 interface SyncServer {
+    /** `GET /state`: the whole copy, version 0 with none. */
     fun current(): ServerCopy
 
-    /** The current copy, or null while the server is still on [version], the copy [tag] names when not empty. */
-    fun newerThan(version: Long, tag: String): ServerCopy?
-
     /**
-     * [base] is a version, or [ANY_VERSION] to replace whatever is there. When not empty, [tag] must
-     * name the copy at [base] too.
+     * `PUT /state`: [body] over the copy at version [base], or [ANY_VERSION]. When not empty, [tag]
+     * must name the copy at [base] too.
      */
     fun push(body: String, base: String, tag: String): PushResult
+
+    /** `POST /changes` with [body], `{"base", "tag", "copyVersion", "changes"}`. */
+    fun postChanges(body: String): ChangesAnswer
+
+    /** `GET /changes`: the changes after [version], waiting up to [waitSeconds] for some. */
+    fun changesAfter(version: Long, tag: String, waitSeconds: Int): Heard
     fun earlierCopies(): List<EarlierCopy>
     fun earlierCopy(id: String): String
     fun photoNames(): Set<String>
@@ -137,171 +194,7 @@ interface SyncServer {
     }
 }
 
-interface SyncedWallet {
-    suspend fun document(): String
-
-    /**
-     * Replaces this phone's data with [body] if its document still hashes to [expected], and returns
-     * the new document's hash. Null, replacing nothing, when something was saved here first. The check,
-     * the change and the new hash are one step, so no bill saved meanwhile is lost or taken as synced.
-     */
-    suspend fun replaceWith(body: String, expected: String): String?
-
-    /**
-     * Just before a change goes up: the [document] names the ledger Home shows now, for xrnhub. True
-     * when that changed the document. Nothing calls it for a switch of ledger alone, which would
-     * send the server a whole new copy and take one of its kept places for no new bill.
-     */
-    suspend fun shareHomeLedger(): Boolean
-    fun photosIn(body: String): List<String>
-    fun photoFile(name: String): File
-}
-
 interface SyncMetaStore {
     fun load(): SyncMeta
     fun save(meta: SyncMeta)
-}
-
-/**
- * Keeps the phone and the server's copy matching, one whole document at a time.
- *
- * The rules that matter: nothing on either side is overwritten unless it is already on the other
- * side, an upload whose answer was lost isn't mistaken for someone else's write, and when the two
- * really differ a person chooses, with the side they don't choose filed on the server first.
- */
-class SyncEngine(
-    private val server: SyncServer,
-    private val wallet: SyncedWallet,
-    private val meta: SyncMetaStore,
-    private val photos: () -> Boolean,
-    private val clock: () -> Long = System::currentTimeMillis,
-) {
-    suspend fun sync(): SyncOutcome {
-        val body = wallet.document()
-        val hash = sha256(body)
-        val state = meta.load()
-        val base = state.version ?: return firstSync(body, hash, state)
-        if (hash != state.hash) return upload(body, hash, state, base.toString())
-        val copy = server.newerThan(base, state.tag)
-        return when {
-            copy == null -> {
-                meta.save(state.copy(unanswered = emptyList(), syncedAt = clock()))
-                SyncOutcome.UpToDate
-            }
-            // The server lost everything, so it's only owed what this phone has.
-            copy.version == 0L -> upload(body, hash, state, "0")
-            // It went backwards, restored from a backup perhaps. Don't follow it silently.
-            copy.version < base -> SyncOutcome.Conflict(copy.updated)
-            // A change that was then undone here reached the server. The undo is the newer one.
-            copy.hash in state.unanswered ->
-                upload(body, hash, SyncMeta(copy.version, copy.hash, tag = copy.tag), copy.version.toString())
-            // It went backwards and was written to again, so its numbers may have caught up with this
-            // phone's. What this phone matched may now be only here.
-            !copy.follows -> SyncOutcome.Conflict(copy.updated)
-            else -> download(copy, hash)
-        }
-    }
-
-    /** The side a person chose: this phone's copy replaces the server's, which stays in its history. */
-    suspend fun keepPhone(): SyncOutcome {
-        val body = wallet.document()
-        return upload(body, sha256(body), meta.load(), SyncServer.ANY_VERSION)
-    }
-
-    /**
-     * The side a person chose: the server's copy replaces this phone's. The phone's goes up first,
-     * so the wrong choice costs nothing, then the next sync puts the server's back on top.
-     */
-    suspend fun keepServer(): SyncOutcome {
-        val copy = server.current()
-        if (copy.version == 0L) return sync()
-        if (photos()) fetchPhotos(copy.body)
-        // A bill saved while the phone's copy went up isn't in it, so that goes up again first.
-        do keepPhone() while (wallet.replaceWith(copy.body, meta.load().hash.orEmpty()) == null)
-        return sync()
-    }
-
-    /** Brings back a copy the server kept. Whatever is here now goes up first, so it stays too. */
-    suspend fun restoreEarlier(id: String): SyncOutcome {
-        val before = sync()
-        if (before is SyncOutcome.Conflict) return before
-        val body = server.earlierCopy(id)
-        if (photos()) fetchPhotos(body)
-        // The same for a bill saved since that sync.
-        while (wallet.replaceWith(body, meta.load().hash.orEmpty()) == null) {
-            val again = sync()
-            if (again is SyncOutcome.Conflict) return again
-        }
-        return sync()
-    }
-
-    /**
-     * For a change that replaces this phone's data on purpose: restoring a file, or deleting
-     * everything. The result is no edit of the copy this phone last matched, and sent up as one it
-     * would replace the server's and so every other phone's, newer changes and all. So this phone
-     * forgets that copy, as a new phone has none, and the next sync asks which to keep.
-     */
-    suspend fun replaceHere(change: suspend () -> Unit) {
-        meta.save(SyncMeta(syncedAt = meta.load().syncedAt))
-        change()
-    }
-
-    private suspend fun firstSync(body: String, hash: String, state: SyncMeta): SyncOutcome {
-        val copy = server.current()
-        return when {
-            copy.version == 0L -> upload(body, hash, state, "0")
-            copy.hash == hash -> {
-                meta.save(SyncMeta(copy.version, hash, syncedAt = clock(), tag = copy.tag))
-                SyncOutcome.UpToDate
-            }
-            else -> SyncOutcome.Conflict(copy.updated)
-        }
-    }
-
-    private suspend fun upload(document: String, documentHash: String, state: SyncMeta, base: String): SyncOutcome {
-        // A change is going up anyway, so it takes the ledger Home shows with it.
-        val body = if (wallet.shareHomeLedger()) wallet.document() else document
-        val hash = if (body == document) documentHash else sha256(body)
-        if (photos()) sendPhotos(body)
-        // Saved before sending: the answer can be lost, or the app killed, at any point after this.
-        meta.save(state.copy(unanswered = (state.unanswered + hash).distinct().takeLast(MAX_UNANSWERED)))
-        return when (val answer = server.push(body, base, state.tag)) {
-            is PushResult.Accepted -> {
-                meta.save(SyncMeta(answer.version, hash, syncedAt = clock(), tag = answer.tag))
-                SyncOutcome.Uploaded
-            }
-            is PushResult.Stale -> {
-                if (answer.hash != hash && answer.hash !in state.unanswered) return SyncOutcome.Conflict(answer.updated)
-                // That's an earlier upload of ours whose answer was lost, so carry on from it.
-                val caughtUp = SyncMeta(answer.version, answer.hash, syncedAt = clock(), tag = answer.tag)
-                meta.save(caughtUp)
-                if (answer.hash == hash) SyncOutcome.Uploaded else upload(body, hash, caughtUp, answer.version.toString())
-            }
-        }
-    }
-
-    private suspend fun download(copy: ServerCopy, expected: String): SyncOutcome {
-        // First, so a photo that won't come leaves this phone as it was.
-        if (photos()) fetchPhotos(copy.body)
-        // That can take a while, and a bill added meanwhile must not be overwritten.
-        val now = wallet.replaceWith(copy.body, expected) ?: return SyncOutcome.Conflict(copy.updated)
-        meta.save(SyncMeta(copy.version, now, syncedAt = clock(), tag = copy.tag))
-        return SyncOutcome.Downloaded
-    }
-
-    private fun sendPhotos(body: String) {
-        val names = wallet.photosIn(body).filter { wallet.photoFile(it).exists() }
-        if (names.isEmpty()) return
-        val have = server.photoNames()
-        names.filterNot(have::contains).forEach { server.putPhoto(it, wallet.photoFile(it)) }
-    }
-
-    private fun fetchPhotos(body: String) {
-        wallet.photosIn(body).filterNot { wallet.photoFile(it).exists() }
-            .forEach { server.getPhoto(it, wallet.photoFile(it)) }
-    }
-
-    private companion object {
-        const val MAX_UNANSWERED = 20
-    }
 }

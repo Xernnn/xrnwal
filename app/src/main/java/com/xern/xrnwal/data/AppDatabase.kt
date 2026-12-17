@@ -154,6 +154,10 @@ interface AppDao {
     @Query("DELETE FROM Bill WHERE id = :id") suspend fun deleteBill(id: Long)
     @Query("DELETE FROM Category WHERE id = :id OR parentId = :id") suspend fun deleteCategory(id: Long)
     @Query("DELETE FROM BillTag WHERE billId = :billId") suspend fun deleteBillTags(billId: Long)
+
+    /** A bill's tags but those it keeps, which stay rather than being deleted and made again (SyncTables.triggers). */
+    @Query("DELETE FROM BillTag WHERE billId = :billId AND tagId NOT IN (:keep)")
+    suspend fun deleteBillTagsExcept(billId: Long, keep: List<Long>)
     @Query("DELETE FROM BillTag WHERE tagId = :tagId") suspend fun deleteTagLinks(tagId: Long)
     @Query("DELETE FROM Bill WHERE ledgerId = :ledgerId") suspend fun deleteBillsOfLedger(ledgerId: Long)
     @Query("DELETE FROM BillTag WHERE billId IN (SELECT id FROM Bill WHERE ledgerId = :ledgerId)")
@@ -233,7 +237,16 @@ abstract class AppDatabase : RoomDatabase() {
                     ADD_RECURRING_OPTIONS, ADD_BALANCE_ADJUSTMENTS, ADD_REMINDER_START, ADD_ENTRY_OFFSETS, ADD_DEPOSIT_ACCOUNTS, ADD_TEMPLATES, ADD_DRAFTS,
                     ADD_VERSION_4_TABLES,
                 )
+                .addCallback(RECORD_CHANGES)
                 .build()
+
+        /**
+         * Each time the database opens, the triggers that record every change to the synced tables for
+         * the sync to send ([SyncTables.triggers]). Kept in the database file, so made only once.
+         */
+        private val RECORD_CHANGES = object : Callback() {
+            override fun onOpen(db: SupportSQLiteDatabase) = SyncTables.triggers().forEach(db::execSQL)
+        }
 
         /** Version 2 gives recurring rules an interval, a budget switch and tags. */
         private val ADD_RECURRING_OPTIONS = object : Migration(1, 2) {
@@ -370,7 +383,7 @@ abstract class AppDatabase : RoomDatabase() {
             "CREATE TABLE IF NOT EXISTS `SavedView` (`id` INTEGER NOT NULL, `name` TEXT NOT NULL, `spec` TEXT NOT NULL, " +
                 "`sort` INTEGER NOT NULL, PRIMARY KEY(`id`))",
             "CREATE TABLE IF NOT EXISTS `pendingChanges` (`seq` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
-                "`tableName` TEXT NOT NULL, `rowKey` TEXT NOT NULL, `atMillis` INTEGER NOT NULL)",
+                "`tableName` TEXT NOT NULL, `rowKey` TEXT NOT NULL, `atMillis` INTEGER NOT NULL, `fields` TEXT NOT NULL)",
         )
     }
 }

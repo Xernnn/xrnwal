@@ -456,8 +456,8 @@ part or share whose bill isn't there is kept as it is. The phone's list of chang
 (`pendingChanges`) is its own: it is in neither backups nor the copy.
 
 The server refuses (409) a whole copy older than version 4 sent over a copy of version 4 or later,
-even with `If-Match: *`: an app from before it drops the new tables as it writes, so choosing that
-phone's copy in a conflict would take them away. Such an app says the server refused and changes
+even with `If-Match: *`: an app from before it drops the new tables as it writes, so a copy from
+that phone would take them away. Such an app says the server refused and changes
 nothing on the phone.
 
 ## Sync
@@ -465,10 +465,15 @@ nothing on the phone.
 Replaces the reference's Google Drive sync with a server of your own, keeping the same controls:
 automatic syncing, last sync time, sync photo, and sync now. Earlier copies and Disconnect are added.
 
-The phone sends its whole wallet as one document, a few seconds after any change and when the app
-opens. If it can't reach the server it retries by itself, and it checks every 6 hours as well. Every
-copy the server replaces is kept: the last 20, and the first of each day for 60 days. Earlier copies
-lists each of them once, newest first, even where a rollback on the server made two share a number.
+The phone sends each change by itself, about a second after it is made: only the fields it changed,
+each at the time it was made (Sending changes, below). The server merges it with other devices'
+changes, the later of two edits to one field winning and a delete always standing, and answers with
+what they did meanwhile. While the app is open it also listens, so a change made on another device
+or the page shows within a second or two; in the background it checks every 6 hours. If it can't
+reach the server it keeps the changes, in the order they were made, and sends them when it can.
+Every copy the server replaces whole is kept: the last 20, and the first of each day for 60 days.
+Earlier copies lists each of them once, newest first, even where a rollback on the server made two
+share a number.
 
 A password the server turns down is not sent again by itself: no change, opening or 6-hourly check
 syncs until the password is entered again under "Sign in again", which keeps the server and the copy
@@ -485,7 +490,7 @@ would count as one more wrong password, and ten lock the phone's address out.
   a new phone starts with no lock until one is set.
 - How this phone looks at the wallet (the ledger shown, hidden amounts, the trend scrolled, the
   account a new bill starts on) stays on the phone too, so a switch of ledger or a tap on the eye
-  sends no new copy. Each change that goes up names the ledger Home shows as `homeLedger`, for
+  sends nothing. Each change that goes up names the ledger Home shows as `homeLedger`, for
   xrnhub's money to match Home; taking a copy leaves this phone's Home on its own ledger.
 - The login is kept encrypted with a key held in the phone's keystore. Addresses must be `https://`.
 - Templates go in the copy as `templates`, a list of rows like the other tables', left out while
@@ -502,23 +507,30 @@ would count as one more wrong password, and ten lock the phone's address out.
 - Backup files are separate from sync. They hold everything but the app lock, so restoring one keeps
   this phone's own lock too.
 
-When nothing changed on the phone, a newer server copy simply comes down. Nothing is overwritten
-otherwise:
+The phone records each change in `pendingChanges` as it is written (SQLite triggers on every synced
+table, made as the database opens): the row's key, when, and the fields it changed, or that the row
+was made or deleted. A change to the copy's settings is marked by key. Changes that come from the
+server are put in in one transaction whose own marks are dropped, so nothing that came down goes back
+up. A field changed on the phone and not yet sent keeps the phone's value until the server answers.
+No situation asks which copy to keep:
 
 | Situation | What happens |
 | --- | --- |
-| A new phone connects to a server that has a copy | It asks which to keep |
-| This phone was restored from a file, or had all its data deleted | It asks which to keep, as a new phone does |
-| Both sides changed | It asks which to keep |
-| The server went backwards, restored from a backup say | It asks which to keep |
-| The server went backwards and was written to again, to this phone's version or past it | It asks which to keep, as each copy has a tag of its own |
-| An upload arrived but its answer was lost | It recognises its own upload by hash and carries on |
-| The server lost everything | It sends this phone's copy again |
-| A bill is added while a copy is downloading | It asks which to keep, and the bill stays |
+| Two devices edit different fields of one row | Both edits stay |
+| Two devices edit one field | The later edit stays, whichever device sends first |
+| One device deletes a row another edits | It stays deleted; the edit is dropped |
+| A phone was offline | Its changes go up in order when it can reach the server, each keeping its time |
+| An answer was lost | The changes are sent again; the server's merge makes that harmless |
+| The server can't say what came after the phone's version (410: restored from a backup, its log trimmed) | The phone reads the server's copy, makes its waiting changes again on it, and sends them |
+| Part of the server's copy was replaced whole (`top`) | As for 410 |
+| The server has no copy (409) | The phone's copy goes up whole |
+| A new phone, a reinstalled one, or one connected again | It takes the server's copy. Bills of its own the server lacks are filed under Earlier copies first, from where they can be brought back |
+| All data deleted on this phone | Nothing is sent: the server's copy comes back at the next sync |
+| A backup restored from a file | It goes over the server's copy whole, for every device; the server keeps the one it replaces under Earlier copies |
+| Going back to an earlier copy | The phone's waiting changes go up first, then that copy goes over the server's whole and comes down to every device |
 
-Whichever side is chosen, the other is filed on the server first, so the choice can be undone from
-Earlier copies. Going back to an earlier copy sends the phone's current data up first for the same
-reason.
+A whole copy goes up only over the version the phone last had (`If-Match`), except for a restore,
+which was asked for. An upload whose answer was lost is recognised by its hash.
 
 ### Sending changes
 

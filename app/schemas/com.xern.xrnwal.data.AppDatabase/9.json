@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 9,
-    "identityHash": "e49f3c96ee3b693a303fc445563fcf39",
+    "identityHash": "25b97c8d20244c437a6004eaa95f210a",
     "entities": [
       {
         "tableName": "Ledger",
@@ -1688,7 +1688,7 @@
       },
       {
         "tableName": "pendingChanges",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`seq` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `tableName` TEXT NOT NULL, `rowKey` TEXT NOT NULL, `atMillis` INTEGER NOT NULL)",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`seq` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `tableName` TEXT NOT NULL, `rowKey` TEXT NOT NULL, `atMillis` INTEGER NOT NULL, `fields` TEXT NOT NULL)",
         "fields": [
           {
             "fieldPath": "seq",
@@ -1713,6 +1713,12 @@
             "columnName": "atMillis",
             "affinity": "INTEGER",
             "notNull": true
+          },
+          {
+            "fieldPath": "fields",
+            "columnName": "fields",
+            "affinity": "TEXT",
+            "notNull": true
           }
         ],
         "primaryKey": {
@@ -1725,7 +1731,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'e49f3c96ee3b693a303fc445563fcf39')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '25b97c8d20244c437a6004eaa95f210a')"
     ]
   }
 }

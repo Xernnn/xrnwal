@@ -14,6 +14,9 @@ import kotlinx.serialization.EncodeDefault
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
 import java.time.DayOfWeek
 import java.time.YearMonth
 
@@ -186,22 +189,53 @@ data class Settings(
     }
 }
 
-class SettingsStore(private val prefs: SharedPreferences) {
+/**
+ * Keeps the settings, and which of the copy's keys changed here and wait to be sent ([SyncSettings]):
+ * every [update] that changes what [export] holds marks those keys with when, as the triggers mark the
+ * tables' rows ([SyncTables.triggers]). Settings from the server or a backup mark nothing.
+ */
+class SettingsStore(private val prefs: SharedPreferences, private val clock: () -> Long = System::currentTimeMillis) : SyncSettings {
     constructor(context: Context) : this(context.getSharedPreferences("settings", Context.MODE_PRIVATE))
 
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val state = MutableStateFlow(load())
+    private val waitingKeys = MutableStateFlow(loadWaiting())
 
     val settings: StateFlow<Settings> = state
+
+    /** The keys of [export] changed here and not sent yet, with when each last changed. */
+    val waiting: StateFlow<Map<String, Long>> = waitingKeys
 
     private fun load(): Settings = prefs.getString(KEY, null)
         ?.let { runCatching { json.decodeFromString<Settings>(it) }.getOrNull() }
         ?: Settings()
 
+    private fun loadWaiting(): Map<String, Long> = prefs.getString(WAITING, null)
+        ?.let { text -> runCatching { json.decodeFromString<Map<String, Long>>(text) }.getOrNull() }
+        .orEmpty()
+
+    /** What [export] holds of [settings], key by key. */
+    private fun shared(settings: Settings): JsonObject = json.encodeToJsonElement(Settings.serializer(), settings.withoutLock().withViewOf(Settings())) as JsonObject
+
+    @Synchronized
     fun update(change: (Settings) -> Settings) {
-        val next = change(state.value)
+        val before = state.value
+        val next = change(before)
+        val was = shared(before)
+        val now = shared(next)
+        val changed = (was.keys + now.keys).filter { was[it] != now[it] }
+        val at = clock()
+        save(next, if (changed.isEmpty()) waitingKeys.value else waitingKeys.value + changed.associateWith { at })
+    }
+
+    /** Keeps [next], and [waiting] as the keys still to send. */
+    private fun save(next: Settings, waiting: Map<String, Long>) {
         state.value = next
-        prefs.edit().putString(KEY, json.encodeToString(next)).apply()
+        waitingKeys.value = waiting
+        prefs.edit()
+            .putString(KEY, json.encodeToString(next))
+            .putString(WAITING, json.encodeToString(waiting).takeIf { waiting.isNotEmpty() })
+            .apply()
     }
 
     /**
@@ -209,12 +243,17 @@ class SettingsStore(private val prefs: SharedPreferences) {
      * ([Settings.withViewOf]), which belong to this phone. The ledger Home showed when a change last
      * went up is in it, as [Settings.homeLedger].
      */
-    fun export(): String = json.encodeToString(state.value.withoutLock().withViewOf(Settings()))
+    override fun export(): String = json.encodeToString(state.value.withoutLock().withViewOf(Settings()))
 
-    /** Takes settings from a backup file or the server's copy, keeping this phone's own app lock and view. */
+    /**
+     * Takes settings from a backup file or the server's copy, keeping this phone's own app lock and
+     * view. It replaces them whole, so nothing changed here waits to be sent any more.
+     */
+    @Synchronized
     fun restore(text: String) {
         val restored = json.decodeFromString<Settings>(text)
-        update { restored.withLockOf(it).withViewOf(it) }
+        val here = state.value
+        save(restored.withLockOf(here).withViewOf(here), emptyMap())
     }
 
     /** See [Settings.sharingHomeLedger]. True when that changed what [export] holds. */
@@ -224,7 +263,67 @@ class SettingsStore(private val prefs: SharedPreferences) {
         return state.value.homeLedger != before
     }
 
+    override fun waiting(): Map<String, Long> = waitingKeys.value
+
+    override fun values(keys: Collection<String>): Map<String, JsonElement> {
+        val now = shared(state.value)
+        return keys.associateWith { now[it] ?: JsonNull }
+    }
+
+    @Synchronized
+    override fun sent(sent: Map<String, Long>) {
+        if (sent.isEmpty()) return
+        val left = waitingKeys.value.filter { (key, at) -> sent[key].let { it == null || at > it } }
+        if (left != waitingKeys.value) save(state.value, left)
+    }
+
+    /** [values] put over what [export] holds, JsonNull taking a key out, as Settings; keys [kept] stay as they are here. */
+    private fun withValues(values: Map<String, JsonElement>, kept: Set<String>): Settings {
+        val now = shared(state.value)
+        val merged = now.toMutableMap()
+        for ((key, value) in values) {
+            if (key in kept) continue
+            if (value is JsonNull) merged.remove(key) else merged[key] = value
+        }
+        val taken = try {
+            json.decodeFromJsonElement(Settings.serializer(), JsonObject(merged))
+        } catch (_: IllegalArgumentException) {
+            throw UnusableBackup("its settings can't be read")
+        }
+        taken.problem()?.let { throw UnusableBackup(it) }
+        val here = state.value
+        return taken.withLockOf(here).withViewOf(here)
+    }
+
+    override fun check(values: Map<String, JsonElement>) {
+        if (values.isNotEmpty()) withValues(values, waitingKeys.value.keys)
+    }
+
+    @Synchronized
+    override fun take(values: Map<String, JsonElement>) {
+        if (values.isEmpty()) return
+        save(withValues(values, waitingKeys.value.keys), waitingKeys.value)
+    }
+
+    @Synchronized
+    override fun replace(text: String, keepWaiting: Boolean) {
+        val copy = try {
+            json.parseToJsonElement(text) as JsonObject
+        } catch (_: Exception) {
+            throw UnusableBackup("its settings can't be read")
+        }
+        val kept = if (keepWaiting) waitingKeys.value else emptyMap()
+        // Every key the copy lacks takes its default, as a copy read whole does.
+        val defaults = shared(Settings()).mapValues { JsonNull as JsonElement }
+        save(withValues(defaults + copy, kept.keys), kept)
+    }
+
+    override fun beforeSending() {
+        shareHomeLedger()
+    }
+
     private companion object {
         const val KEY = "settings"
+        const val WAITING = "syncWaiting"
     }
 }
