@@ -210,6 +210,36 @@ People are names in your wallet; nobody else signs in or sees anything.
 - On the phone: a Holdings section on Accounts. On the laptop: the same, wider, with each holding's
   chart. In xrnhub: `/api/v1/money` includes holdings in net worth.
 
+**Decided while building it (2026-12-17):**
+
+- **A purchase is a transfer to no account.** A holding isn't an account, so the money can't land in
+  one. Recording a lot with an account saves, in one step, the lot and a transfer: a purchase leaves
+  the account (`accountId` the account, `toAccountId` null), a sale's proceeds arrive in it
+  (`accountId` null, `toAccountId` the account). `lots.billId` names it; its amount is the lot's
+  cost in the holding's currency, its note the units and symbol ("10 VAS.AX"). Every balance rule
+  stays as it was: a transfer already leaves its paying account and lands in its receiving one,
+  whichever of the two is there, and counts in no spending, income or budget; net worth swaps the
+  cash for the units. An expense in an "Investments" category was turned down: it would count as
+  spending in Reports, by category and in xrnhub, however it was kept out of the budget. Changing the
+  lot changes its bill; deleting the lot, or the holding, deletes it; opening the bill from a list
+  opens the lot, as the bill editor can't save a transfer with one side. A lot whose bill was deleted
+  elsewhere stays, its money no longer recorded. A lot that cost nothing (a gift) moves no money.
+- **Figures:** a priced holding's value is its units up to the day (the lots' exact sum) times its
+  symbol's latest price on or before the day, worked out in floating point and rounded a half away
+  from zero to cents, in the price's currency, as xrnhub works it out; with no price it is worth 0 and
+  shows "No price". A valued holding is worth its latest value on or before the day. Cost is the sum
+  of the lots' cents, a sale's proceeds taken off (so it is what you put in, net); gain is value less
+  cost in the base, and the % is over the cost while that is above 0. "Since last month" is the
+  change from the end of the last accounting month. `docs/cases/holdings.json` holds the shared cases,
+  made with xrnhub's own code.
+- **Net worth by kind:** accounts, people, shares and funds, crypto, super, property, vehicles,
+  other. People are what net assets counts beyond your own accounts; holdings not in the total, and
+  archived ones, don't count; one worth less than nothing is a debt. Each past month is valued at the
+  prices and values of its last day; rates come from one function per app (`Snapshot.rateOn`,
+  `rateOn` in `web/lib/holdings.js`), today's until each day's rate (part 2) is kept.
+- **Symbols** are kept in capitals: letters, digits and `. - ^ =`, at most 20. Units are typed with at
+  most 10 places, as xrnhub rounds a sum of them to 10.
+
 ## 7. Analysis on the laptop
 
 What a phone can't do well, on the laptop page only.
