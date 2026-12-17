@@ -1,21 +1,22 @@
-// Accounts (ui/Accounts.kt): Net Assets, Assets and Debts with the eye, Net Assets over time, the
-// accounts grouped as on the phone and dragged into another order; an account's page with its bills
+// Accounts (ui/Accounts.kt): Net Assets, Assets and Debts with the eye, Net Assets over time by kind
+// (views/worth-card.js), the holdings (views/holdings.js), the accounts grouped as on the phone and dragged into another order; an account's page with its bills
 // and balance corrections and its menu (Edit, Archive, Balance Correction, Delete); a correction's
 // Details; and Create account, with its type picker, and Edit account.
 
 import { colourGrid, confirmDialog, emptyNote, iconDialog, listRow, pageHead, promptDialog, sheet, toggle } from '../components.js'
-import { accountColours, amountIn, compact, labelEvery, picksLook, presetGroups, scaleSpan } from '../lib/manage.js'
+import { accountColours, amountIn, picksLook, presetGroups } from '../lib/manage.js'
+import { worth } from '../lib/holdings.js'
 import { centsText, convert } from '../lib/money.js'
 import { netWorth } from '../lib/networth.js'
-import { browserOffset, localMinutes, monthLabel, MONTH_NAMES, monthNumber, shortDay, timeText, ymd } from '../lib/periods.js'
+import { browserOffset, localMinutes, shortDay, timeText, ymd } from '../lib/periods.js'
 import { TAG_COLORS } from '../lib/seed.js'
 import { billDay, CREDIT, SAVINGS } from '../lib/wallet.js'
 import { accountBubble, adjustmentDay, adjustmentRow, billRow, dayHead } from '../rows.js'
 import { go, hidden, render, S, setLocal, shown, today, uiOf, write } from '../state.js'
 import { h, icon, toast } from '../ui.js'
-import { chooseCurrency, entered, focusSoon, isNew, moreButton, pageKeys, saveOrder, sortable, svg, withMenu } from './manage-kit.js'
-
-const ui = () => uiOf('accounts', () => ({ netPick: null }))
+import { holdingsSection } from './holdings.js'
+import { chooseCurrency, entered, focusSoon, isNew, moreButton, pageKeys, saveOrder, sortable, withMenu } from './manage-kit.js'
+import { worthCard } from './worth-card.js'
 
 function setHide(on) {
   setLocal('hideAmounts', on)
@@ -26,9 +27,10 @@ function setHide(on) {
 
 function accountsView() {
   const w = S.wallet
-  const sum = w.netAssets()
   const hide = hidden()
   const t = today()
+  // Net assets with the holdings in them, by kind (lib/holdings.js, docs/next.md part 6).
+  const sum = worth(w, t)
   // Month by month, as the figure above counts; hidden with the amounts, since the line gives them away.
   const points = hide ? [] : netWorth(w, t)
   const page = h('div', { class: 'accounts' },
@@ -44,8 +46,9 @@ function accountsView() {
         h('div', { class: 'ticket-pair' },
           h('div', {}, h('div', { class: 'muted', text: 'Assets' }), h('div', { class: 'ticket-sub', text: shown(w.money(sum.assets)) })),
           h('div', {}, h('div', { class: 'muted', text: 'Debts' }), h('div', { class: 'ticket-sub', text: shown(w.money(sum.debts)) })))),
-      points.length >= 2 ? netCard(points, t) : null),
-    w.accounts.length ? w.accountGroups().map(([title, list]) => accountGroup(title, list)) : emptyNote('No accounts yet'))
+      points.length >= 2 ? worthCard(points, t) : null),
+    w.accounts.length ? w.accountGroups().map(([title, list]) => accountGroup(title, list)) : emptyNote('No accounts yet'),
+    holdingsSection())
   return pageKeys(page, (ev, typing) => {
     if (!isNew(ev, typing) || S.readOnly) return false
     go('#/accounts/new')
@@ -111,95 +114,6 @@ async function deleteAccount(a) {
   if ((await write({ kind: 'account.delete', id: a.id }, { quiet: true })) === null) return
   toast('Account deleted')
   go('#/accounts')
-}
-
-// ---- Net Assets over time (ui/Charts.kt's NetWorthCard) ----------------------------------------
-
-const GUTTER = 42
-const SIDE = 12
-const HEIGHT = 168
-
-function netCard(points, t) {
-  const w = S.wallet
-  const u = ui()
-  let at = points.findIndex(p => p.ym === u.netPick)
-  if (at < 0) at = points.length - 1
-  const label = ym => monthLabel(ym, t)
-  const aside = h('span', { class: 'muted' })
-  const figures = h('div', { class: 'net-figures' })
-  const plot = h('div', { class: 'net-plot', tabindex: '0', role: 'slider', 'aria-label': 'Net Assets by month', 'aria-valuemin': '0', 'aria-valuemax': String(points.length - 1) })
-  let width = 0
-  let drawn = -1
-  const pick = i => {
-    const next = Math.max(0, Math.min(points.length - 1, i))
-    if (next === drawn) return
-    at = drawn = next
-    u.netPick = points[at].ym
-    aside.textContent = label(points[at].ym)
-    plot.setAttribute('aria-valuenow', String(at))
-    plot.setAttribute('aria-valuetext', `${label(points[at].ym)}: ${w.money(points[at].cents)}`)
-    figures.replaceChildren(
-      h('div', { class: 'net-figure' }, h('div', { class: 'net-value', text: w.money(points[at].cents) }),
-        h('div', { class: 'net-label' }, h('span', { class: 'net-mark' }), h('span', { class: 'muted', text: label(points[at].ym) }))),
-      at > 0 ? h('div', { class: 'net-figure' }, h('div', { class: 'net-value', text: w.signed(points[at].cents - points[at - 1].cents, w.base) }),
-        h('div', { class: 'net-label muted', text: `vs ${label(points[at - 1].ym)}` })) : null)
-    if (width) plot.replaceChildren(netChart(points, at, width))
-  }
-  const indexAt = x => {
-    const r = plot.getBoundingClientRect()
-    return Math.round(((x - r.left - GUTTER) / (r.width - SIDE - GUTTER)) * (points.length - 1))
-  }
-  plot.addEventListener('pointermove', ev => pick(indexAt(ev.clientX)))
-  plot.addEventListener('pointerdown', ev => pick(indexAt(ev.clientX)))
-  plot.addEventListener('keydown', ev => {
-    const to = { ArrowLeft: at - 1, ArrowRight: at + 1, Home: 0, End: points.length - 1 }[ev.key]
-    if (to === undefined || ev.altKey || ev.ctrlKey || ev.metaKey) return
-    ev.preventDefault()
-    pick(to)
-  })
-  new ResizeObserver(entries => {
-    const next = Math.round(entries[0].contentRect.width)
-    if (next && next !== width) {
-      width = next
-      plot.replaceChildren(netChart(points, at, width))
-    }
-  }).observe(plot)
-  pick(at)
-  return h('section', { class: 'panel net-card', 'aria-label': 'Net Assets over time' },
-    h('div', { class: 'net-head' }, h('span', { class: 'net-title', text: 'Net Assets' }), aside), figures, plot)
-}
-
-/** The line (NetWorthChart): the scale's levels, the months, and the month picked marked. */
-function netChart(points, at, width) {
-  const values = points.map(p => p.cents)
-  const [lo, hi, step] = scaleSpan(Math.min(...values), Math.max(...values))
-  const left = GUTTER
-  const right = width - SIDE
-  const top = 8
-  const bottom = HEIGHT - 24
-  const y = c => bottom - (bottom - top) * ((c - lo) / (hi - lo))
-  const x = i => left + ((right - left) * i) / (values.length - 1)
-  const parts = []
-  for (let level = lo; level <= hi; level += step) {
-    parts.push(svg('line', { x1: left, x2: right, y1: y(level), y2: y(level), class: level === 0 ? 'net-zero' : 'net-grid' }))
-    const label = svg('text', { x: left - 7, y: y(level) + 3.5, class: 'net-scale' })
-    label.textContent = compact(level)
-    parts.push(label)
-  }
-  const line = values.map((v, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)} ${y(v).toFixed(1)}`).join(' ')
-  parts.push(svg('path', { d: `${line} L${x(values.length - 1).toFixed(1)} ${bottom} L${x(0).toFixed(1)} ${bottom} Z`, class: 'net-area' }))
-  parts.push(svg('path', { d: line, class: 'net-line' }))
-  parts.push(svg('line', { x1: x(at), x2: x(at), y1: top, y2: bottom, class: 'net-cursor' }))
-  parts.push(svg('circle', { cx: x(at), cy: y(values[at]), r: 6, class: 'net-dot-ring' }))
-  parts.push(svg('circle', { cx: x(at), cy: y(values[at]), r: 4, class: 'net-dot' }))
-  const every = labelEvery(values.length, right - left)
-  points.forEach((p, i) => {
-    if ((values.length - 1 - i) % every !== 0) return
-    const name = svg('text', { x: x(i), y: HEIGHT - 6, class: `net-month${i === at ? ' on' : ''}` })
-    name.textContent = MONTH_NAMES[monthNumber(p.ym) - 1].slice(0, 3)
-    parts.push(name)
-  })
-  return svg('svg', { width, height: HEIGHT, viewBox: `0 0 ${width} ${HEIGHT}`, class: 'net-svg', 'aria-hidden': 'true' }, parts)
 }
 
 // ---- an account's page ------------------------------------------------------------------------

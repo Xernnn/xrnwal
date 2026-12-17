@@ -11,7 +11,7 @@ import { glyph, h } from '../ui.js'
 export const TILES = {
   'Commonly used': [
     ['📊', 'Budget', 'budget'], ['🐷', 'Savings Plan', 'savings'], ['🔁', 'Recurring Transactions', 'recurring'], ['📅', 'Calendar', 'calendar'],
-    ['📘', 'My Ledgers', 'ledgers'], ['🗂️', 'Category', 'categories'], ['🏷️', 'Tags', 'tags'], ['✅', 'Checklist', 'checklists']
+    ['📈', 'Holdings', 'holdings'], ['📘', 'My Ledgers', 'ledgers'], ['🗂️', 'Category', 'categories'], ['🏷️', 'Tags', 'tags'], ['✅', 'Checklist', 'checklists']
   ],
   Assistive: [
     ['🎨', 'Appearance', 'appearance'], ['⏰', 'Reminders', 'reminders'], ['🏦', 'Shops', 'shops'], ['💱', 'Exchange Rate', 'exchange'],

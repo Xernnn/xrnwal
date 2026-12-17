@@ -5,6 +5,7 @@
 // Shift-clicks pick bills to change at once instead (select.js).
 
 import { menu } from './components.js'
+import { lotOfBill } from './lib/holdings.js'
 import { billOf as rowBill } from './lib/wallet.js'
 import { browserOffset, dayHeader, localDay, localMinutes, timeText } from './lib/periods.js'
 import { argb, billCount, billDay, billMinutes, EXPENSE, INCOME, TRANSFER, totals } from './lib/wallet.js'
@@ -80,9 +81,11 @@ export function billRow(bill, { account = null } = {}) {
   const s = w.settings
   let middle
   if (bill.type === TRANSFER) {
-    middle = [h('div', { class: 'row-title', text: w.accountById.get(bill.accountId)?.name ?? 'No account' }),
+    // A lot's transfer has the holding on its side with no account (lib/holdings.js).
+    const none = lotOfBill(w, bill.id)?.holding.name.trim() ?? 'No account'
+    middle = [h('div', { class: 'row-title', text: w.accountById.get(bill.accountId)?.name ?? none }),
       icon('down2', 'icon tiny accent-text'),
-      h('div', { class: 'row-title', text: w.accountById.get(bill.toAccountId)?.name ?? 'No account' }),
+      h('div', { class: 'row-title', text: w.accountById.get(bill.toAccountId)?.name ?? none }),
       bill.note ? h('div', { class: 'row-detail', text: bill.note }) : null]
   } else {
     const accountName = s.showAccountOnCard ? w.accountById.get(bill.accountId)?.name?.trim() : null

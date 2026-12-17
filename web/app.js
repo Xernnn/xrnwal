@@ -17,6 +17,7 @@ import * as checklists from './views/checklists.js'
 import * as currencies from './views/currencies.js'
 import * as data from './views/data.js'
 import * as filter from './views/filter.js'
+import * as holdings from './views/holdings.js'
 import * as home from './views/home.js'
 import * as ledgers from './views/ledgers.js'
 import * as mine from './views/mine.js'
@@ -29,7 +30,7 @@ import * as shops from './views/shops.js'
 import * as tags from './views/tags.js'
 
 const ROUTES = {}
-for (const m of [home, calendar, reports, analysis, accounts, budget, mine, savings, recurring, ledgers, categories, tags, checklists, settings, currencies, data, reminders, filter, shops]) {
+for (const m of [home, calendar, reports, analysis, accounts, budget, mine, savings, recurring, ledgers, categories, tags, checklists, settings, currencies, data, reminders, filter, shops, holdings]) {
   for (const [name, def] of Object.entries(m.routes)) {
     if (name in ROUTES) throw new Error(`route ${name} twice`)
     ROUTES[name] = def
@@ -54,7 +55,8 @@ hooks.signedOut = () => {
   closeLayers()
   signInView()
 }
-hooks.openEditor = openEditor
+// A lot's transfer opens its lot on the holding's page, not the bill editor (views/holdings.js).
+hooks.openEditor = (id, ...rest) => (holdings.openLotOf(id) ? undefined : openEditor(id, ...rest))
 
 // ---- start, sign-in ---------------------------------------------------------------------------
 
