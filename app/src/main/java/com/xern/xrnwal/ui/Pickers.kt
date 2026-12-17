@@ -357,7 +357,7 @@ fun PeriodDialog(
     val rules = settings.periodRules
     val tabs = buildList {
         add("Week"); add("Month"); add("Year")
-        if (allowFinancialYear) add("Financial year")
+        if (allowFinancialYear) add("FY")
         if (allowCustom) add("Custom")
     }
     var tabName by remember {
@@ -366,7 +366,7 @@ fun PeriodDialog(
                 is Period.Week -> "Week"
                 is Period.Month -> "Month"
                 is Period.Year -> "Year"
-                is Period.FinancialYear -> "Financial year"
+                is Period.FinancialYear -> "FY"
                 is Period.Custom -> "Custom"
             },
         )
@@ -433,7 +433,7 @@ fun PeriodDialog(
                     }
                 }
             }
-            "Financial year" -> FinancialYearGrid(current, firstFy, today, rules, onPick)
+            "FY" -> FinancialYearGrid(current, firstFy, today, rules, onPick)
             else -> {
                 ListRow("From", start.format(FULL_DATE)) { pickStart = true }
                 ListRow("To", end.format(FULL_DATE)) { pickEnd = true }

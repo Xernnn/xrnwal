@@ -180,7 +180,7 @@ fun TaxPackScreen() {
                             Modifier.fillMaxWidth().clickable { nav.openBill(bill.id) }.padding(horizontal = 18.dp, vertical = 11.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Muted(Dates.short(bill.date), Modifier.width(56.dp))
+                            Muted(Dates.short(bill.date), Modifier.width(68.dp), maxLines = 1)
                             Text(
                                 bill.note.ifEmpty { s.categoryById[bill.categoryId]?.name.orEmpty() },
                                 Modifier.weight(1f),

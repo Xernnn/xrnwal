@@ -248,7 +248,6 @@ fun BillEditScreen(id: Long, date: Long, initialType: Int, template: Long = 0, d
     // Its tax label (TaxChip.kt): a new bill's follows the category until one is picked by hand.
     var taxPicked by remember { mutableStateOf(existing != null) }
     var pickedTax by remember { mutableStateOf(existing?.taxId) }
-    val taxId = if (taxPicked) pickedTax else s.labelFor(categoryId)
     // The bill as stored, or as a swap of its accounts left it: saving keeps its rate and fixed amount where they still fit.
     var basis by remember { mutableStateOf(existing) }
     val undo = LocalBillUndo.current
@@ -309,6 +308,8 @@ fun BillEditScreen(id: Long, date: Long, initialType: Int, template: Long = 0, d
 
     val categories = s.categories.filter { it.type == tab && it.parentId == null && it.active }
     if (tab != BillType.TRANSFER && s.categoryById[categoryId]?.type != tab) categoryId = categories.firstOrNull()?.id
+    // After the category is settled, so the chip shows its label from the first frame.
+    val taxId = if (taxPicked) pickedTax else s.labelFor(categoryId)
 
     fun toast(text: String) = Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
 

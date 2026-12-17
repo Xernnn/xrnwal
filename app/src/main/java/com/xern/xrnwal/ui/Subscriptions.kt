@@ -127,12 +127,13 @@ private fun SubscriptionRow(shown: SubscriptionFinder.Shown, onClick: () -> Unit
                 if (found.upSince != null) {
                     Icon(Icons.Filled.ArrowUpward, "Price up", Modifier.padding(start = 4.dp).size(16.dp), tint = f.expenseColor)
                 }
+                // Made recurring, it is tracked as well: one mark says both.
+                when {
+                    recurring -> Mark("Recurring")
+                    shown.status == SubscriptionStatus.TRACKED -> Mark("Tracked")
+                }
             }
-            Row(Modifier.padding(top = 3.dp), verticalAlignment = Alignment.CenterVertically) {
-                Muted("${cadenceLabel(found.cadence)} · ${Dates.short(found.nextDue)}", maxLines = 1)
-                if (shown.status == SubscriptionStatus.TRACKED) Mark("Tracked")
-                if (recurring) Mark("Recurring")
-            }
+            Muted("${cadenceLabel(found.cadence)} · ${Dates.short(found.nextDue)}", Modifier.padding(top = 3.dp), maxLines = 1)
         }
         Column(Modifier.padding(start = 8.dp), horizontalAlignment = Alignment.End) {
             Text(f.money(found.lastCents, found.currency), style = MaterialTheme.typography.bodyLarge)
@@ -153,6 +154,7 @@ private fun Mark(text: String) {
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         style = MaterialTheme.typography.labelSmall,
         maxLines = 1,
+        softWrap = false,
     )
 }
 
