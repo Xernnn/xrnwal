@@ -306,7 +306,7 @@ export class Wallet {
    * rate it was recorded at, its amount scaled.
    */
   fixedAmount(bill, before = null) {
-    const account = this.accountById.get(this.fixedAccountId(bill))
+    const account = this.accountOrPerson(this.fixedAccountId(bill))
     if (!account || account.currency === bill.currency) return null
     const kept = before?.toAmountCents ?? null
     if (kept !== null && before.type === bill.type && before.currency === bill.currency && this.fixedAccountId(before) === account.id && before.amountCents > 0) {

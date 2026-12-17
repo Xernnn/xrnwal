@@ -229,8 +229,8 @@ export function roundedToUnits(cents) {
  * just its accounts swapped.
  */
 export function swapped(w, bill) {
-  const from = bill.accountId === null ? null : w.accountById.get(bill.accountId) ?? null
-  const to = bill.toAccountId === null ? null : w.accountById.get(bill.toAccountId) ?? null
+  const from = w.accountOrPerson(bill.accountId)
+  const to = w.accountOrPerson(bill.toAccountId)
   if (!to || to.currency === bill.currency || (from && from.currency !== bill.currency)) {
     const plain = { ...bill, accountId: bill.toAccountId, toAccountId: bill.accountId, toAmountCents: null }
     return { ...plain, toAmountCents: w.fixedAmount(plain) }
