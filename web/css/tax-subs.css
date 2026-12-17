@@ -49,6 +49,7 @@
 .subs-row { grid-template-columns: auto minmax(0, 1fr) auto auto; cursor: pointer; }
 .subs-row:hover, .subs-row:focus-visible { background: var(--hover); outline: none; }
 .subs-row.ended { opacity: 0.6; }
+.subs-ended .section-title { font-weight: 400; } /* quiet: stopped ones, counted in neither figure */
 .subs-name { display: flex; align-items: center; gap: 6px; }
 .subs-name > span:first-child { overflow: hidden; text-overflow: ellipsis; }
 .subs-up { display: inline-grid; place-items: center; flex: none; width: 18px; height: 18px; border-radius: 6px; background: color-mix(in srgb, var(--expense) 16%, transparent); }

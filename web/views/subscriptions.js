@@ -113,7 +113,7 @@ function subscriptionsView() {
   const w = S.wallet
   const doc = S.copy?.doc ?? {}
   const t = today()
-  const { list, perMonth, perYear, hidden } = subscriptionsOf(w, doc, t)
+  const { list, ended, perMonth, perYear, hidden } = subscriptionsOf(w, doc, t)
   const tracked = list.filter(s => s.status === TRACKED)
   const found = list.filter(s => s.status === null)
   const summary = h('div', { class: 'panel summary subs-summary' }, h('div', { class: 'stats-row' },
@@ -125,8 +125,8 @@ function subscriptionsView() {
     h('div', { class: 'panel list' }, hidden.map(s => listRow({ icon: w.categoryById.get(s.categoryId)?.icon ?? '⭐', title: s.name || s.key, value: w.money(s.lastCents, s.currency), attrs: { 'data-hidden': s.key }, onClick: S.readOnly ? null : ev => menu(ev.currentTarget, [{ label: 'Show again', icon: 'eye', run: () => showAgain(s) }]) })))) : null
   return h('div', { class: 'subs-page' },
     pageHead({ title: 'Subscriptions', back: '#/mine' }),
-    list.length || hidden.length
-      ? h('div', { class: 'subs-grid' }, h('div', { class: 'subs-side' }, summary), h('div', { class: 'subs-main' }, group('Tracked', tracked, 'subs-tracked'), group('Found', found, 'subs-found'), hiddenGroup))
+    list.length || ended.length || hidden.length
+      ? h('div', { class: 'subs-grid' }, h('div', { class: 'subs-side' }, summary), h('div', { class: 'subs-main' }, group('Tracked', tracked, 'subs-tracked'), group('Found', found, 'subs-found'), group('Ended', ended, 'subs-ended'), hiddenGroup))
       : emptyNote('No subscriptions found'))
 }
 

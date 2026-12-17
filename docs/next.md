@@ -213,7 +213,9 @@ People are names in your wallet; nobody else signs in or sees anything.
   each other, at least three of them, a week, a month or a year apart (give or take 3 days). Worked
   out on each device from the bills, by one rule with a shared case file.
 - **Page** (Mine, and on the laptop): each subscription with how often, the last amount, the cost
-  per year, when the next one is due, and a mark when the price went up. Totals per month and year.
+  per year, when the next one is due, and a mark when the price went up. Totals per month and year
+  of the tracked ones, as xrnhub's Review counts them; a tracked one two charges late has stopped,
+  counts in neither and is listed under Ended, still with its choices.
 - **Choices,** kept in `subscriptions` so every device has them: "Track" (keep showing it), "Not a
   subscription" (never offered again), "Make recurring" (fills a recurring bill from it).
 - **Notices on the phone:** a tracked one that charged more than last time; a yearly one due in 7 days.

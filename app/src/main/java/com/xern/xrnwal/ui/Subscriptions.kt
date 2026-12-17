@@ -60,8 +60,9 @@ fun SubscriptionsScreen() {
     val listing = remember(s.bills, s.subscriptions, today) {
         SubscriptionFinder.list(SubscriptionFinder.find(s.bills, today), s.subscriptions)
     }
-    // Only the tracked ones cost, as xrnhub's Review counts them.
-    val totals = remember(s.bills, s.subscriptions, s.allocations) { SubscriptionFinder.totals(s.subscriptions, s.bills, s.allocations) }
+    // Only the tracked ones cost, as xrnhub's Review counts them; one two charges late has stopped and is listed under Ended.
+    val totals = remember(s.bills, s.subscriptions, s.allocations, today) { SubscriptionFinder.totals(s.subscriptions, s.bills, s.allocations, today) }
+    val (ended, live) = listing.list.partition { it.status == SubscriptionStatus.TRACKED && it.decisionId in totals.ended }
     var open by remember { mutableStateOf<String?>(null) }
     // Kept on this phone, not synced. A page drawn without a phone has no preferences to read.
     var notices by remember { mutableStateOf(runCatching { SubscriptionNotes.enabled(context) }.getOrDefault(true)) }
@@ -75,11 +76,20 @@ fun SubscriptionsScreen() {
                 }
             }
             if (listing.list.isEmpty()) EmptyNote("No subscriptions found")
-            if (listing.list.isNotEmpty()) {
+            if (live.isNotEmpty()) {
                 Panel {
-                    listing.list.forEachIndexed { i, shown ->
+                    live.forEachIndexed { i, shown ->
                         if (i > 0) Divider()
-                        SubscriptionRow(shown) { open = shown.key }
+                        SubscriptionRow(shown, faded = false) { open = shown.key }
+                    }
+                }
+            }
+            if (ended.isNotEmpty()) {
+                Muted("Ended", Modifier.padding(start = 4.dp, top = 6.dp))
+                Panel {
+                    ended.forEachIndexed { i, shown ->
+                        if (i > 0) Divider()
+                        SubscriptionRow(shown, faded = true) { open = shown.key }
                     }
                 }
             }
@@ -103,7 +113,7 @@ private fun SubFigure(value: String, label: String, modifier: Modifier) {
 }
 
 @Composable
-private fun SubscriptionRow(shown: SubscriptionFinder.Shown, onClick: () -> Unit) {
+private fun SubscriptionRow(shown: SubscriptionFinder.Shown, faded: Boolean, onClick: () -> Unit) {
     val s = snap()
     val f = fmt()
     val found = shown.found
@@ -112,7 +122,7 @@ private fun SubscriptionRow(shown: SubscriptionFinder.Shown, onClick: () -> Unit
         Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .alpha(if (found.ended) 0.45f else 1f)
+            .alpha(if (faded) 0.5f else 1f)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
