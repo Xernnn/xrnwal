@@ -3,6 +3,7 @@
     python3 -m unittest server/test_xrnwal_sync.py     (from the repo root; needs bcrypt)
 """
 import base64
+import calendar
 import gzip
 import hashlib
 import http.client
@@ -10,6 +11,7 @@ import importlib.util
 import io
 import json
 import os
+import random
 import shutil
 import socket
 import struct
@@ -32,6 +34,37 @@ spec.loader.exec_module(srv)
 RIGHT = "secret"
 
 
+def bill(bill_id, note, cents, ledger=1, account=1, category=1, at=1797000000000):
+    """A made-up expense, every field the phone writes."""
+    return {"id": bill_id, "ledgerId": ledger, "type": 0, "categoryId": category, "accountId": account,
+            "toAccountId": None, "amountCents": cents, "currency": "AUD", "rate": 1.0, "feeCents": 0,
+            "toAmountCents": None, "note": note, "photo": None, "atMillis": at, "inBudget": True,
+            "recurringId": None, "offsetSeconds": 36000}
+
+
+def wallet():
+    """A made-up wallet in the phone's copy format (version 3)."""
+    return {
+        "version": 3,
+        "settings": json.dumps({"baseCurrency": "AUD", "weekStart": 1, "accent": 4280391411}, separators=(",", ":")),
+        "ledgers": [{"id": 1, "name": "Daily", "cover": 0, "currency": "AUD", "sort": 0},
+                    {"id": 2, "name": "Trip", "cover": 1, "currency": "AUD", "sort": 1}],
+        "accounts": [{"id": 1, "name": "Cash", "kind": 0, "currency": "AUD", "openingCents": 5000, "sort": 0},
+                     {"id": 2, "name": "Card", "kind": 1, "currency": "AUD", "openingCents": 0, "sort": 1}],
+        "categories": [{"id": 1, "type": 0, "name": "Food", "icon": "f", "parentId": None, "active": True, "sort": 0},
+                       {"id": 2, "type": 0, "name": "Transport", "icon": "t", "parentId": None, "active": True, "sort": 1}],
+        "tags": [{"id": 1, "name": "Weekend", "color": 4294947584, "sort": 0},
+                 {"id": 2, "name": "Work", "color": 4280391411, "sort": 1}],
+        "bills": [bill(1, "Lunch", 1250), bill(2, "Bus", 420, category=2), bill(4, "Coffee", 550),
+                  bill(6, "Museum", 2000, ledger=2)],
+        "billTags": [{"billId": 1, "tagId": 1}, {"billId": 2, "tagId": 2}, {"billId": 6, "tagId": 1}],
+        "budgets": [], "recurring": [], "plans": [], "deposits": [], "checklists": [], "checklistItems": [],
+        "reminders": [],
+        "rates": [{"code": "EUR", "rate": 1.65, "sort": 0}, {"code": "USD", "rate": 1.52, "sort": 1}],
+        "adjustments": [],
+    }
+
+
 def document(*notes, photo=None):
     return {"version": 1, "settings": "{}",
             "bills": [{"id": i, "note": n, "photo": photo} for i, n in enumerate(notes)]}
@@ -52,7 +85,9 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(60, len(callers))
 
 
-class SyncServerTest(unittest.TestCase):
+class ServerCase(unittest.TestCase):
+    """A server on a throwaway folder, with two users, "owner" and "other"."""
+
     def setUp(self):
         import bcrypt
 
@@ -76,6 +111,10 @@ class SyncServerTest(unittest.TestCase):
         srv.checking.clear()
         srv.pruned.clear()
         srv.auth_cache.clear()
+        srv.logs.clear()
+        srv.heads.clear()
+        srv.clock = time.time
+        self.addCleanup(setattr, srv, "clock", time.time)
         self.httpd = srv.Server(("127.0.0.1", 0), srv.Handler)
         self.base = f"http://127.0.0.1:{self.httpd.server_address[1]}"
         threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
@@ -102,6 +141,8 @@ class SyncServerTest(unittest.TestCase):
     def put(self, doc, base):
         return self.call("PUT", "/state", doc, {"If-Match": base})
 
+
+class SyncServerTest(ServerCase):
     def test_an_empty_server_takes_a_first_sync(self):
         status, body, headers = self.call("GET", "/state")
         self.assertEqual((status, json.loads(body), headers["ETag"]), (200, {}, '"0"'))
@@ -1089,6 +1130,922 @@ class SyncServerTest(unittest.TestCase):
             os.umask(before)
             srv.args = type("Args", (), {"data": self.data, "users": os.path.join(self.tmp.name, "users"), "web": self.web})()
 
+
+class ChangesTest(ServerCase):
+    """Sync by changes: POST /changes, GET /changes, and whole copies turned into changes."""
+
+    def start(self, doc=None):
+        """A wallet on the server, version 1; its tag."""
+        status, _, headers = self.put(doc or wallet(), '"0"')
+        self.assertEqual(200, status)
+        return headers["X-Tag"]
+
+    def post(self, changes, base, tag=None, device="Phone", user="owner", headers=None, **body):
+        payload = {"base": base, "changes": changes, **body}
+        if tag is not None:
+            payload["tag"] = tag
+        status, raw, got = self.call("POST", "/changes", payload, {"X-Device": device, **(headers or {})}, user=user)
+        try:
+            answer = json.loads(raw) if raw else None
+        except ValueError:
+            answer = raw
+        return status, answer, got
+
+    def listen(self, after, wait=0, tag=None, user="owner"):
+        query = f"/changes?after={after}&wait={wait}" + (f"&tag={tag}" if tag else "")
+        status, raw, headers = self.call("GET", query, user=user)
+        return status, (json.loads(raw) if raw else None), headers
+
+    def copy(self, user="owner"):
+        return json.loads(self.call("GET", "/state", user=user)[1])
+
+    @staticmethod
+    def rows(doc, table):
+        keys = {"rates": ("code",), "billTags": ("billId", "tagId"), "prices": ("symbol", "epochDay")}.get(table, ("id",))
+        return {tuple(r[k] for k in keys): r for r in doc.get(table, [])}
+
+    def test_a_change_goes_into_the_copy_and_the_answer_says_how_it_stands(self):
+        tag = self.start()
+        made = bill(5, "Dinner", 3200)
+        status, answer, headers = self.post([
+            {"table": "bills", "id": 5, "set": made, "new": True},
+            {"table": "bills", "id": 1, "set": {"note": "Lunch with Sam"}},
+            {"table": "bills", "id": 2, "delete": True},
+            {"table": "billTags", "id": {"billId": 2, "tagId": 2}, "delete": True},
+        ], 1, tag)
+        self.assertEqual(200, status)
+        self.assertEqual((2, [], []), (answer["version"], answer["gone"], answer["others"]))
+        self.assertEqual([{"table": "bills", "id": 5, "set": made, "new": True},
+                          {"table": "bills", "id": 1, "set": {"note": "Lunch with Sam"}},
+                          {"table": "bills", "id": 2, "delete": True},
+                          {"table": "billTags", "id": {"billId": 2, "tagId": 2}, "delete": True}], answer["applied"])
+        self.assertEqual(('"2"', answer["tag"]), (headers["ETag"], headers["X-Tag"]))
+        doc = self.copy()
+        # In the order the phone writes them: by id, the new one between the others.
+        self.assertEqual([1, 4, 5, 6], [b["id"] for b in doc["bills"]])
+        self.assertEqual("Lunch with Sam", doc["bills"][0]["note"])
+        self.assertEqual(made, doc["bills"][2])
+        self.assertEqual([{"billId": 1, "tagId": 1}, {"billId": 6, "tagId": 1}], doc["billTags"])
+        # The rest of the copy is as it was.
+        self.assertEqual({k: v for k, v in wallet().items() if k not in ("bills", "billTags")},
+                         {k: v for k, v in doc.items() if k not in ("bills", "billTags")})
+
+    def test_the_copy_written_keeps_the_envelope_old_apps_read(self):
+        # ETag, X-Tag, X-Follows and the hash work as for a whole copy, so an older phone follows it.
+        tag = self.start()
+        _, answer, _ = self.post([{"table": "bills", "id": 1, "set": {"note": "Changed"}}], 1, tag, device="Laptop")
+        status, body, headers = self.call("GET", "/state", headers={"If-None-Match": '"1"', "X-Base-Tag": tag})
+        self.assertEqual((200, '"2"', answer["tag"], "1"),
+                         (status, headers["ETag"], headers["X-Tag"], headers["X-Follows"]))
+        self.assertEqual(hashlib.sha256(body).hexdigest(), headers["X-Content-SHA256"])
+        self.assertEqual(304, self.call("GET", "/state", headers={"If-None-Match": '"2"', "X-Base-Tag": answer["tag"]})[0])
+        with open(self.state_file()) as f:
+            envelope = json.load(f)
+        self.assertEqual((2, "Laptop", [tag]), (envelope["version"], envelope["by"], envelope["trail"]))
+        # The copy it replaced is an earlier copy, as with a whole copy.
+        self.assertEqual([1], [e["version"] for e in json.loads(self.call("GET", "/versions")[1])])
+        # And an older app writes on top of it as before.
+        self.assertEqual(200, self.call("PUT", "/state", self.copy(), {"If-Match": '"2"', "X-Base-Tag": answer["tag"]})[0])
+
+    def state_file(self):
+        return os.path.join(self.data, "users", "owner", "state.json")
+
+    def test_changes_to_other_fields_of_one_row_both_stay(self):
+        tag = self.start()
+        _, first, _ = self.post([{"table": "bills", "id": 1, "set": {"note": "From the laptop"}}], 1, tag, device="Laptop")
+        status, second, _ = self.post([{"table": "bills", "id": 1, "set": {"amountCents": 1399}}], 1, tag)
+        self.assertEqual(200, status)
+        row = self.rows(self.copy(), "bills")[(1,)]
+        self.assertEqual(("From the laptop", 1399), (row["note"], row["amountCents"]))
+        # The phone is told what the laptop did, to do it too.
+        self.assertEqual(1, len(second["others"]))
+        other = second["others"][0]
+        self.assertEqual({"version": 2, "by": "Laptop", "table": "bills", "id": 1, "set": {"note": "From the laptop"}},
+                         {k: v for k, v in other.items() if k != "at"})
+        self.assertEqual(3, second["version"])
+
+    def test_one_field_changed_on_two_devices_keeps_the_later_change(self):
+        tag = self.start()
+        self.post([{"table": "bills", "id": 1, "set": {"note": "laptop, 12:05"}, "at": 1_797_000_005_000}],
+                  1, tag, device="Laptop")
+        # The phone's edit was made at 12:00, offline, and arrives after.
+        status, answer, _ = self.post([{"table": "bills", "id": 1, "set": {"note": "phone, 12:00", "amountCents": 999},
+                                        "at": 1_797_000_000_000}], 1, tag)
+        self.assertEqual(200, status)
+        row = self.rows(self.copy(), "bills")[(1,)]
+        self.assertEqual(("laptop, 12:05", 999), (row["note"], row["amountCents"]))
+        # Told how the fields it sent stand now, so its copy ends as the server's.
+        self.assertEqual([{"table": "bills", "id": 1, "set": {"note": "laptop, 12:05", "amountCents": 999}}],
+                         answer["applied"])
+        # A later one wins; one with no time is made as it arrives, so it is the latest.
+        self.post([{"table": "bills", "id": 1, "set": {"note": "phone, 12:10"}, "at": 1_797_000_010_000}], 3)
+        self.assertEqual("phone, 12:10", self.rows(self.copy(), "bills")[(1,)]["note"])
+        self.post([{"table": "bills", "id": 1, "set": {"note": "no time"}}], 1, device="Laptop")
+        self.assertEqual("no time", self.rows(self.copy(), "bills")[(1,)]["note"])
+
+    def test_an_older_edit_still_waiting_loses_to_a_later_one_the_device_has_heard_of(self):
+        # The phone edited at 12:00 offline, then heard of the laptop's 12:05 edit (its base moved
+        # past it) before its own went up. The laptop's is still the later one.
+        tag = self.start()
+        _, first, _ = self.post([{"table": "bills", "id": 1, "set": {"note": "laptop, 12:05"}, "at": 1_797_000_005_000}],
+                                1, tag, device="Laptop")
+        _, answer, _ = self.post([{"table": "bills", "id": 1, "set": {"note": "phone, 12:00"}, "at": 1_797_000_000_000}],
+                                 2, first["tag"])
+        self.assertEqual("laptop, 12:05", self.rows(self.copy(), "bills")[(1,)]["note"])
+        self.assertEqual([{"table": "bills", "id": 1, "set": {"note": "laptop, 12:05"}}], answer["applied"])
+        self.assertEqual(2, answer["version"])  # nothing changed, so no new version
+
+    def test_a_time_from_the_future_counts_as_now(self):
+        tag = self.start()
+        self.post([{"table": "bills", "id": 1, "set": {"note": "fast clock"}, "at": int(time.time() * 1000) + 10**9}],
+                  1, tag, device="Laptop")
+        self.post([{"table": "bills", "id": 1, "set": {"note": "right clock"}}], 2)
+        self.assertEqual("right clock", self.rows(self.copy(), "bills")[(1,)]["note"])
+
+    def test_an_edit_of_a_row_deleted_meanwhile_is_gone_and_not_made_again(self):
+        tag = self.start()
+        self.post([{"table": "bills", "id": 1, "delete": True},
+                   {"table": "billTags", "id": {"billId": 1, "tagId": 1}, "delete": True}], 1, tag, device="Laptop")
+        status, answer, _ = self.post([{"table": "bills", "id": 1, "set": {"note": "edited offline"}},
+                                       {"table": "bills", "id": 4, "set": {"note": "this one stays"}}], 1, tag)
+        self.assertEqual(200, status)
+        self.assertEqual([{"table": "bills", "id": 1}], answer["gone"])
+        self.assertEqual([{"table": "bills", "id": 4, "set": {"note": "this one stays"}}], answer["applied"])
+        doc = self.copy()
+        self.assertNotIn((1,), self.rows(doc, "bills"))
+        self.assertEqual("this one stays", self.rows(doc, "bills")[(4,)]["note"])
+        # Gone also when the device had heard of the delete before its edit went up.
+        _, again, _ = self.post([{"table": "bills", "id": 1, "set": {"note": "again"}, "at": 1_797_000_000_000}], 3)
+        self.assertEqual([{"table": "bills", "id": 1}], again["gone"])
+        self.assertNotIn((1,), self.rows(self.copy(), "bills"))
+
+    def test_a_row_made_new_after_its_delete_stays_and_one_made_before_it_doesnt(self):
+        tag = self.start()
+        now = int(time.time() * 1000)
+        self.post([{"table": "billTags", "id": {"billId": 1, "tagId": 1}, "delete": True, "at": now - 5000}],
+                  1, tag, device="Laptop")
+        # The tag put back on the bill after it was taken off: back.
+        _, answer, _ = self.post([{"table": "billTags", "id": {"billId": 1, "tagId": 1}, "set": {"billId": 1, "tagId": 1},
+                                   "new": True, "at": now - 1000}], 1, tag)
+        self.assertEqual([], answer["gone"])
+        self.assertIn((1, 1), self.rows(self.copy(), "billTags"))
+        # Taken off again later, then an add made before that arrives: it stays off.
+        self.post([{"table": "billTags", "id": {"billId": 1, "tagId": 1}, "delete": True, "at": now}], 3, device="Laptop")
+        _, answer, _ = self.post([{"table": "billTags", "id": {"billId": 1, "tagId": 1}, "set": {}, "new": True,
+                                   "at": now - 500}], 3)
+        self.assertEqual([{"table": "billTags", "id": {"billId": 1, "tagId": 1}}], answer["gone"])
+        self.assertNotIn((1, 1), self.rows(self.copy(), "billTags"))
+
+    def test_a_row_made_for_a_parent_deleted_meanwhile_goes_too(self):
+        tag = self.start()
+        self.post([{"table": "bills", "id": 1, "delete": True},
+                   {"table": "billTags", "id": {"billId": 1, "tagId": 1}, "delete": True}], 1, tag, device="Laptop")
+        _, answer, _ = self.post([
+            {"table": "billTags", "id": {"billId": 1, "tagId": 2}, "set": {}, "new": True},
+            {"table": "billParts", "id": {"billId": 1, "categoryId": 2}, "set": {"amountCents": 500, "note": ""}, "new": True},
+            {"table": "billTags", "id": {"billId": 4, "tagId": 2}, "set": {}, "new": True},
+        ], 1, tag)
+        self.assertEqual([{"table": "billTags", "id": {"billId": 1, "tagId": 2}},
+                          {"table": "billParts", "id": {"billId": 1, "categoryId": 2}}], answer["gone"])
+        self.assertEqual([{"table": "billTags", "id": {"billId": 4, "tagId": 2}, "set": {"billId": 4, "tagId": 2}, "new": True}],
+                         answer["applied"])
+        doc = self.copy()
+        self.assertEqual([(2, 2), (4, 2), (6, 1)], sorted(self.rows(doc, "billTags")))
+        self.assertNotIn("billParts", doc)  # nothing was put in it
+        # Nor is any of it in the log.
+        _, heard, _ = self.listen(2)
+        self.assertEqual([("billTags", {"billId": 4, "tagId": 2})], [(c["table"], c["id"]) for c in heard["changes"]])
+
+    def test_an_edit_of_a_row_not_here_never_makes_one(self):
+        # The phone edited a bill after the laptop's delete reached the server, and heard of the
+        # delete before its edit went up. Made from the edit, the bill would be a row of one field,
+        # which the phone can't read.
+        tag = self.start()
+        _, first, _ = self.post([{"table": "bills", "id": 4, "delete": True}], 1, tag, device="Laptop")
+        _, answer, _ = self.post([{"table": "bills", "id": 4, "set": {"note": "edited"}}], 2, first["tag"])
+        self.assertEqual(([{"table": "bills", "id": 4}], [], 2), (answer["gone"], answer["applied"], answer["version"]))
+        _, answer, _ = self.post([{"table": "bills", "id": 77, "set": {"note": "never was"}}], 2)
+        self.assertEqual([{"table": "bills", "id": 77}], answer["gone"])
+        self.assertEqual([1, 2, 6], [b["id"] for b in self.copy()["bills"]])
+
+    def test_a_row_another_device_put_on_a_bill_goes_when_the_bill_is_deleted(self):
+        # The laptop tagged the bill and split it; the phone, not knowing, deleted the bill with
+        # the tags it knew of. The phone deletes a bill's tags with it, so the server does too.
+        tag = self.start()
+        self.post([{"table": "billTags", "id": {"billId": 1, "tagId": 2}, "set": {}, "new": True},
+                   {"table": "billParts", "id": {"billId": 1, "categoryId": 2}, "set": {"amountCents": 250}, "new": True}],
+                  1, tag, device="Laptop")
+        _, answer, _ = self.post([{"table": "billTags", "id": {"billId": 1, "tagId": 1}, "delete": True},
+                                  {"table": "bills", "id": 1, "delete": True}], 1, tag)
+        self.assertEqual([{"table": "billTags", "id": {"billId": 1, "tagId": 1}, "delete": True},
+                          {"table": "bills", "id": 1, "delete": True},
+                          {"table": "billTags", "id": {"billId": 1, "tagId": 2}, "delete": True},
+                          {"table": "billParts", "id": {"billId": 1, "categoryId": 2}, "delete": True}], answer["applied"])
+        doc = self.copy()
+        self.assertEqual(([(2, 2), (6, 1)], []), (sorted(self.rows(doc, "billTags")), doc["billParts"]))
+        # And a tag deleted takes its links to bills.
+        _, answer, _ = self.post([{"table": "tags", "id": 1, "delete": True}], 3)
+        self.assertIn({"table": "billTags", "id": {"billId": 6, "tagId": 1}, "delete": True}, answer["applied"])
+        self.assertEqual([(2, 2)], sorted(self.rows(self.copy(), "billTags")))
+        _, heard, _ = self.listen(3)
+        self.assertEqual([("tags", 1), ("billTags", {"billId": 6, "tagId": 1})], [(c["table"], c["id"]) for c in heard["changes"]])
+
+    def test_a_delete_with_everything_it_takes_lands_whole(self):
+        tag = self.start()
+        status, answer, _ = self.post([
+            {"table": "billTags", "id": {"billId": 6, "tagId": 1}, "delete": True},
+            {"table": "bills", "id": 6, "delete": True},
+            {"table": "ledgers", "id": 2, "delete": True},
+        ], 1, tag)
+        self.assertEqual((200, 2), (status, answer["version"]))
+        doc = self.copy()
+        self.assertEqual(([1], [1, 2, 4], [(1, 1), (2, 2)]),
+                         ([r["id"] for r in doc["ledgers"]], [b["id"] for b in doc["bills"]], sorted(self.rows(doc, "billTags"))))
+
+    def test_a_ledger_deleted_takes_the_bills_made_in_it_meanwhile(self):
+        # The laptop added a bill to the trip ledger and tagged it; the phone, not knowing, deleted
+        # the ledger with the bills it knew of, as the phone deletes a ledger's bills with it.
+        tag = self.start()
+        _, first, _ = self.post([{"table": "bills", "id": 8, "set": bill(8, "Ferry", 900, ledger=2), "new": True},
+                                 {"table": "billTags", "id": {"billId": 8, "tagId": 2}, "set": {}, "new": True},
+                                 {"table": "recurring", "id": 3, "set": {"ledgerId": 2, "note": "Pass"}, "new": True}],
+                                1, tag, device="Laptop")
+        _, answer, _ = self.post([{"table": "billTags", "id": {"billId": 6, "tagId": 1}, "delete": True},
+                                  {"table": "bills", "id": 6, "delete": True},
+                                  {"table": "ledgers", "id": 2, "delete": True}], 1, tag)
+        self.assertEqual([{"table": "bills", "id": 8, "delete": True}, {"table": "recurring", "id": 3, "delete": True},
+                          {"table": "billTags", "id": {"billId": 8, "tagId": 2}, "delete": True}], answer["applied"][3:])
+        doc = self.copy()
+        self.assertEqual(([1, 2, 4], [(1, 1), (2, 2)], []),
+                         ([b["id"] for b in doc["bills"]], sorted(self.rows(doc, "billTags")), doc["recurring"]))
+        # A bill the laptop makes there afterwards, from before it heard, goes with its tag.
+        _, answer, _ = self.post([{"table": "bills", "id": 9, "set": bill(9, "Taxi", 1500, ledger=2), "new": True},
+                                  {"table": "billTags", "id": {"billId": 9, "tagId": 1}, "set": {}, "new": True}],
+                                 first["version"], first["tag"], device="Laptop")
+        self.assertEqual(([{"table": "bills", "id": 9}, {"table": "billTags", "id": {"billId": 9, "tagId": 1}}], []),
+                         (sorted(answer["gone"], key=lambda g: g["table"], reverse=True), answer["applied"]))
+        self.assertEqual([1, 2, 4], [b["id"] for b in self.copy()["bills"]])
+
+    def test_an_account_deleted_leaves_the_bills_on_it_unlinked(self):
+        # As the phone keeps an account's bills, without the account, and drops its corrections.
+        doc = wallet()
+        doc["adjustments"] = [{"id": 1, "accountId": 2, "cents": 500, "atMillis": 1797000000000}]
+        tag = self.start(doc)
+        transfer = dict(bill(7, "Top up", 3000), type=2, toAccountId=2)
+        self.post([{"table": "bills", "id": 7, "set": transfer, "new": True},
+                   {"table": "bills", "id": 1, "set": {"accountId": 2}}], 1, tag, device="Laptop")
+        _, answer, _ = self.post([{"table": "adjustments", "id": 1, "delete": True},
+                                  {"table": "accounts", "id": 2, "delete": True}], 1, tag)
+        self.assertEqual([{"table": "bills", "id": 1, "set": {"accountId": None}},
+                          {"table": "bills", "id": 7, "set": {"toAccountId": None}}], answer["applied"][2:])
+        bills = {b["id"]: b for b in self.copy()["bills"]}
+        self.assertEqual(((None, None), (1, None), "Top up"), ((bills[1]["accountId"], bills[1]["toAccountId"]),
+                                                              (bills[7]["accountId"], bills[7]["toAccountId"]), bills[7]["note"]))
+        # A bill made or moved onto it afterwards, by a device that hadn't heard, is unlinked too.
+        _, answer, _ = self.post([{"table": "bills", "id": 10, "set": bill(10, "Snack", 300, account=2), "new": True},
+                                  {"table": "bills", "id": 4, "set": {"accountId": 2, "note": "Flat white"}}], 2, device="Laptop")
+        self.assertEqual([], answer["gone"])
+        bills = {b["id"]: b for b in self.copy()["bills"]}
+        self.assertEqual((None, None, "Flat white"), (bills[10]["accountId"], bills[4]["accountId"], bills[4]["note"]))
+        self.assertIn({"table": "bills", "id": 10, "set": {"accountId": None}}, answer["applied"])
+
+    def test_a_category_deleted_takes_its_subcategories_and_budgets(self):
+        tag = self.start()
+        self.post([{"table": "categories", "id": 5, "set": {"type": 0, "name": "Snacks", "parentId": 1}, "new": True},
+                   {"table": "budgets", "id": 4, "set": {"categoryId": 5, "cents": 5000}, "new": True},
+                   {"table": "budgets", "id": 3, "set": {"categoryId": None, "cents": 90000}, "new": True}],
+                  1, tag, device="Laptop")
+        _, answer, _ = self.post([{"table": "categories", "id": 1, "delete": True}], 1, tag)
+        self.assertEqual([{"table": "categories", "id": 1, "delete": True}, {"table": "categories", "id": 5, "delete": True},
+                          {"table": "budgets", "id": 4, "delete": True}], answer["applied"])
+        doc = self.copy()
+        # The bills keep the category's id, as on the phone; the overall budget stays.
+        self.assertEqual(([2], [3], 1), ([c["id"] for c in doc["categories"]], [b["id"] for b in doc["budgets"]],
+                                         doc["bills"][0]["categoryId"]))
+
+    def test_settings_change_key_by_key(self):
+        tag = self.start()
+        self.post([{"settings": {"accent": 4283215696}}], 1, tag, device="Laptop")
+        _, answer, _ = self.post([{"settings": {"weekStart": 7, "rolloverFrom": "2026-10"}}], 1, tag)
+        self.assertEqual([{"settings": {"weekStart": 7, "rolloverFrom": "2026-10"}}], answer["applied"])
+        settings = self.copy()["settings"]
+        # A string still, its keys in their order, the new one last.
+        self.assertEqual('{"baseCurrency":"AUD","weekStart":7,"accent":4283215696,"rolloverFrom":"2026-10"}', settings)
+        # null takes a key out, as the phone leaves rollover out while it is off.
+        self.post([{"settings": {"rolloverFrom": None}}], 3)
+        self.assertEqual({"baseCurrency": "AUD", "weekStart": 7, "accent": 4283215696}, json.loads(self.copy()["settings"]))
+        # One set later elsewhere stays.
+        _, answer, _ = self.post([{"settings": {"accent": 1}, "at": 1_797_000_000_000}], 1, tag)
+        self.assertEqual([{"settings": {"accent": 4283215696}}], answer["applied"])
+
+    def test_settings_that_cant_be_read_can_only_be_replaced_whole(self):
+        doc = wallet()
+        doc["settings"] = "{not json"
+        tag = self.start(doc)
+        status, answer, _ = self.post([{"settings": {"weekStart": 7}}], 1, tag)
+        self.assertEqual((409, 1), (status, answer["version"]))
+        self.assertEqual("{not json", self.copy()["settings"])
+
+    def test_rows_are_named_by_their_own_key_in_each_table(self):
+        tag = self.start()
+        status, answer, _ = self.post([
+            {"table": "rates", "id": "USD", "set": {"rate": 1.48}},
+            {"table": "rates", "id": "JPY", "set": {"rate": 0.0101, "sort": 2}, "new": True},
+            {"table": "prices", "id": {"symbol": "VAS.AX", "epochDay": 20439}, "set": {"price": 108.4, "currency": "AUD"}, "new": True},
+            {"table": "prices", "id": {"symbol": "VAS.AX", "epochDay": 20438}, "set": {"price": 108.25, "currency": "AUD"}, "new": True},
+            {"table": "prices", "id": {"symbol": "BTC", "epochDay": 20439}, "set": {"price": 70024.42, "currency": "AUD"}, "new": True},
+            {"table": "gadgets", "id": 9, "set": {"name": "nine"}, "new": True},
+            {"table": "gadgets", "id": 3, "set": {"name": "three"}, "new": True},
+        ], 1, tag)
+        self.assertEqual(200, status, answer)
+        doc = self.copy()
+        self.assertEqual([{"code": "EUR", "rate": 1.65, "sort": 0}, {"code": "JPY", "rate": 0.0101, "sort": 2},
+                          {"code": "USD", "rate": 1.48, "sort": 1}], doc["rates"])
+        self.assertEqual([("BTC", 20439), ("VAS.AX", 20438), ("VAS.AX", 20439)],
+                         [(r["symbol"], r["epochDay"]) for r in doc["prices"]])
+        self.assertEqual({"symbol": "VAS.AX", "epochDay": 20438, "price": 108.25, "currency": "AUD"}, doc["prices"][1])
+        # A table this server knows nothing of is kept, by id.
+        self.assertEqual([{"id": 3, "name": "three"}, {"id": 9, "name": "nine"}], doc["gadgets"])
+
+    def test_a_change_that_isnt_one_is_refused_and_nothing_of_its_request_is_kept(self):
+        tag = self.start()
+        good = {"table": "bills", "id": 1, "set": {"note": "never kept"}}
+        for bad in ({"table": "bills", "set": {"note": "x"}},
+                    {"table": "bills", "id": 1},
+                    {"table": "bills", "id": 1, "set": {"id": 2}},
+                    {"table": "bills", "id": 1, "set": {"note": "x"}, "new": "yes"},
+                    {"table": "bills", "id": 1, "delete": True, "set": {}},
+                    {"table": "billTags", "id": 1, "delete": True},
+                    {"table": "billTags", "id": {"billId": 1}, "delete": True},
+                    {"table": "bills", "id": True, "delete": True},
+                    {"table": "bills", "id": 1.5, "delete": True},
+                    {"table": "settings", "id": 1, "set": {}},
+                    {"table": "../x", "id": 1, "set": {}},
+                    {"table": "bills", "id": 1, "set": {"note": "x"}, "at": "noon"},
+                    {"settings": "weekStart=7"},
+                    "a string"):
+            status, answer, _ = self.post([good, bad], 1, tag)
+            self.assertEqual(400, status, bad)
+            self.assertIn("change 1", answer["error"] if isinstance(answer, dict) else answer.decode())
+        self.assertEqual(self.call("GET", "/state")[2]["ETag"], '"1"')
+        self.assertEqual("Lunch", self.rows(self.copy(), "bills")[(1,)]["note"])
+
+    def test_a_body_that_isnt_one_is_refused(self):
+        self.start()
+        for body in (b"not json", b"[]", b'{"changes": []}', b'{"base": -1, "changes": []}', b'{"base": "1", "changes": []}',
+                     b'{"base": true, "changes": []}', b'{"base": 1, "changes": {}}', b'{"base": 1, "tag": 5, "changes": []}',
+                     b'{"base": 1, "changes": [], "copyVersion": "4"}',
+                     b'{"base": 1, "changes": [{"table": "bills", "id": 1, "set": {"amountCents": NaN}}]}'):
+            self.assertEqual(400, self.call("POST", "/changes", body, raw=True)[0], body)
+        self.assertEqual(self.call("GET", "/state")[2]["ETag"], '"1"')
+
+    def test_a_table_that_cant_be_changed_row_by_row_is_refused(self):
+        doc = wallet()
+        doc["bills"].append(bill(1, "the same id twice", 100))
+        doc["oddities"] = "not rows"
+        tag = self.start(doc)
+        for change in ({"table": "bills", "id": 4, "set": {"note": "x"}}, {"table": "oddities", "id": 1, "delete": True}):
+            status, answer, _ = self.post([change], 1, tag)
+            self.assertEqual((409, 1), (status, answer["version"]), change)
+
+    def test_changes_need_a_copy_there_first(self):
+        status, answer, _ = self.post([{"table": "bills", "id": 1, "set": bill(1, "x", 1), "new": True}], 0)
+        self.assertEqual((409, 0), (status, answer["version"]))
+        self.assertEqual({}, self.copy())
+
+    def test_a_request_that_changes_nothing_makes_no_new_version(self):
+        tag = self.start()
+        status, answer, _ = self.post([{"table": "bills", "id": 1, "set": {"note": "Lunch"}}, {"settings": {"weekStart": 1}}],
+                                      1, tag)
+        self.assertEqual((200, 1, tag), (status, answer["version"], answer["tag"]))
+        self.assertEqual([{"table": "bills", "id": 1, "set": {"note": "Lunch"}}, {"settings": {"weekStart": 1}}],
+                         answer["applied"])
+        self.assertEqual(204, self.listen(1)[0])
+        self.assertEqual([], json.loads(self.call("GET", "/versions")[1]))
+        # Nor does asking for others' changes with none to send.
+        status, answer, _ = self.post([], 1, tag)
+        self.assertEqual((200, 1, [], []), (status, answer["version"], answer["applied"], answer["others"]))
+
+    def test_a_device_whose_version_isnt_in_the_log_reads_the_whole_copy(self):
+        tag = self.start()
+        _, two, _ = self.post([{"table": "bills", "id": 1, "set": {"note": "two"}}], 1, tag)
+        # The first copy put over none isn't logged: a device with nothing reads it.
+        for base, sent in ((0, None), (3, None), (1, "a-tag-from-another-line"), (2, tag)):
+            status, answer, _ = self.post([{"table": "bills", "id": 4, "set": {"note": "x"}}], base, sent)
+            self.assertEqual((410, 2, two["tag"]), (status, answer["version"], answer["tag"]), (base, sent))
+            status, answer, headers = self.listen(base, tag=sent)
+            self.assertEqual((410, 2, '"2"'), (status, answer["version"], headers["ETag"]), (base, sent))
+        self.assertEqual("Coffee", self.rows(self.copy(), "bills")[(4,)]["note"])
+        # Its own versions, with or without their tags, are fine.
+        self.assertEqual(200, self.post([], 1, tag)[0])
+        self.assertEqual(200, self.listen(1)[0])
+        self.assertEqual(204, self.listen(2, tag=two["tag"])[0])
+
+    def test_the_log_starts_again_when_the_copy_here_is_put_back_by_hand(self):
+        tag = self.start()
+        self.post([{"table": "bills", "id": 1, "set": {"note": "two"}}], 1, tag)
+        self.post([{"table": "bills", "id": 1, "set": {"note": "three"}}], 2)
+        # state.json put back from the copy filed as version 2.
+        shutil.copyfile(os.path.join(self.data, "users", "owner", "history", "2.json"), self.state_file())
+        with open(self.state_file()) as f:
+            restored = json.load(f)
+        # A device that had version 3 was on the line given up.
+        self.assertEqual(410, self.listen(3)[0])
+        self.assertEqual(410, self.post([{"table": "bills", "id": 4, "set": {"note": "x"}}], 3)[0])
+        self.assertEqual(204, self.listen(2, tag=restored["tag"])[0])
+        status, answer, _ = self.post([{"table": "bills", "id": 4, "set": {"note": "after"}}], 2, restored["tag"])
+        self.assertEqual((200, 3), (status, answer["version"]))
+        self.assertEqual("two", self.rows(self.copy(), "bills")[(1,)]["note"])
+        _, heard, _ = self.listen(2, tag=restored["tag"])
+        self.assertEqual([{"note": "after"}], [c["set"] for c in heard["changes"]])
+        # Its number came round again, but not its tag.
+        self.assertEqual(410, self.listen(3, tag=answer["tag"][::-1])[0])
+
+    def test_a_device_far_behind_reads_the_whole_copy_rather_than_every_change(self):
+        tag = self.start()
+        for n in range(3):
+            self.post([{"table": "bills", "id": 1, "set": {"note": "x" * 2000 + str(n)}}], 1 + n)
+        with unittest.mock.patch.object(srv, "ANSWER_MAX_BYTES", 5000):
+            self.assertEqual(410, self.listen(1)[0])
+            self.assertEqual(410, self.post([], 1, tag)[0])
+            self.assertEqual(200, self.listen(2)[0])
+
+    def test_the_copys_version_is_raised_with_the_device_and_never_lowered(self):
+        tag = self.start()
+        status, answer, _ = self.post([{"table": "holdings", "id": 1, "set": {"name": "Shares"}, "new": True}], 1, tag,
+                                      copyVersion=4)
+        self.assertEqual(200, status)
+        self.assertIn({"top": {"version": 4}}, answer["applied"])
+        self.assertEqual(4, self.copy()["version"])
+        self.post([{"table": "bills", "id": 1, "set": {"note": "from an older page"}}], 2, copyVersion=3)
+        self.assertEqual(4, self.copy()["version"])
+        _, heard, _ = self.listen(1)
+        self.assertIn({"top": {"version": 4}}, [{k: c[k] for k in ("top",)} for c in heard["changes"] if "top" in c])
+
+    def test_a_whole_copy_put_is_logged_as_the_changes_it_makes(self):
+        self.start()
+        doc = wallet()
+        doc["version"] = 4
+        doc["settings"] = json.dumps({"baseCurrency": "AUD", "weekStart": 7}, separators=(",", ":"))
+        doc["bills"][0]["note"] = "Lunch, put whole"
+        del doc["bills"][0]["photo"]
+        doc["bills"] = [b for b in doc["bills"] if b["id"] != 2] + [bill(9, "New", 100)]
+        doc["billTags"] = [t for t in doc["billTags"] if t["billId"] != 2]
+        doc["shops"] = [{"id": 1, "name": "Corner shop"}]
+        doc["oddities"] = [1, 2]
+        del doc["adjustments"]
+        status, _, headers = self.call("PUT", "/state", doc, {"If-Match": '"1"', "X-Device": "Old phone"})
+        self.assertEqual(200, status)
+        status, heard, _ = self.listen(1)
+        self.assertEqual((200, 2, headers["X-Tag"]), (status, heard["version"], heard["tag"]))
+        got = [{k: v for k, v in c.items() if k not in ("at", "version")} for c in heard["changes"]]
+        self.assertEqual([
+            {"by": "Old phone", "top": {"version": 4}},
+            {"by": "Old phone", "settings": {"weekStart": 7, "accent": None}},
+            {"by": "Old phone", "table": "bills", "id": 1, "set": {"note": "Lunch, put whole", "photo": None}},
+            {"by": "Old phone", "table": "bills", "id": 9, "set": bill(9, "New", 100), "new": True},
+            {"by": "Old phone", "table": "bills", "id": 2, "delete": True},
+            {"by": "Old phone", "table": "billTags", "id": {"billId": 2, "tagId": 2}, "delete": True},
+            {"by": "Old phone", "table": "shops", "id": 1, "set": {"id": 1, "name": "Corner shop"}, "new": True},
+            {"by": "Old phone", "top": {"oddities": [1, 2]}},
+            {"by": "Old phone", "top": {"adjustments": None}},
+        ], got)
+        # Applied to the copy before, they give the copy after, a field left out being null.
+        mine = wallet()
+        for change in heard["changes"]:
+            apply_change(mine, change)
+        self.assertIsNone(mine["bills"][0].pop("photo"))
+        self.assertEqual(normal(self.copy()), normal(mine))
+
+    def test_a_whole_copy_put_with_nothing_changed_is_still_a_version_of_its_own(self):
+        self.start()
+        self.put(wallet(), '"1"')
+        status, heard, _ = self.listen(1)
+        self.assertEqual((200, 2, []), (status, heard["version"], heard["changes"]))
+
+    def test_listening_answers_as_soon_as_a_change_comes(self):
+        tag = self.start()
+        with ThreadPoolExecutor(2) as pool:
+            began = time.monotonic()
+            heard = pool.submit(self.listen, 1, 10)
+            time.sleep(0.3)
+            self.post([{"table": "bills", "id": 1, "set": {"note": "heard"}}], 1, tag, device="Laptop")
+            status, answer, headers = heard.result()
+            took = time.monotonic() - began
+        self.assertEqual((200, 2), (status, answer["version"]))
+        self.assertEqual([("Laptop", {"note": "heard"})], [(c["by"], c["set"]) for c in answer["changes"]])
+        self.assertLess(took, 3)
+        # A whole copy put wakes it too.
+        with ThreadPoolExecutor(1) as pool:
+            heard = pool.submit(self.listen, 2, 10)
+            time.sleep(0.3)
+            self.put(wallet(), '"2"')
+            status, answer, _ = heard.result()
+        self.assertEqual((200, 3), (status, answer["version"]))
+        self.assertIn({"note": "Lunch"}, [c.get("set") for c in answer["changes"]])
+
+    def test_listening_with_nothing_new_ends_with_204_when_the_wait_runs_out(self):
+        self.start()
+        began = time.monotonic()
+        status, answer, headers = self.listen(1, 0.6)
+        took = time.monotonic() - began
+        self.assertEqual((204, None, '"1"'), (status, answer, headers["ETag"]))
+        self.assertGreaterEqual(took, 0.55)
+        self.assertLess(took, 3)
+        # Without a wait it answers at once.
+        began = time.monotonic()
+        self.assertEqual(204, self.listen(1)[0])
+        self.assertLess(time.monotonic() - began, 1)
+
+    def test_no_wait_is_longer_than_the_most(self):
+        self.start()
+        with unittest.mock.patch.object(srv, "WAIT_MAX_S", 0.4):
+            began = time.monotonic()
+            self.assertEqual(204, self.listen(1, 600)[0])
+            self.assertLess(time.monotonic() - began, 3)
+        for query in ("", "?after=x", "?after=-1", "?after=1&wait=nan", "?after=1&wait=soon"):
+            self.assertEqual(400, self.call("GET", "/changes" + query)[0], query)
+
+    def test_many_devices_listening_hold_up_nothing_else(self):
+        tag = self.start()
+        with ThreadPoolExecutor(41) as pool:
+            waiting = [pool.submit(self.listen, 1, 15) for _ in range(40)]
+            time.sleep(0.5)
+            began = time.monotonic()
+            self.assertEqual(200, self.call("GET", "/state")[0])
+            status, _, _ = self.post([{"table": "bills", "id": 1, "set": {"note": "for all"}}], 1, tag)
+            self.assertEqual(200, status)
+            self.assertLess(time.monotonic() - began, 2)
+            heard = [w.result() for w in waiting]
+            self.assertLess(time.monotonic() - began, 5)
+        self.assertEqual({(200, 2)}, {(status, answer["version"]) for status, answer, _ in heard})
+
+    def test_each_user_hears_only_their_own_changes(self):
+        tag = self.start()
+        self.call("PUT", "/state", wallet(), {"If-Match": '"0"'}, user="other")
+        with ThreadPoolExecutor(1) as pool:
+            heard = pool.submit(self.listen, 1, 1, None, "other")
+            self.post([{"table": "bills", "id": 1, "set": {"note": "owner's"}}], 1, tag)
+            self.assertEqual(204, heard.result()[0])
+        self.assertEqual("Lunch", self.rows(self.copy("other"), "bills")[(1,)]["note"])
+
+    def test_stopping_the_server_answers_the_devices_listening(self):
+        self.start()
+        with ThreadPoolExecutor(1) as pool:
+            heard = pool.submit(self.listen, 1, 20)
+            time.sleep(0.3)
+            began = time.monotonic()
+            self.httpd.shutdown()
+            self.assertEqual(204, heard.result()[0])
+            self.assertLess(time.monotonic() - began, 3)
+        self.httpd.server_close()
+        self.httpd = srv.Server(("127.0.0.1", 0), srv.Handler)  # one for tearDown to stop
+        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+
+    def test_the_log_is_a_file_a_day_naming_the_device(self):
+        tag = self.start()
+        self.post([{"table": "bills", "id": 1, "set": {"note": "two"}}], 1, tag, device="Laptop")
+        folder = os.path.join(self.data, "users", "owner", "changes")
+        names = os.listdir(folder)
+        self.assertEqual([time.strftime("%Y-%m-%d.jsonl", time.gmtime())], names)
+        with open(os.path.join(folder, names[0])) as f:
+            lines = [json.loads(line) for line in f]
+        self.assertEqual([(2, tag, "Laptop")], [(e["v"], e["prev"], e["by"]) for e in lines])
+
+    def at_day(self, day):
+        when = datetime_of(day)
+        srv.clock = lambda: when
+
+    def test_the_log_keeps_thirty_days(self):
+        self.at_day("2026-11-01")
+        tag = self.start()
+        self.post([{"table": "bills", "id": 1, "set": {"note": "on the 1st"}}], 1, tag)
+        self.at_day("2026-11-20")
+        self.post([{"table": "bills", "id": 1, "set": {"note": "on the 20th"}}], 2)
+        self.at_day("2026-12-02")
+        self.post([{"table": "bills", "id": 1, "set": {"note": "on the 2nd"}}], 3)
+        folder = os.path.join(self.data, "users", "owner", "changes")
+        self.assertEqual(["2026-11-20.jsonl", "2026-12-02.jsonl"], sorted(os.listdir(folder)))
+        self.assertEqual(410, self.listen(1)[0])
+        status, heard, _ = self.listen(2)
+        self.assertEqual(["on the 20th", "on the 2nd"], [c["set"]["note"] for c in heard["changes"]])
+        # Read again from the files, as after a restart.
+        srv.logs.clear()
+        self.assertEqual(["on the 20th", "on the 2nd"], [c["set"]["note"] for c in self.listen(2)[1]["changes"]])
+
+    def test_the_log_keeps_no_more_than_the_newest_versions(self):
+        tag = self.start()
+        with unittest.mock.patch.multiple(srv, LOG_KEEP_VERSIONS=5, LOG_TRIM_STEP=2, LOG_CACHE=2):
+            for n in range(2, 10):
+                self.post([{"table": "bills", "id": 1, "set": {"note": f"version {n}"}}], n - 1, tag if n == 2 else None)
+            # Up to 5 + 2 kept, then back to 5: versions 5 to 9.
+            self.assertEqual(410, self.listen(3)[0])
+            self.assertEqual([f"version {n}" for n in range(5, 10)],
+                             [c["set"]["note"] for c in self.listen(4)[1]["changes"]])
+            srv.logs.clear()
+            self.assertEqual([f"version {n}" for n in range(6, 10)],
+                             [c["set"]["note"] for c in self.listen(5)[1]["changes"]])
+            self.post([{"table": "bills", "id": 1, "set": {"note": "version 10"}}], 9)
+            self.assertEqual([f"version {n}" for n in range(5, 11)],
+                             [c["set"]["note"] for c in self.listen(4)[1]["changes"]])
+
+    def test_a_log_cut_short_starts_again_and_the_devices_read_the_copy(self):
+        tag = self.start()
+        self.post([{"table": "bills", "id": 1, "set": {"note": "two"}}], 1, tag)
+        self.post([{"table": "bills", "id": 1, "set": {"note": "three"}}], 2)
+        folder = os.path.join(self.data, "users", "owner", "changes")
+        name = os.path.join(folder, os.listdir(folder)[0])
+        with open(name, "rb+") as f:
+            f.truncate(os.path.getsize(name) - 10)  # a power cut part way through the last line
+        srv.logs.clear()
+        with unittest.mock.patch("sys.stderr", new_callable=io.StringIO) as log:
+            self.assertEqual(410, self.listen(1)[0])
+        self.assertIn("starts again", log.getvalue())
+        self.assertEqual(204, self.listen(3)[0])
+        self.assertEqual(200, self.post([{"table": "bills", "id": 1, "set": {"note": "four"}}], 3)[0])
+        self.assertEqual([{"note": "four"}], [c["set"] for c in self.listen(3)[1]["changes"]])
+
+    def test_earlier_copies_and_photos_go_on_as_before(self):
+        self.call("PUT", "/photos/receipt.jpg", b"\xff\xd8", raw=True)
+        doc = wallet()
+        doc["bills"][0]["photo"] = "receipt.jpg"
+        tag = self.start(doc)
+        os.utime(os.path.join(self.data, "users", "owner", "photos", "receipt.jpg"),
+                 (time.time() - srv.PHOTO_GRACE_S - 60,) * 2)
+        self.post([{"table": "bills", "id": 1, "set": {"photo": None}}], 1, tag)
+        for n in range(2, srv.KEEP_VERSIONS + 3):
+            self.post([{"table": "bills", "id": 4, "set": {"note": f"n{n}"}}], n)
+        self.assertEqual(srv.KEEP_VERSIONS + 1, len(json.loads(self.call("GET", "/versions")[1])))
+        user = os.path.join(self.data, "users", "owner")
+        for name in os.listdir(os.path.join(user, "daily")):
+            os.remove(os.path.join(user, "daily", name))
+        srv.prune_photos("owner", force=True)
+        self.assertEqual([], json.loads(self.call("GET", "/photos")[1]))
+
+    def test_changes_need_the_login_and_a_page_of_this_site(self):
+        tag = self.start()
+        for password in (None, "wrong"):
+            self.assertEqual(401, self.call("GET", "/changes?after=1", password=password)[0])
+            self.assertEqual(401, self.call("POST", "/changes", {"base": 1, "changes": []}, password=password)[0])
+        elsewhere = {"Sec-Fetch-Site": "cross-site", "Origin": "https://evil.example"}
+        status, _, _ = self.post([{"table": "bills", "id": 1, "set": {"note": "junk"}}], 1, tag, headers=elsewhere)
+        self.assertEqual(403, status)
+        self.assertEqual("Lunch", self.rows(self.copy(), "bills")[(1,)]["note"])
+
+    def test_the_page_sends_changes_with_its_cookie_gzipped(self):
+        tag = self.start()
+        cookie = self.call("POST", "/api/session", headers={"X-Xrn-Client": "wallet"})[2]["Set-Cookie"].split(";")[0]
+        body = gzip.compress(json.dumps({"base": 1, "tag": tag, "changes": [
+            {"table": "bills", "id": 1, "set": {"note": "from the page " + "x" * 2000}}]}).encode())
+        status, raw, headers = self.call("POST", "/changes", body, {"X-Xrn-Client": "wallet", "Cookie": cookie,
+                                                                     "Content-Encoding": "gzip", "Accept-Encoding": "gzip"},
+                                         password=None, raw=True)
+        self.assertEqual((200, "gzip"), (status, headers["Content-Encoding"]))
+        self.assertEqual(2, json.loads(gzip.decompress(raw))["version"])
+        self.assertEqual("gzip", headers["Accept-Encoding"])
+
+    def test_two_devices_editing_at_random_end_with_the_servers_copy(self):
+        for seed in range(6):
+            with self.subTest(seed=seed):
+                self.random_run(seed, steps=70)
+
+    def random_run(self, seed, steps):
+        """Two devices edit one wallet at random, offline for a while, then sync: the phone always by
+        changes, the laptop by changes or by whole copies (as an older app does). Each ends with the
+        server's copy, and every field ends as the latest edit made of it said; rows either deleted
+        are gone."""
+        rng = random.Random(seed)
+        clock_ms = [1_800_000_000_000 + seed * 10**9]
+        srv.clock = lambda: clock_ms[0] / 1000
+        srv.logs.clear()
+        srv.heads.clear()
+        shutil.rmtree(os.path.join(self.data, "users", "owner"), ignore_errors=True)
+        start = wallet()
+        status, _, headers = self.put(start, '"0"')
+        devices = [SimDevice("Phone", 100, start, headers["X-Tag"]), SimDevice("Laptop", 200, start, headers["X-Tag"])]
+        events = {}  # (table, key, field) -> (at, value)
+        deleted = set()
+
+        def record(at, table, key, values):
+            for field, value in values.items():
+                held = events.get((table, key, field))
+                if held is None or held[0] < at:
+                    events[(table, key, field)] = (at, value)
+
+        for _ in range(steps):
+            clock_ms[0] += rng.randint(1, 4000)
+            device = rng.choice(devices)
+            action = rng.random()
+            if action < 0.55:
+                change = device.edit(rng, clock_ms[0])
+                if change is None:
+                    continue
+            elif action < 0.75 or device.name == "Phone":
+                if action < 0.85:
+                    for change in device.pending:
+                        if change.get("delete"):
+                            deleted.add((change["table"], tuple_key(change)))
+                        elif "settings" in change:
+                            record(change["at"], "settings", (), change["settings"])
+                        else:
+                            record(change["at"], change["table"], tuple_key(change), change["set"])
+                    device.post(self)
+                else:
+                    device.listen(self)
+            else:
+                device.put_whole(self, record, deleted, clock_ms[0])
+        for _ in range(2):
+            for device in devices:
+                for change in device.pending:
+                    if change.get("delete"):
+                        deleted.add((change["table"], tuple_key(change)))
+                    elif "settings" in change:
+                        record(change["at"], "settings", (), change["settings"])
+                    else:
+                        record(change["at"], change["table"], tuple_key(change), change["set"])
+                device.post(self)
+        server = normal(self.copy())
+        for device in devices:
+            self.assertEqual(server, normal(device.data), device.name)
+        # Nothing lost: each field as the latest edit of it, unless its row was deleted.
+        for (table, key, field), (at, value) in events.items():
+            if table == "settings":
+                self.assertEqual(value, server["settings"].get(field), (field, at))
+                continue
+            gone = (table, key) in deleted or (table == "billTags" and ("bills", (key[0],)) in deleted)
+            if gone:
+                self.assertNotIn(key, server[table], (table, key))
+            else:
+                self.assertEqual(value, server[table][key][field], (table, key, field))
+        for table, key in deleted:
+            self.assertNotIn(key, server.get(table, {}), (table, key))
+
+
+KEYS = {"rates": ("code",), "billTags": ("billId", "tagId"), "billParts": ("billId", "categoryId"),
+        "billShares": ("billId", "accountId"), "valuations": ("holdingId", "epochDay"), "prices": ("symbol", "epochDay")}
+
+
+def tuple_key(change):
+    keys = KEYS.get(change["table"], ("id",))
+    ident = change["id"]
+    return tuple(ident[k] for k in keys) if isinstance(ident, dict) else (ident,)
+
+
+def normal(doc):
+    """A copy as tables of rows by key and settings as an object, to compare without the order."""
+    out = {}
+    for name, value in doc.items():
+        if name == "settings":
+            out[name] = json.loads(value)
+        elif isinstance(value, list) and all(isinstance(r, dict) for r in value):
+            keys = KEYS.get(name, ("id",))
+            out[name] = {tuple(r.get(k) for k in keys): r for r in value}
+        else:
+            out[name] = value
+    return out
+
+
+def apply_change(data, change):
+    """A change a device is told of, applied to its copy as docs/feature-spec.md's Sync says."""
+    if "settings" in change:
+        settings = json.loads(data.get("settings") or "{}")
+        for name, value in change["settings"].items():
+            if value is None:
+                settings.pop(name, None)
+            else:
+                settings[name] = value
+        data["settings"] = json.dumps(settings, separators=(",", ":"))
+    elif "top" in change:
+        for name, value in change["top"].items():
+            if value is None:
+                data.pop(name, None)
+            else:
+                data[name] = value
+    else:
+        keys = KEYS.get(change["table"], ("id",))
+        key = tuple_key(change)
+        rows = data.setdefault(change["table"], [])
+        found = next((r for r in rows if tuple(r.get(k) for k in keys) == key), None)
+        if change.get("delete"):
+            if found is not None:
+                rows.remove(found)
+        elif found is not None:
+            found.update(change["set"])
+        elif change.get("new"):
+            rows.append({**dict(zip(keys, key)), **change["set"]})
+
+
+def datetime_of(day):
+    """Noon UTC on [day], in unix seconds."""
+    return calendar.timegm(time.strptime(day + " 12", "%Y-%m-%d %H"))
+
+
+class SimDevice:
+    """A device in the random run: its own copy, the version it is at, and the changes waiting."""
+
+    def __init__(self, name, ids, start, tag):
+        self.name, self.next_id = name, ids * 1000
+        self.data, self.version, self.tag, self.pending = json.loads(json.dumps(start)), 1, tag, []
+
+    def bills(self):
+        return [b["id"] for b in self.data["bills"]]
+
+    def edit(self, rng, at):
+        """One edit made here, kept to send; None when there was nothing to edit."""
+        kind = rng.random()
+        ids = self.bills()
+        if kind < 0.4 and ids:
+            # Every value new: one set to the value it already has changes nothing, so isn't logged.
+            field = rng.choice(["note", "amountCents", "categoryId"])
+            value = {"note": f"{self.name} {at}", "amountCents": at % 10**9, "categoryId": at % 10**9 + 3}[field]
+            change = {"table": "bills", "id": rng.choice(ids), "set": {field: value}, "at": at}
+        elif kind < 0.55:
+            self.next_id += 1
+            change = {"table": "bills", "id": self.next_id, "set": bill(self.next_id, f"made {at}", at % 5000), "new": True,
+                      "at": at}
+        elif kind < 0.65 and ids:
+            target = rng.choice(ids)
+            tags = [{"table": "billTags", "id": {"billId": t["billId"], "tagId": t["tagId"]}, "delete": True, "at": at}
+                    for t in self.data["billTags"] if t["billId"] == target]
+            for change in tags + [{"table": "bills", "id": target, "delete": True, "at": at}]:
+                self.keep(change)
+            return change
+        elif kind < 0.75 and ids:
+            target, tag = rng.choice(ids), rng.choice([1, 2])
+            if any(t["billId"] == target and t["tagId"] == tag for t in self.data["billTags"]):
+                return None
+            change = {"table": "billTags", "id": {"billId": target, "tagId": tag}, "set": {"billId": target, "tagId": tag},
+                      "new": True, "at": at}
+        elif kind < 0.88:
+            change = {"settings": {rng.choice(["weekStart", "accent", "cardStyle"]): f"{self.name} {at}"}, "at": at}
+        else:
+            change = {"table": "rates", "id": rng.choice(["EUR", "USD"]), "set": {"rate": at / 10**12}, "at": at}
+        self.keep(change)
+        return change
+
+    def keep(self, change):
+        apply_change(self.data, change)
+        self.pending.append(change)
+
+    def post(self, test):
+        while True:
+            status, answer, _ = test.post(self.pending, self.version, self.tag, device=self.name)
+            if status == 410:  # read the whole copy, put what is waiting on top, and send again
+                _, body, headers = test.call("GET", "/state")
+                self.data, self.version, self.tag = json.loads(body), int(headers["ETag"].strip('"')), headers["X-Tag"]
+                for change in self.pending:
+                    apply_change(self.data, change)
+                continue
+            test.assertEqual(200, status, answer)
+            break
+        for change in answer["others"] + answer["applied"]:
+            apply_change(self.data, change)
+        for row in answer["gone"]:
+            apply_change(self.data, {**row, "delete": True})
+        self.version, self.tag, self.pending = answer["version"], answer["tag"], []
+
+    def listen(self, test):
+        status, answer, _ = test.listen(self.version, tag=self.tag)
+        if status != 200:
+            return
+        for change in answer["changes"]:
+            apply_change(self.data, change)
+        for change in self.pending:  # what waits here stays on top
+            apply_change(self.data, change)
+        self.version, self.tag = answer["version"], answer["tag"]
+
+    def put_whole(self, test, record, deleted, now):
+        """As an older app: the whole copy, If-Match; when another wrote first, its edits again on
+        the newer copy. What the copy changes counts as edited now."""
+        while True:
+            before = json.loads(test.call("GET", "/state")[1])
+            status, _, headers = test.call("PUT", "/state", self.data,
+                                           {"If-Match": f'"{self.version}"', "X-Base-Tag": self.tag, "X-Device": self.name})
+            if status == 412:
+                # Each edit done again on the newer copy, as the page does: one of a row gone there
+                # is skipped, a tag for a bill gone too, and a bill deleted takes the tags it has there.
+                _, body, headers = test.call("GET", "/state")
+                self.data, self.version, self.tag = json.loads(body), int(headers["ETag"].strip('"')), headers["X-Tag"]
+                for change in self.pending:
+                    there = normal(self.data)
+                    if change.get("table") == "billTags" and change.get("new") and (change["id"]["billId"],) not in there["bills"]:
+                        continue
+                    if change.get("table") == "bills" and change.get("delete"):
+                        self.data["billTags"] = [t for t in self.data["billTags"] if t["billId"] != change["id"]]
+                    if change.get("delete") or change.get("new") or "settings" in change or \
+                            tuple_key(change) in there.get(change["table"], {}):
+                        apply_change(self.data, change)
+                continue
+            test.assertEqual(200, status)
+            break
+        for change in srv.diff(before, self.data, now):
+            if change.get("delete"):
+                deleted.add((change["table"], tuple_key(change)))
+            elif "settings" in change:
+                record(now, "settings", (), {k: v for k, v in change["settings"].items() if v is not None})
+            elif "table" in change:
+                record(now, change["table"], tuple_key(change), change["set"])
+        self.version, self.tag, self.pending = int(headers["ETag"].strip('"')), headers["X-Tag"], []
 
 if __name__ == "__main__":
     unittest.main()
