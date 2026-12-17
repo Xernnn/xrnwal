@@ -7,6 +7,7 @@ import { convert, Dec, parseMoney, wholeUnits } from './money.js'
 import { dayOf, monthLabel, monthOf, monthRange, periodRules, shortDay, timeText, weekday, ymd } from './periods.js'
 import { javaDouble, javaDoubleOrNull } from './csv.js'
 import { TRANSFER } from './wallet.js'
+import { planProblem, ruleProblem } from './schedule.js'
 
 // ---- labels -----------------------------------------------------------------------------------
 
@@ -193,8 +194,16 @@ export function copyProblem(doc) {
   }
   if (!within(s.separators, 0, 2, 1) || !within(s.decimals, 0, 2, 0) || !within(s.weekendRule, 0, 2, 0) || !within(s.belonging, 0, 1, 0) ||
     !within(s.firstDayOfWeek, 1, 7, 1) || !within(s.startDay, 1, 31, 1)) return "This copy's settings are out of range"
+  // As BackupReader.read: each rule, plan, reminder and template the phone would work out and fail on.
+  const rows = key => (Array.isArray(doc[key]) ? doc[key] : [])
+  const rule = rows('recurring').map(ruleProblem).find(Boolean)
+  if (rule) return `In this copy ${rule}`
+  const plan = rows('plans').map(planProblem).find(Boolean)
+  if (plan) return `In this copy ${plan}`
+  if (rows('templates').some(t => !within(t.type, 0, 2, -1))) return 'This copy has a template of a type this app does not have'
   if ((doc.rates ?? []).some(r => !(Number.isFinite(r.rate) && r.rate > 0))) return 'This copy has a rate that is not a positive number'
   if ((doc.reminders ?? []).some(r => !within(r.minuteOfDay, 0, MINUTES_IN_DAY - 1, 1200))) return 'This copy has a reminder at no time of day'
+  if (rows('reminders').some(r => r.startEpochDay != null && !within(r.startEpochDay, dayOf(1, 1, 1), dayOf(9999, 12, 31), 0))) return 'This copy has a reminder that starts on no date the calendar has'
   if ((doc.shops ?? []).some(sh => !within(sh.type, 0, 2, -1))) return 'This copy has a shop of a type this app does not have'
   const offsetOk = r => r.offsetSeconds === undefined || r.offsetSeconds === null || (Number.isInteger(r.offsetSeconds) && Math.abs(r.offsetSeconds) <= OFFSETS)
   if (!doc.bills.every(offsetOk) || !(doc.adjustments ?? []).every(offsetOk)) return 'This copy has a time no time zone has'

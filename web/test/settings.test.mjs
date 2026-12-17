@@ -181,6 +181,12 @@ test('going back to an earlier copy replaces the wallet with it, and refuses one
   bad(d => (d.shops[0].type = 3), 'This copy has a shop of a type this app does not have')
   bad(d => (d.bills[0].offsetSeconds = 19 * 3600), 'This copy has a time no time zone has')
   bad(d => (d.bills[0].amountCents = 2 ** 60), 'This copy has numbers too large for this page')
+  // What the phone works out for each rule, plan, template and reminder after a restore.
+  bad(d => (d.recurring[0].repeatKind = 'HOURLY'), 'In this copy a recurring item repeats "HOURLY", which this app doesn\'t know')
+  bad(d => (d.recurring[0].minuteOfDay = 2000), 'In this copy a recurring item is due at minute 2000 of the day')
+  bad(d => (d.plans[0].type = 'X'), 'In this copy a savings plan is of the kind "X", which this app doesn\'t know')
+  bad(d => (d.templates[0].type = 5), 'This copy has a template of a type this app does not have')
+  bad(d => (d.reminders[0].startEpochDay = 9e9), 'This copy has a reminder that starts on no date the calendar has')
   assert.equal(copyProblem(earlier), null)
 })
 
