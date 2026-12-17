@@ -1439,6 +1439,24 @@ class ChangesTest(ServerCase):
         self.assertEqual((None, None, "Flat white"), (bills[10]["accountId"], bills[4]["accountId"], bills[4]["note"]))
         self.assertIn({"table": "bills", "id": 10, "set": {"accountId": None}}, answer["applied"])
 
+    def test_a_person_deleted_takes_their_shares(self):
+        # A share another device gave the person, before it heard of the delete, goes with them.
+        doc = wallet()
+        doc["version"] = 4
+        doc["accounts"].append({"id": 9, "name": "Sam", "kind": 2, "currency": "AUD", "archived": False, "sort": 9})
+        doc["billShares"] = [{"billId": 1, "accountId": 9, "amountCents": 300}]
+        tag = self.start(doc)
+        self.post([{"table": "billShares", "id": {"billId": 4, "accountId": 9}, "set": {"amountCents": 200}, "new": True}],
+                  1, tag, device="Laptop")
+        _, answer, _ = self.post([{"table": "billShares", "id": {"billId": 1, "accountId": 9}, "delete": True},
+                                  {"table": "accounts", "id": 9, "delete": True}], 1, tag)
+        self.assertIn({"table": "billShares", "id": {"billId": 4, "accountId": 9}, "delete": True}, answer["applied"])
+        self.assertEqual([], self.copy()["billShares"])
+        # One given afterwards by a device that hadn't heard is dropped too.
+        _, answer, _ = self.post([{"table": "billShares", "id": {"billId": 2, "accountId": 9}, "set": {"amountCents": 100}, "new": True}],
+                                 2, device="Laptop")
+        self.assertEqual([], self.copy()["billShares"])
+
     def test_a_category_deleted_takes_its_subcategories_and_budgets(self):
         tag = self.start()
         self.post([{"table": "categories", "id": 5, "set": {"type": 0, "name": "Snacks", "parentId": 1}, "new": True},

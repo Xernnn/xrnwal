@@ -595,7 +595,7 @@ The server holds each change against every change logged since `base`, and since
 | `bills` | `billTags`, `billParts`, `billShares` (by `billId`) | |
 | `tags` | `billTags` (by `tagId`) | |
 | `categories` | `categories` (by `parentId`), `budgets` (by `categoryId`) | |
-| `accounts` | `adjustments` (by `accountId`) | `bills.accountId`, `bills.toAccountId` |
+| `accounts` | `adjustments`, `billShares` (by `accountId`) | `bills.accountId`, `bills.toAccountId` |
 | `checklists` | `checklistItems` (by `checklistId`) | |
 | `plans` | `deposits` (by `planId`) | |
 | `holdings` | `lots`, `valuations` (by `holdingId`) | |

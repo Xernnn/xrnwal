@@ -924,7 +924,7 @@ CASCADES = {
     "bills": [("billTags", "billId", DELETE), ("billParts", "billId", DELETE), ("billShares", "billId", DELETE)],
     "tags": [("billTags", "tagId", DELETE)],
     "categories": [("categories", "parentId", DELETE), ("budgets", "categoryId", DELETE)],
-    "accounts": [("adjustments", "accountId", DELETE), ("bills", "accountId", DETACH), ("bills", "toAccountId", DETACH)],
+    "accounts": [("adjustments", "accountId", DELETE), ("billShares", "accountId", DELETE), ("bills", "accountId", DETACH), ("bills", "toAccountId", DETACH)],
     "checklists": [("checklistItems", "checklistId", DELETE)],
     "plans": [("deposits", "planId", DELETE)],
     "holdings": [("lots", "holdingId", DELETE), ("valuations", "holdingId", DELETE)],
