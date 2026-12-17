@@ -96,4 +96,19 @@ object SplitForm {
     /** The page's share entries for a bill's stored [shares]. */
     fun startShares(shares: List<BillShare>): List<ShareEntry> =
         shares.map { ShareEntry(it.accountId, Calculator.format(Money.fromCents(it.amountCents))) }
+
+    /** What the editor keeps when its type changes to [type]: [Switched]. */
+    data class Switched(val parts: List<PartEntry>, val shares: List<ShareEntry>, val keepsPayer: Boolean)
+
+    /**
+     * Turning to another type ends a split, whose parts are categories of the old type; only an expense
+     * keeps shares; and a person who paid stays only on an expense or a transfer, so income paid by a
+     * person goes back to your usual account. As the laptop page does.
+     */
+    fun switched(type: Int, parts: List<PartEntry>, shares: List<ShareEntry>, paidByPerson: Boolean, changed: Boolean): Switched =
+        if (!changed) {
+            Switched(parts, shares, true)
+        } else {
+            Switched(emptyList(), if (type == BillType.EXPENSE) shares else emptyList(), !(paidByPerson && type == BillType.INCOME))
+        }
 }

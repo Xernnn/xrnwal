@@ -267,13 +267,26 @@ fun BillEditScreen(id: Long, date: Long, initialType: Int, template: Long = 0, d
     val budgetTick = rememberTick()
 
     val tabs = rememberPagerState(initialPage = tab) { BillType.TRANSFER + 1 }
-    LaunchedEffect(tabs) { snapshotFlow { tabs.currentPage }.collect { tab = it } }
+    LaunchedEffect(tabs) {
+        snapshotFlow { tabs.currentPage }.collect { page ->
+            val kept = SplitForm.switched(page, parts, shares, s.allocations.isPerson(accountId), changed = page != tab)
+            parts = kept.parts
+            shares = kept.shares
+            if (!kept.keepsPayer) {
+                accountId = start.accountId
+                s.accountOrPerson(start.accountId)?.let { currency = it.currency }
+            }
+            tab = page
+        }
+    }
 
     var dialog by remember { mutableStateOf<String?>(null) }
 
     /** Fills the page from [t], as [fill] checks it against the wallet; the date and photo stay the page's. */
     fun use(t: BillTemplate) {
         val page = s.fill(t)
+        parts = emptyList()
+        shares = emptyList()
         tab = page.type
         page.categoryId?.let { categoryId = it }
         page.accountId?.let { accountId = it }

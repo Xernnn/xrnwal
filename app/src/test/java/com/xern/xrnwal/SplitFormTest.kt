@@ -83,4 +83,16 @@ class SplitFormTest {
         assertEquals(listOf(ShareEntry(101, "0.5")), SplitForm.evenly(101, listOf(101)))
         assertEquals(emptyList<ShareEntry>(), SplitForm.evenly(10_000, emptyList()))
     }
+
+    @Test
+    fun changingTheTypeEndsASplitAndKeepsSharesOnlyOnAnExpense() {
+        val parts = listOf(PartEntry(1, "90"), PartEntry(4, "34.8"))
+        val shares = listOf(ShareEntry(101, "30"))
+        assertEquals(SplitForm.Switched(parts, shares, true), SplitForm.switched(BillType.EXPENSE, parts, shares, paidByPerson = false, changed = false))
+        assertEquals(SplitForm.Switched(emptyList(), emptyList(), true), SplitForm.switched(BillType.INCOME, parts, shares, paidByPerson = false, changed = true))
+        assertEquals(SplitForm.Switched(emptyList(), shares, true), SplitForm.switched(BillType.EXPENSE, parts, shares, paidByPerson = false, changed = true))
+        // A person who paid: back to your account on income, kept on a transfer, where people may be either side.
+        assertEquals(false, SplitForm.switched(BillType.INCOME, emptyList(), emptyList(), paidByPerson = true, changed = true).keepsPayer)
+        assertEquals(true, SplitForm.switched(BillType.TRANSFER, emptyList(), emptyList(), paidByPerson = true, changed = true).keepsPayer)
+    }
 }
