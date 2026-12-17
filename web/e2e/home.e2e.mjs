@@ -336,7 +336,7 @@ test('the Calendar shows a month from the 25th with each day\'s figures, and the
   assert.deepEqual(page.errors, [])
 })
 
-test('Enter or a double click on a day adds a bill dated that day, which the Calendar then counts', async () => {
+test('Enter or a double click on a day adds a bill dated that day, which the Calendar counts; a right click offers the day in the Filter too', async () => {
   const w = wallet()
   const day = moveDay(today, -2, w.rules)
   await page.press('ArrowLeft')
@@ -368,6 +368,20 @@ test('Enter or a double click on a day adds a bill dated that day, which the Cal
   await page.press('Escape')
   await page.waitFor('!document.querySelector(".editor-veil")', 'the editor to close')
   assert.equal(server.stored().data.bills.length, before + 1)
+
+  // A right click picks the day and offers a bill on it, or its bills in the Filter.
+  const third = await page.box(`.cal-day[data-day="${day.day}"]`)
+  await page.mouse(third.x + third.w / 2, third.y + third.h / 2, { button: 'right' })
+  await page.waitFor('document.querySelector(".menu")', 'the menu')
+  assert.deepEqual(await text('.menu .menu-item'), ['Add bill', 'Filter'])
+  assert.equal(Number(await page.eval('document.querySelector(".cal-day.on").dataset.day')), day.day)
+  await page.click('.menu .menu-item:nth-child(2)')
+  await page.waitFor('document.querySelector(".filter-summary") && location.hash === "#/filter"', 'the Filter')
+  const kept = applyQuery(after, { ...emptyQuery(), start: day.day, end: day.day })
+  assert.equal(await one('.filter-summary .stat-value'), String(kept.length))
+  assert.ok(kept.some(b => b.id === added.id))
+  await page.click('.filter-reset')
+  await go('#/calendar', 'document.querySelector(".cal-day.on")', 'the Calendar')
   assert.deepEqual(page.errors, [])
 })
 

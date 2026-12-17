@@ -6,12 +6,13 @@
 // Home and End go to its first and last day, Enter or a double click adds a bill on the day, and T
 // comes back to today.
 
-import { anyLayer, pageHead, periodSwitcher, typingIn, weekdayNames } from '../components.js'
+import { anyLayer, menu, pageHead, periodSwitcher, typingIn, weekdayNames } from '../components.js'
+import { emptyQuery, filterHash } from '../lib/filter.js'
 import { calendarPage, dayBills, fitClass, hasBills, moveDay, namesMonth, spansMonths, turnMonth } from '../lib/home.js'
 import { dateText, dayHeader, inRange, MONTH_NAMES, monthOf, monthRange, spanText, ymd } from '../lib/periods.js'
 import { ledgerPicker } from '../parts.js'
 import { dayBlock } from '../rows.js'
-import { arrows, openEditor, render, S, shownLedger, today, uiOf } from '../state.js'
+import { arrows, go, openEditor, render, S, shownLedger, today, uiOf } from '../state.js'
 import { h, icon } from '../ui.js'
 import { routeName } from './home.js'
 
@@ -87,12 +88,25 @@ function dayCell(day, page, t) {
         // The keyboard stays on the day picked when the page is drawn again.
         ev.currentTarget.dataset.focus = 'cal-day'
         show({ ym: u.ym, day })
+      },
+      contextmenu: ev => {
+        ev.preventDefault()
+        if (day !== u.day) show({ ym: u.ym, day })
+        dayMenu({ x: ev.clientX, y: ev.clientY }, day)
       }
     }
   },
   h('span', { class: 'cal-num' }, h('span', { class: 'cal-date', text: String(d) }), namesMonth(day, page.range) ? h('span', { class: 'cal-mon', text: MONTH_NAMES[m - 1] }) : null),
   info?.expense ? h('span', { class: 'cal-fig expense', text: w.plain(info.expense) }) : null,
   info?.income ? h('span', { class: 'cal-fig income', text: w.plain(info.income) }) : null)
+}
+
+/** A day's right-click menu: a bill on it, or its bills in the Filter. */
+function dayMenu(at, day) {
+  menu(at, [
+    { label: 'Add bill', icon: 'plus', disabled: !!S.readOnly, run: () => openEditor(null, { day }) },
+    { label: 'Filter', icon: 'filter', run: () => go(filterHash({ ...emptyQuery(), start: day, end: day })) }
+  ])
 }
 
 // ---- the month's figures and the day picked -------------------------------------------------------------
