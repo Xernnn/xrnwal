@@ -48,6 +48,13 @@ interface SplitDao {
     @Query("DELETE FROM BillPart WHERE billId = :billId") suspend fun deletePartsOf(billId: Long)
     @Query("DELETE FROM BillShare WHERE billId = :billId") suspend fun deleteSharesOf(billId: Long)
     @Query("DELETE FROM BillShare WHERE accountId = :accountId") suspend fun deleteSharesOfPerson(accountId: Long)
+
+    // A bill's parts and shares but those it keeps: the ones kept aren't deleted and made again, which
+    // the sync would send as new rows, every field and all (SyncTables.triggers).
+    @Query("DELETE FROM BillPart WHERE billId = :billId AND categoryId NOT IN (:keep)")
+    suspend fun deletePartsExcept(billId: Long, keep: List<Long>)
+    @Query("DELETE FROM BillShare WHERE billId = :billId AND accountId NOT IN (:keep)")
+    suspend fun deleteSharesExcept(billId: Long, keep: List<Long>)
     @Query("DELETE FROM BillPart WHERE billId IN (SELECT id FROM Bill WHERE ledgerId = :ledgerId)")
     suspend fun deletePartsOfLedger(ledgerId: Long)
     @Query("DELETE FROM BillShare WHERE billId IN (SELECT id FROM Bill WHERE ledgerId = :ledgerId)")

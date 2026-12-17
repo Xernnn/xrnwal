@@ -354,7 +354,8 @@ class Repository(
 
     suspend fun saveBill(bill: Bill, tagIds: List<Long>): Long = db.withTransaction {
         val id = dao.put(bill)
-        dao.deleteBillTags(id)
+        // Only the tags taken off go: the sync sends a row deleted and made again as a new one.
+        dao.deleteBillTagsExcept(id, tagIds)
         dao.putBillTags(tagIds.map { BillTag(id, it) })
         id
     }
@@ -365,14 +366,16 @@ class Repository(
      */
     suspend fun saveBill(bill: Bill, tagIds: List<Long>, parts: List<BillPart>, shares: List<BillShare>): Long = db.withTransaction {
         val id = dao.put(bill)
-        dao.deleteBillTags(id)
+        // Only the rows taken off go, and the rest are written over: the sync sends a row deleted and
+        // made again as a new one, every field and all, over another device's edit of it.
+        dao.deleteBillTagsExcept(id, tagIds)
         dao.putBillTags(tagIds.map { BillTag(id, it) })
-        splits.deletePartsOf(id)
-        splits.deleteSharesOf(id)
-        if (bill.type != BillType.TRANSFER) {
-            splits.putParts(parts.map { it.copy(billId = id) })
-            if (bill.type == BillType.EXPENSE) splits.putShares(shares.map { it.copy(billId = id) })
-        }
+        val keptParts = if (bill.type != BillType.TRANSFER) parts else emptyList()
+        val keptShares = if (bill.type == BillType.EXPENSE) shares else emptyList()
+        splits.deletePartsExcept(id, keptParts.map { it.categoryId })
+        splits.deleteSharesExcept(id, keptShares.map { it.accountId })
+        splits.putParts(keptParts.map { it.copy(billId = id) })
+        splits.putShares(keptShares.map { it.copy(billId = id) })
         id
     }
 
@@ -1002,7 +1005,7 @@ class Repository(
     /** Bill [billId]'s parts ([BillPart]) in place of the ones it had; none makes it one category's again. */
     suspend fun saveBillParts(billId: Long, parts: List<BillPart>) = withContext(Dispatchers.IO) {
         db.withTransaction {
-            splits.deletePartsOf(billId)
+            splits.deletePartsExcept(billId, parts.map { it.categoryId })
             splits.putParts(parts.map { it.copy(billId = billId) })
         }
     }
@@ -1010,7 +1013,7 @@ class Repository(
     /** Bill [billId]'s shares ([BillShare]) in place of the ones it had. */
     suspend fun saveBillShares(billId: Long, shares: List<BillShare>) = withContext(Dispatchers.IO) {
         db.withTransaction {
-            splits.deleteSharesOf(billId)
+            splits.deleteSharesExcept(billId, shares.map { it.accountId })
             splits.putShares(shares.map { it.copy(billId = billId) })
         }
     }
