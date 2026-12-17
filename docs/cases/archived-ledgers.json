@@ -5,7 +5,7 @@
     "Reports and Search with ledgers picked count exactly those ledgers, archived or not.",
     "Account balances count every bill, whatever its ledger: archiving a ledger changes no balance.",
     "The last ledger not archived can't be archived.",
-    "The default ledger (docs/default-ledger.md), which Home, Reports and Search open on and xrnhub counts, is the first ledger not archived by sort, then id: defaultLedger as the wallet is, once ledger 1 is archived, and once ledger 2's sort is set below ledger 1's (-1)."
+    "The default ledger (docs/default-ledger.md), which Home, Reports and Search open on and xrnhub counts, is the first ledger not archived by sort, then id: defaultLedger as the wallet is, once ledger 1 is archived, and once ledger 2's sort is set below ledger 1's (-1). As the wallet is, Home opens counting what picked [1] counts."
   ],
   "today": "2026-11-15",
   "month": "2026-11",
@@ -245,6 +245,17 @@
       ]
     },
     "picked": [
+      {
+        "ledgers": [
+          1
+        ],
+        "expenseCents": 2000,
+        "incomeCents": 100000,
+        "billIds": [
+          101,
+          105
+        ]
+      },
       {
         "ledgers": [
           3

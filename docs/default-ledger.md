@@ -27,7 +27,8 @@ A pick is kept on the device that made it and never goes to the server.
 4. **A new bill** starts in the ledger Home shows, or the default ledger while Home shows All
    ledgers; never an archived one. A new recurring rule the same. Bank-notice drafts recorded from a
    notification, and the home-screen widgets, use the default ledger.
-5. **xrnhub** counts the default ledger in its money (Today, the budget, the daybook), as Home opens.
+5. **xrnhub** counts the default ledger where it counted the ledger Home showed: Today's money, as
+   Home opens. Its budget still spans every ledger in use, as the phone's budget card does.
 
 ## Data
 
@@ -41,5 +42,5 @@ Nothing new goes in the copy, so the copy version doesn't change.
 ## One answer everywhere
 
 `docs/cases/archived-ledgers.json` gives the default ledger as `defaultLedger`: as the wallet is, once
-the first ledger (Main) is archived, and once Trip is moved before Main. The phone, the page and
-xrnhub each test against it.
+the first ledger (Main) is archived, and once Trip is moved before Main; and Home's figures as it
+opens are those of `picked` [1]. The phone, the page and xrnhub each test against it.
