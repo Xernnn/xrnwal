@@ -6,6 +6,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import { allocate, allocationIndex, toBase } from '../lib/allocation.js'
 import { applyEdit, EditProblem } from '../lib/doc.js'
 import { emptyQuery } from '../lib/filter.js'
 import { browserMillis, dayOf, fyHolding, fyLabel, fyOf, fyRange, fyStartMonth, monthOfYear, monthRange, periodLabel, periodOf, periodRange, periodRules, shiftPeriod, weekday } from '../lib/periods.js'
@@ -31,6 +32,42 @@ function rowOf(g, label, measure = 'spending') {
   if (!row) return null
   return Object.fromEntries(g.columns.map((c, i) => [c.label, measureOf(row.cells[i], measure)]).filter(([, v]) => v !== 0))
 }
+
+// ---- the allocation rule, shared with the phone and the hub ----
+
+test('every shared allocation case gives the figures the case file names', () => {
+  const file = JSON.parse(readFileSync(join(ROOT, 'docs', 'cases', 'allocation.json'), 'utf8'))
+  assert.ok(file.cases.length >= 10)
+  // The people of the cases: every account a share or a balance names.
+  const persons = new Set(file.cases.flatMap(c => [...c.shares.map(([id]) => id), ...c.people.map(([id]) => id)]))
+  for (const c of file.cases) {
+    const got = allocate(c.bill, c.parts, c.shares, id => persons.has(id))
+    assert.deepEqual(got.byCategory, c.byCategory, `${c.name}: byCategory`)
+    assert.deepEqual(got.people, c.people, `${c.name}: people`)
+  }
+})
+
+test('the allocation adds up to your own part, and a plain bill is all one category', () => {
+  assert.equal(toBase(-5, 0.5), -3, 'half away from zero, below zero too')
+  assert.equal(toBase(5, 0.5), 3)
+  const plain = allocate({ type: EXPENSE, amountCents: 2500000, rate: 0.0000588, categoryId: 6, accountId: 4 })
+  assert.deepEqual(plain.byCategory, [[6, 147]])
+  assert.equal(plain.ownBase, 147)
+  const none = allocate({ type: EXPENSE, amountCents: 500, rate: 1, categoryId: null, accountId: 1 })
+  assert.deepEqual(none.byCategory, [[null, 500]])
+  // A share on an income or on a bill a person paid isn't one: the shared rule allows them only on your own expense.
+  const income = allocate({ type: INCOME, amountCents: 1000, rate: 1, categoryId: 30, accountId: 1 }, [], [[101, 400]], id => id === 101)
+  assert.deepEqual([income.byCategory, income.people], [[[30, 1000]], []])
+  // Many parts with odd cents: never a cent made or lost.
+  const parts = [[1, 333], [2, 333], [3, 334], [4, 1], [5, 999]]
+  for (const share of [0, 1, 7, 500, 1999]) {
+    const a = allocate({ type: EXPENSE, amountCents: 2000, rate: 1.37, categoryId: 1, accountId: 1 }, parts, share ? [[101, share]] : [], id => id === 101)
+    assert.equal(a.byCategory.reduce((s, [, c]) => s + c, 0), toBase(2000 - share, 1.37), `share ${share}`)
+  }
+  const index = allocationIndex({ accounts: [{ id: 101, kind: 2 }], billParts: [{ billId: 7, categoryId: 2, amountCents: 300 }, { billId: 7, categoryId: 3, amountCents: 700 }], billShares: [{ billId: 7, accountId: 101, amountCents: 500 }] })
+  assert.deepEqual(index.of({ id: 7, type: EXPENSE, amountCents: 1000, rate: 1, categoryId: 3, accountId: 1 }).byCategory, [[2, 150], [3, 350]])
+  assert.equal(index.isPerson(101), true)
+})
 
 // ---- the financial year ----
 
