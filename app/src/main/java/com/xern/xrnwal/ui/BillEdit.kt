@@ -102,7 +102,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.xern.xrnwal.data.ALL_LEDGERS
 import com.xern.xrnwal.data.Account
 import com.xern.xrnwal.data.Bill
 import com.xern.xrnwal.data.BillCsv
@@ -184,11 +183,12 @@ data class BillStart(val accountId: Long?, val currency: String)
  * before one has been, the account of the one entered most recently (the highest id; not the latest
  * date, which can be next month's rent or a recurring bill), or else the first open account. In that
  * account's currency, as picking it would set, or in [base] with no account: otherwise 20 typed for
- * a US card would leave it as A$20. An account archived since is passed over.
+ * a US card would leave it as A$20. An account archived since is passed over, and so are the bills of
+ * archived ledgers.
  */
 fun Snapshot.billStart(base: String, remembered: Long? = null): BillStart {
     fun open(id: Long?) = id?.let(accountById::get)?.takeUnless { it.archived }
-    val entered = bills.filter { it.accountId != null && it.type != BillType.TRANSFER && it.recurringId == null }.maxByOrNull { it.id }
+    val entered = billsInUse.filter { it.accountId != null && it.type != BillType.TRANSFER && it.recurringId == null }.maxByOrNull { it.id }
     val account = open(remembered) ?: open(entered?.accountId) ?: accounts.firstOrNull { !it.archived }
     return BillStart(account?.id, account?.currency ?: base)
 }
@@ -228,14 +228,8 @@ fun BillEditScreen(id: Long, date: Long, initialType: Int, template: Long = 0, d
 
     var tab by remember { mutableIntStateOf(opened?.type ?: filled?.type ?: initialType) }
     var categoryId by remember { mutableStateOf(opened?.categoryId ?: filled?.categoryId) }
-    var ledgerId by remember {
-        mutableLongStateOf(
-            opened?.ledgerId
-                ?: s.activeLedger(settings).takeIf { it != ALL_LEDGERS }
-                ?: s.ledgers.firstOrNull()?.id
-                ?: 0,
-        )
-    }
+    // A new bill never starts in an archived ledger; one already in one shows it, and can be moved out.
+    var ledgerId by remember { mutableLongStateOf(opened?.ledgerId ?: s.newBillLedger(settings)) }
     val usable = s.accounts.filter { !it.archived }
     val start = remember { s.billStart(settings.baseCurrency, settings.lastAccountId) }
     var accountId by remember { mutableStateOf(if (opened != null) opened.accountId else filled?.accountId ?: start.accountId) }
@@ -631,7 +625,7 @@ fun BillEditScreen(id: Long, date: Long, initialType: Int, template: Long = 0, d
             }
         }
         if (settings.noteSuggestions && tab != BillType.TRANSFER) {
-            val notes = s.bills.asSequence()
+            val notes = s.billsInUse.asSequence()
                 .filter { it.categoryId == categoryId && it.note.isNotEmpty() }
                 .map { it.note }.distinct().take(6).toList()
             if (notes.isNotEmpty()) {
@@ -752,7 +746,7 @@ fun BillEditScreen(id: Long, date: Long, initialType: Int, template: Long = 0, d
             photo = null
             dialog = null
         }
-        "ledger" -> LedgerDialog(s.ledgers, ledgerId, allowAll = false, onDismiss = { dialog = null }) {
+        "ledger" -> LedgerDialog(s.ledgersInUse, ledgerId, allowAll = false, onDismiss = { dialog = null }) {
             ledgerId = it
             dialog = null
         }

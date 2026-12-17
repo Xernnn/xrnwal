@@ -17,13 +17,13 @@ const TODAY = dayOf(2026, 12, 17)
 const NOW = Date.UTC(2026, 11, 17, 3, 0)
 const run = (doc, edit) => applyEdit(doc, edit, NOW)
 
-test('the page reads and writes a version 4 copy, and refuses a version 5 one', () => {
-  assert.equal(VERSION, 4)
+test('the page reads and writes a version 4 copy, and refuses one newer than version 5', () => {
+  assert.equal(VERSION, 5)
   const doc = nextDoc(TODAY)
   assert.equal(readOnlyReason(doc, JSON.stringify(doc)), null)
   assert.equal(copyProblem(doc), null)
-  assert.equal(readOnlyReason({ ...doc, version: 5 }, ''), 'newer')
-  assert.equal(copyProblem({ ...doc, version: 5 }), 'This copy was made by a newer version of the app')
+  assert.equal(readOnlyReason({ ...doc, version: 6 }, ''), 'newer')
+  assert.equal(copyProblem({ ...doc, version: 6 }), 'This copy was made by a newer version of the app')
   // An edit keeps every new table as it came.
   const { doc: out } = run(doc, { kind: 'update', id: 5, changed: { note: 'Lunch' } })
   for (const key of VERSION_4_LISTS) assert.deepEqual(out[key], doc[key], key)

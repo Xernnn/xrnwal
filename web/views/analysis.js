@@ -40,7 +40,8 @@ const WIDE = typeof matchMedia === 'function' ? matchMedia('(min-width: 1280px)'
 const ui = () => uiOf('analysis', () => ({ grids: {} }))
 
 function gridState(spec, from = null) {
-  const f = { query: spec.query, minText: '', maxText: '', shown: null }
+  // Its ledger chips are the ledgers in use only: Analysis never counts an archived one (docs/archived.md).
+  const f = { query: spec.query, minText: '', maxText: '', shown: null, inUseOnly: true }
   setQuery(spec.query, f)
   return { rows: spec.rows, cols: spec.cols, measure: spec.measure, end: null, f, change: false, cell: null, focus: null, scroll: null, from }
 }

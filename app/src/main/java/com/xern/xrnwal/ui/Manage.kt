@@ -16,7 +16,10 @@ import androidx.compose.material.icons.filled.CheckBoxOutlineBlank
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -54,28 +57,45 @@ fun LedgersScreen() {
         actions = { IconButton({ nav.navigate("ledger/edit") }) { Icon(Icons.Filled.AddBox, "New ledger") } },
     ) {
         ScrollBody {
+            val inUse = s.ledgersInUse
             ReorderGrid(
-                items = s.ledgers,
+                items = inUse,
                 columns = 2,
                 keyOf = { it.id },
                 onMove = { order -> repo.save { putLedgers(order.mapIndexed { i, ledger -> ledger.copy(sort = i) }) } },
-            ) { ledger ->
-                val (icon, color) = Seed.ledgerCovers.getOrElse(ledger.cover) { Seed.ledgerCovers[0] }
-                Column(
-                    Modifier
-                        .padding(6.dp)
-                        .fillMaxWidth()
-                        .clip(CardShape)
-                        .background(Color(color))
-                        .clickable { nav.navigate("ledger/${ledger.id}") }
-                        .padding(14.dp),
-                ) {
-                    Glyph(icon, 40.dp)
-                    Text(ledger.name, Modifier.padding(top = 18.dp), color = Color.Black, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(billCount(s.bills.count { it.ledgerId == ledger.id }), color = Color.Black.copy(alpha = 0.7f), fontSize = 13.sp)
-                }
+            ) { LedgerTile(it) }
+            // Archived ones last (docs/archived.md), in an order of their own after those in use.
+            val archived = s.ledgersArchived
+            if (archived.isNotEmpty()) {
+                SectionTitle("Archived")
+                ReorderGrid(
+                    items = archived,
+                    columns = 2,
+                    keyOf = { it.id },
+                    onMove = { order -> repo.save { putLedgers(order.mapIndexed { i, ledger -> ledger.copy(sort = inUse.size + i) }) } },
+                ) { LedgerTile(it) }
             }
         }
+    }
+}
+
+@Composable
+private fun LedgerTile(ledger: Ledger) {
+    val s = snap()
+    val nav = LocalNav.current
+    val (icon, color) = Seed.ledgerCovers.getOrElse(ledger.cover) { Seed.ledgerCovers[0] }
+    Column(
+        Modifier
+            .padding(6.dp)
+            .fillMaxWidth()
+            .clip(CardShape)
+            .background(Color(color))
+            .clickable { nav.navigate("ledger/${ledger.id}") }
+            .padding(14.dp),
+    ) {
+        Glyph(icon, 40.dp)
+        Text(ledger.name, Modifier.padding(top = 18.dp), color = Color.Black, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(billCount(s.bills.count { it.ledgerId == ledger.id }), color = Color.Black.copy(alpha = 0.7f), fontSize = 13.sp)
     }
 }
 
@@ -137,6 +157,7 @@ fun LedgerDetailScreen(id: Long) {
     val context = LocalContext.current
     val ledger = s.ledgerById[id]
     var confirm by remember { mutableStateOf(false) }
+    var menu by remember { mutableStateOf(false) }
     if (ledger == null) {
         Page("Ledger") { EmptyNote("This ledger no longer exists") }
         return
@@ -146,11 +167,26 @@ fun LedgerDetailScreen(id: Long) {
     Page(
         ledger.name,
         actions = {
-            IconButton({
-                if (s.canDeleteLedger(id)) confirm = true
-                else Toast.makeText(context, "The last ledger can't be deleted", Toast.LENGTH_SHORT).show()
-            }) { Icon(Icons.Filled.Delete, "Delete ledger", tint = Color(0xFFFF3B30)) }
             IconButton({ nav.navigate("ledger/edit?id=$id") }) { Icon(Icons.Filled.Edit, "Edit ledger") }
+            Box {
+                IconButton({ menu = true }) { Icon(Icons.Filled.MoreVert, "More") }
+                DropdownMenu(menu, { menu = false }) {
+                    // The last ledger in use stays in use (docs/archived.md): new bills start in one.
+                    DropdownMenuItem(
+                        { Text(if (ledger.archived) "Unarchive" else "Archive") },
+                        {
+                            menu = false
+                            repo.archiveLedger(ledger, !ledger.archived)
+                        },
+                        enabled = ledger.archived || s.canArchiveLedger(id),
+                    )
+                    DropdownMenuItem({ Text("Delete", color = Color(0xFFFF3B30)) }, {
+                        menu = false
+                        if (s.canDeleteLedger(id)) confirm = true
+                        else Toast.makeText(context, "The last ledger can't be deleted", Toast.LENGTH_SHORT).show()
+                    })
+                }
+            }
         },
     ) {
         ScrollBody {

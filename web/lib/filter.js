@@ -48,8 +48,8 @@ export function matchesQuery(w, bill, terms) {
 }
 
 /**
- * The bills [q] keeps, newest first (BillQuery.apply): every bill of every ledger, future ones too.
- * A category takes its subcategories with it; an account matches either side of a transfer; tags
+ * The bills [q] keeps, newest first (BillQuery.apply): every bill of every ledger in use, future ones
+ * too, or of the ledgers chosen, archived or not (docs/archived.md). A category takes its subcategories with it; an account matches either side of a transfer; tags
  * match any one; the amount is the bill's in the base currency, both ends counted; the days are the
  * bills' own.
  */
@@ -63,7 +63,7 @@ export function applyQuery(w, q) {
   const accounts = new Set(q.accounts)
   const tags = new Set(q.tags)
   const taxKinds = new Set(q.taxKinds ?? []) // tax labels (docs/next.md part 4): a bill with one of them
-  return w.bills.filter(b => {
+  return (ledgers.size ? w.bills : w.billsInUse).filter(b => {
     if (types.size && !types.has(b.type)) return false
     // A split bill is found by any of its parts' categories.
     if (cats.size && !cats.has(b.categoryId) && !w.partsOf(b.id).some(([id]) => cats.has(id))) return false

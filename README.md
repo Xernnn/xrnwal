@@ -10,7 +10,7 @@ Your data lives on the phone. Only two things use the network: the sync, if you 
 the exchange-rate refresh, which sends the base currency code and runs only when you press the
 refresh button.
 
-Kotlin and Jetpack Compose, with Room for storage. Minimum Android 8.0. Version 2.0.0 (build 31).
+Kotlin and Jetpack Compose, with Room for storage. Minimum Android 8.0. Version 2.1.0 (build 32).
 Laid out and working like the money app it replaced, in its own code and with its own artwork; see
 [where it differs](#where-it-differs-from-money-manager). It was called xrnwallet
 (`com.xern.xrnwallet`) until 0.6.0; its backup files restore as they are.
@@ -184,7 +184,7 @@ Every change writes the whole copy as the phone does, never over a newer one: wh
 first, the page does the same change to the phone's copy instead. The phone then takes the page's
 copy without asking. A copy from a newer app is shown but not written. The page signs in with the
 sync login (a cookie the other home-server pages share) or, in the xrnhub window, with the window's
-device login. It never records a recurring bill by itself; the phone does that. Version 0.3.0.
+device login. It never records a recurring bill by itself; the phone does that. Version 0.4.0.
 
 ```sh
 node --test web/test/*.test.mjs        # the page's figures and edits, and its writes to a real server

@@ -19,8 +19,10 @@ Standard library only, plus `bcrypt` to read the htpasswd file the xrn sync serv
                               Logged as the changes it makes to the copy it replaces
     POST /changes             {"base", "tag", "changes", "copyVersion"}: only what a device
                               changed, merged into the newest copy; 200 {"version", "tag",
-                              "applied", "gone", "others"}, 409 with no copy here, 410 when the
-                              log doesn't reach back to base (the device reads /state)
+                              "applied", "gone", "others"}, 409 with no copy here or from an
+                              app older than it (a copyVersion below the copy's version 4 or
+                              later), 410 when the log doesn't reach back to base (the device
+                              reads /state)
     GET  /changes?after=<version>&tag=<tag>&wait=<seconds>
                               the changes after that version, as soon as there are any, waiting
                               up to 25 s: 200 {"version", "tag", "changes"}, 204 when none came,
@@ -1387,9 +1389,11 @@ def diff(old, new, at):
 
 
 def older_app(held, sent):
-    """Whether a whole copy comes from an app older than copy version 4 to go over one that is."""
+    """Whether [sent], a whole copy or the copyVersion of a device's changes, comes from an app older
+    than the copy [held], once that is version 4 or later. Such an app drops what it doesn't know as
+    it writes (version 4's tables, version 5's archived ledgers) and misreads the copy meanwhile."""
     def version(doc):
-        v = doc.get("version") if isinstance(doc, dict) else None
+        v = doc.get("version") if isinstance(doc, dict) else doc
         return v if type(v) is int else 0
     return version(held) >= 4 and version(sent) < version(held)
 
@@ -1624,6 +1628,11 @@ def apply_changes(user, base, tag, checked, device, copy_version=None):
         data = cur.get("data")
         if not isinstance(data, dict):
             raise Refused(409, "the copy here can't be changed row by row; send a whole copy")
+        if copy_version is not None and older_app(data, copy_version):
+            # As for a whole copy: a 2.0 phone (copy version 4) reads a version 5 copy's ledgers
+            # without `archived`, so it would record bills for an archived ledger's rules and move
+            # bills into one. Nothing of it is kept; its changes wait on it until it is updated.
+            raise Refused(409, "the copy here was made by a newer version of the app: update this one")
         log = change_log(user)
         log.align(cur)
         if base is None:
@@ -2473,9 +2482,9 @@ class Handler(BaseHTTPRequestHandler):
             if want != "*" and stale:
                 return self.send(412, "changed since you read it", headers=doc_headers(cur))
             if older_app(cur.get("data"), data):
-                # An app from before copy version 4 drops the tables it doesn't know as it writes,
-                # so its copy would take the holdings, shares and the rest away: refused, even
-                # with If-Match: *. It says so, and the phone keeps its own copy as it was.
+                # An app older than the copy drops the tables and fields it doesn't know as it
+                # writes, so its copy would take the holdings, shares, archived ledgers and the rest
+                # away: refused, even with If-Match: *. It says so, and the phone keeps its own copy.
                 return self.send(409, "the copy here was made by a newer version of the app: update this one",
                                  headers=doc_headers(cur))
             keep_old(user, cur)

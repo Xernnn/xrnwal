@@ -108,7 +108,7 @@ test('a file the page wrote reads back as the same bills, and imports as them', 
   const back = new Wallet(doc)
   // Written again, the imported wallet gives the same file: dates, amounts, rates, names, tags and all.
   assert.equal(writeBills(back, everything(back)), text)
-  assert.deepEqual(withoutIds(doc.ledgers), [{ name: 'Daily', cover: 0, currency: 'AUD', sort: 0 }])
+  assert.deepEqual(withoutIds(doc.ledgers), [{ name: 'Daily', cover: 0, currency: 'AUD', sort: 0, archived: false }])
   assert.ok(isNewId(doc.ledgers[0].id))
   assert.equal(doc.accounts.find(a => a.name === 'Dong wallet').currency, 'VND', 'every bill of it in dong')
   assert.equal(doc.accounts.find(a => a.name === 'Everyday').currency, 'AUD')
@@ -166,7 +166,7 @@ test('import makes the ledgers, accounts, categories, tags and rates it has not 
   assert.equal(added[0].accountId, 1)
   assert.equal(out.categories.find(c => c.id === added[0].categoryId).name, 'Bakery')
   assert.equal(out.categories.find(c => c.id === added[0].categoryId).parentId, 1, 'under the Food it had')
-  assert.deepEqual(withoutIds(out.ledgers.slice(before.ledgers)), [{ name: 'General', cover: 0, currency: 'AUD', sort: 0 }], 'daily and Trip were there')
+  assert.deepEqual(withoutIds(out.ledgers.slice(before.ledgers)), [{ name: 'General', cover: 0, currency: 'AUD', sort: 0, archived: false }], 'daily and Trip were there')
   assert.equal(added[1].ledgerId, 2)
   // Card US's bills are in dollars and yen: not one currency, so the base.
   assert.deepEqual(withoutIds(out.accounts.slice(before.accounts)), [

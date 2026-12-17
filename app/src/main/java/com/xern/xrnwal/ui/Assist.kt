@@ -383,13 +383,17 @@ data class BillQuery(
 ) {
     private fun expanded(s: Snapshot): Set<Long> = categories + s.categories.filter { it.parentId in categories }.map { it.id }
 
-    fun apply(s: Snapshot): List<Bill> {
+    /**
+     * The bills it finds. With no ledger picked, those of every ledger in use, or with [archived] every
+     * ledger's, as Export Data writes them all; with ledgers picked, theirs, archived or not (docs/archived.md).
+     */
+    fun apply(s: Snapshot, archived: Boolean = false): List<Bill> {
         val terms = searchTerms(text)
         val expanded = expanded(s)
         return s.bills.filter { bill ->
             (types.isEmpty() || bill.type.toLong() in types) &&
                 (expanded.isEmpty() || bill.categoryId in expanded || s.partsOf(bill.id).any { it.categoryId in expanded }) &&
-                (ledgers.isEmpty() || bill.ledgerId in ledgers) &&
+                (if (ledgers.isEmpty()) archived || !s.isArchived(bill.ledgerId) else bill.ledgerId in ledgers) &&
                 (accounts.isEmpty() || bill.accountId in accounts || bill.toAccountId in accounts) &&
                 (tags.isEmpty() || s.tagIdsOf(bill.id).any { it in tags }) &&
                 (taxKinds.isEmpty() || bill.taxId in taxKinds) &&
@@ -499,7 +503,12 @@ private fun DropPanel(open: String?, query: BillQuery, onClose: () -> Unit, onCh
             query.categories,
             onClose,
         ) { onChange(query.copy(categories = it)) }
-        "ledger" -> FilterPanel(s.ledgers.map { it.id to it.name }, query.ledgers, onClose) { onChange(query.copy(ledgers = it)) }
+        "ledger" -> FilterPanel(
+            s.ledgersInUse.map { it.id to it.name },
+            query.ledgers,
+            onClose,
+            archived = s.ledgersArchived.map { it.id to it.name },
+        ) { onChange(query.copy(ledgers = it)) }
         "account" -> FilterPanel(s.accounts.map { it.id to it.name.trim() }, query.accounts, onClose) { onChange(query.copy(accounts = it)) }
         "tags" -> FilterPanel(s.tags.map { it.id to it.name }, query.tags, onClose) { onChange(query.copy(tags = it)) }
         "tax" -> FilterPanel(s.taxKinds.sortedWith(compareBy({ it.sort }, { it.id })).map { it.id to it.name }, query.taxKinds, onClose) {
@@ -508,36 +517,23 @@ private fun DropPanel(open: String?, query: BillQuery, onClose: () -> Unit, onCh
     }
 }
 
+/** The choices of a chip, four to a row, and [archived] ones (archived ledgers) last, under Archived. */
 @Composable
-private fun FilterPanel(options: List<Pair<Long, String>>, chosen: Set<Long>, onClose: () -> Unit, onDone: (Set<Long>) -> Unit) {
-    var picked by remember(options) { mutableStateOf(chosen) }
+private fun FilterPanel(
+    options: List<Pair<Long, String>>,
+    chosen: Set<Long>,
+    onClose: () -> Unit,
+    archived: List<Pair<Long, String>> = emptyList(),
+    onDone: (Set<Long>) -> Unit,
+) {
+    var picked by remember(options, archived) { mutableStateOf(chosen) }
     Panel(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
         Column(Modifier.padding(12.dp)) {
             Column(Modifier.heightIn(max = 300.dp).verticalScroll(rememberScrollState())) {
-                options.chunked(4).forEach { row ->
-                    Row(Modifier.fillMaxWidth()) {
-                        row.forEach { (id, name) ->
-                            val on = id in picked
-                            Box(
-                                Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(if (on) MaterialTheme.colorScheme.primary else Color.Transparent)
-                                    .clickable { picked = if (on) picked - id else picked + id }
-                                    .padding(horizontal = 4.dp, vertical = 10.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    name,
-                                    color = if (on) Color.Black else MaterialTheme.colorScheme.onSurface,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    textAlign = TextAlign.Center,
-                                    maxLines = 2,
-                                )
-                            }
-                        }
-                        repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
-                    }
+                FilterGrid(options, picked) { picked = it }
+                if (archived.isNotEmpty()) {
+                    Muted("Archived", Modifier.padding(start = 4.dp, top = 10.dp, bottom = 4.dp))
+                    FilterGrid(archived, picked) { picked = it }
                 }
             }
             Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -550,6 +546,35 @@ private fun FilterPanel(options: List<Pair<Long, String>>, chosen: Set<Long>, on
                     onClose()
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun FilterGrid(options: List<Pair<Long, String>>, picked: Set<Long>, onPick: (Set<Long>) -> Unit) {
+    options.chunked(4).forEach { row ->
+        Row(Modifier.fillMaxWidth()) {
+            row.forEach { (id, name) ->
+                val on = id in picked
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (on) MaterialTheme.colorScheme.primary else Color.Transparent)
+                        .clickable { onPick(if (on) picked - id else picked + id) }
+                        .padding(horizontal = 4.dp, vertical = 10.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        name,
+                        color = if (on) Color.Black else MaterialTheme.colorScheme.onSurface,
+                        style = MaterialTheme.typography.bodyMedium,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                    )
+                }
+            }
+            repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
         }
     }
 }
@@ -680,7 +705,8 @@ fun ExportScreen() {
         mutableStateOf(BillQuery(start = s.bills.lastOrNull()?.date ?: LocalDate.now(), end = LocalDate.now()))
     }
     var open by remember { mutableStateOf<String?>(null) }
-    val bills = remember(s, query) { query.apply(s).reversed() }
+    // "All" here is every ledger, archived ones too: an export is the record, not a figure.
+    val bills = remember(s, query) { query.apply(s, archived = true).reversed() }
     fun label(chosen: Set<Long>, names: Map<Long, String>) = when {
         chosen.isEmpty() -> "All"
         chosen.size == 1 -> names[chosen.first()].orEmpty()

@@ -62,7 +62,6 @@ import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavType
 import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
-import com.xern.xrnwal.data.ALL_LEDGERS
 import com.xern.xrnwal.data.BillCsv
 import com.xern.xrnwal.data.Holding
 import com.xern.xrnwal.data.HoldingBook
@@ -76,6 +75,7 @@ import com.xern.xrnwal.data.holdingBook
 import com.xern.xrnwal.data.lotAccountId
 import com.xern.xrnwal.data.lotBill
 import com.xern.xrnwal.data.lotOfBill
+import com.xern.xrnwal.data.newBillLedger
 import com.xern.xrnwal.domain.Calculator
 import com.xern.xrnwal.domain.Dates
 import com.xern.xrnwal.domain.Money
@@ -666,7 +666,7 @@ fun LotEditScreen(holdingId: Long, lotId: Long, startSale: Boolean) {
                 // The bill it had keeps its time of day; a new one takes now's, on the lot's day.
                 val atMillis = if (before != null && before.date == day) before.atMillis
                 else BillCsv.millisOf(day.atTime(before?.dateTime?.toLocalTime() ?: LocalTime.now()))
-                val ledgerId = s.activeLedger(settings).takeIf { it != ALL_LEDGERS } ?: s.ledgers.firstOrNull()?.id ?: 0
+                val ledgerId = s.newBillLedger(settings)
                 saving = true
                 scope.launch {
                     // Its bill at the lot day's rate, as a bill's editor gives it (data/Rates.kt billRate).

@@ -10,7 +10,7 @@ import { today as todayHere } from './lib/periods.js'
 import { ALL_LEDGERS, argb, TRANSFER, Wallet } from './lib/wallet.js'
 import { toast } from './ui.js'
 
-export const VERSION = '0.3.0'
+export const VERSION = '0.4.0'
 export const ACCENTS = ['#FFD633', '#4F9DFF', '#4CD08A', '#FF7EB6', '#FF9F45']
 export const ACCENT_NAMES = ['Yellow', 'Blue', 'Green', 'Pink', 'Orange']
 export const LEDGER_COVERS = ['📒', '⛄', '🌿', '🌸', '🌊', '🌙']
@@ -219,11 +219,14 @@ export const arrows = settings => ({ expense: settings.arrowsReversed ? '↓' : 
 
 export const ledgerCover = ledger => (ledger ? LEDGER_COVERS[ledger.cover] ?? LEDGER_COVERS[0] : '📚')
 
-/** The ledger Home shows: the one picked on this page, else the one the phone last showed. */
+/**
+ * The ledger Home shows: the one picked on this page, else the one the phone last showed. One archived
+ * since is All ledgers, as one deleted is (docs/archived.md).
+ */
 export function shownLedger() {
   const w = S.wallet
   const picked = S.ui.home?.ledger ?? null
-  if (picked !== null && (picked === ALL_LEDGERS || w.ledgerById.has(picked))) return picked
+  if (picked !== null && (picked === ALL_LEDGERS || w.ledgerInUse(picked))) return picked
   return w.homeLedger()
 }
 

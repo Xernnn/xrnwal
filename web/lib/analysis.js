@@ -146,8 +146,8 @@ export function columnsOf(kind, { end = null, query = null, today, rules, since 
   return kept.length ? kept : columns
 }
 
-/** The day of the wallet's first bill, or null. */
-export const firstBillDay = w => (w.bills.length ? billDay(w.bills.at(-1)) : null)
+/** The day of the first bill of the ledgers in use, or null. */
+export const firstBillDay = w => (w.billsInUse.length ? billDay(w.billsInUse.at(-1)) : null)
 
 // ---- rows -------------------------------------------------------------------------------------------
 
@@ -236,7 +236,7 @@ export function measureOf(acc, measure) {
 
 /** The bills a grid counts: what [query] keeps, as Reports counts them (future ones only with Include future bills on). */
 export function gridBills(w, query, today) {
-  return w.counted(applyQuery(w, query ?? emptyQuery()), today)
+  return w.counted(applyQuery(w, query ?? emptyQuery()).filter(b => !w.archivedIds.has(b.ledgerId)), today)
 }
 
 /**

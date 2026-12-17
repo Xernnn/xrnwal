@@ -158,10 +158,18 @@ export class Wallet {
     this.format = moneyFormat(this.settings.separators, this.settings.decimals)
 
     this.ledgerById = new Map(this.ledgers.map(l => [l.id, l]))
+    // Archived ledgers (docs/archived.md): kept for the record, their bills and rules counted nowhere
+    // but on their own page. Balances still count every bill ([bills]); the figures, lists and pickers
+    // read the ledgers in use and their bills and rules ([billsInUse], [rulesInUse]).
+    this.archivedIds = new Set(this.ledgers.filter(l => l.archived === true).map(l => l.id))
+    this.ledgersInUse = this.ledgers.filter(l => !this.archivedIds.has(l.id))
+    this.archivedLedgers = this.ledgers.filter(l => this.archivedIds.has(l.id))
     this.accountById = new Map(this.accounts.map(a => [a.id, a]))
     this.categoryById = new Map(this.categories.map(c => [c.id, c]))
     this.tagById = new Map(this.tags.map(t => [t.id, t]))
     this.billById = new Map(this.bills.map(b => [b.id, b]))
+    this.billsInUse = this.bills.filter(b => !this.archivedIds.has(b.ledgerId))
+    this.rulesInUse = this.recurring.filter(r => !this.archivedIds.has(r.ledgerId))
     this.planById = new Map(this.plans.map(p => [p.id, p]))
     this.ruleById = new Map(this.recurring.map(r => [r.id, r]))
     this.rateByCode = new Map(this.rates.map(r => [r.code, r.rate]))
@@ -183,7 +191,7 @@ export class Wallet {
    */
   withOnly({ bills = this.bills, adjustments = this.adjustments, deposits = this.deposits } = {}) {
     const w = Object.create(Wallet.prototype)
-    Object.assign(w, this, { bills, adjustments, deposits })
+    Object.assign(w, this, { bills, billsInUse: bills.filter(b => !this.archivedIds.has(b.ledgerId)), adjustments, deposits })
     return w
   }
 
@@ -234,20 +242,29 @@ export class Wallet {
     return (c.parentId !== null && this.categoryById.get(c.parentId)) || c
   }
 
-  /** Home's ledger: the one the phone last showed (homeLedger), or every ledger. */
+  /** Whether ledger [id] is here and not archived. */
+  ledgerInUse(id) {
+    return this.ledgerById.has(id) && !this.archivedIds.has(id)
+  }
+
+  /**
+   * Home's ledger: the one the phone last showed (homeLedger), or every ledger in use. One deleted or
+   * archived since is every ledger in use.
+   */
   homeLedger() {
     const id = this.settings.homeLedger
-    return id !== ALL_LEDGERS && this.ledgerById.has(id) ? id : ALL_LEDGERS
+    return id !== ALL_LEDGERS && this.ledgerInUse(id) ? id : ALL_LEDGERS
   }
 
+  /** The bills of [ledgerId]; every ledger's in use for All ledgers. */
   inLedger(ledgerId) {
-    return ledgerId === ALL_LEDGERS ? this.bills : this.bills.filter(b => b.ledgerId === ledgerId)
+    return ledgerId === ALL_LEDGERS ? this.billsInUse : this.bills.filter(b => b.ledgerId === ledgerId)
   }
 
-  /** The ledger a new bill goes in: the one shown, else the first. */
+  /** The ledger a new bill goes in: the one shown, else the first; never an archived one. */
   newBillLedger(shown) {
-    if (shown !== ALL_LEDGERS && this.ledgerById.has(shown)) return shown
-    return this.ledgers[0]?.id ?? 0
+    if (shown !== ALL_LEDGERS && this.ledgerInUse(shown)) return shown
+    return this.ledgersInUse[0]?.id ?? 0
   }
 
   /** The currencies a bill may be in: the base, then those with a rate. */
@@ -262,7 +279,7 @@ export class Wallet {
       return a && !a.archived ? a : null
     }
     let entered = null
-    for (const b of this.bills) {
+    for (const b of this.billsInUse) {
       if (b.accountId !== null && b.type !== TRANSFER && b.recurringId === null && (!entered || b.id > entered.id)) entered = b
     }
     const account = open(this.settings.lastAccountId) ?? open(entered?.accountId) ?? this.accounts.find(a => !a.archived) ?? null
@@ -467,11 +484,14 @@ export class Wallet {
     return { range, ...t, balance, days: days.map(day => ({ day, bills: byDay.get(day) ?? [], ...totals(byDay.get(day) ?? []) })) }
   }
 
-  /** Spending against [budgetCents] in month [ym] (Stats.budget), for one category or all. */
+  /**
+   * Spending against [budgetCents] in month [ym] (Stats.budget), for one category or all: the
+   * ledgers in use, an archived ledger's bills never, counted in the budget or not.
+   */
   budget(ym, today, budgetCents, categoryId = null) {
     const range = monthRange(ym, this.rules)
     let spent = 0
-    for (const b of this.bills) {
+    for (const b of this.billsInUse) {
       if (b.type !== EXPENSE || !b.inBudget) continue
       const day = billDay(b)
       if (!inRange(day, range) || (!this.settings.includeFuture && day > today)) continue
@@ -494,7 +514,7 @@ export class Wallet {
     if (from === null || ym <= from) return 0
     const range = { start: monthRange(from, this.rules).start, end: monthRange(ym - 1, this.rules).end }
     let spent = 0
-    for (const b of this.bills) {
+    for (const b of this.billsInUse) {
       if (b.type !== EXPENSE || !b.inBudget) continue
       const day = billDay(b)
       if (!inRange(day, range) || (!this.settings.includeFuture && day > today)) continue
@@ -521,10 +541,13 @@ export class Wallet {
     }))
   }
 
-  /** Reports' bills for month [ym]: every ledger, or those of [ledgers], counted as Home counts. */
+  /**
+   * Reports' bills for month [ym]: every ledger in use, or those of [ledgers], archived or not,
+   * counted as Home counts.
+   */
   reportBills(ym, today, ledgers = []) {
     const range = monthRange(ym, this.rules)
-    const picked = ledgers.length ? this.bills.filter(b => ledgers.includes(b.ledgerId)) : this.bills
+    const picked = ledgers.length ? this.bills.filter(b => ledgers.includes(b.ledgerId)) : this.billsInUse
     return this.counted(picked, today).filter(b => inRange(billDay(b), range))
   }
 
@@ -566,11 +589,11 @@ export class Wallet {
 
   // ---- search ----
 
-  /** The bills any of the words in [text] hits: category, its parent, note, tags or amount. */
+  /** The bills of the ledgers in use any of the words in [text] hits: category, its parent, note, tags or amount. */
   search(text) {
     const terms = searchTerms(text)
     if (!terms.length) return []
-    return this.bills.filter(b => {
+    return this.billsInUse.filter(b => {
       const amount = fromCents(b.amountCents).stripped().plain()
       const hay = [this.categoryLabel(b.categoryId), this.topCategory(b.categoryId)?.name ?? '', b.note, ...this.tagsOf(b.id).map(t => t.name), amount, amount.replace('.', ',')]
         .map(s => s.toLowerCase())

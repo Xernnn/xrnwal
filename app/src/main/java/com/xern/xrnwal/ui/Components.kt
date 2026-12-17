@@ -98,6 +98,7 @@ import com.xern.xrnwal.data.BillType
 import com.xern.xrnwal.data.Repository
 import com.xern.xrnwal.data.Snapshot
 import com.xern.xrnwal.data.lotOfBill
+import com.xern.xrnwal.data.newBillLedger
 import com.xern.xrnwal.data.totals
 import com.xern.xrnwal.domain.Dates
 import java.time.LocalDate
@@ -667,7 +668,7 @@ class BillUndo(private val repo: Repository, private val scope: CoroutineScope) 
     fun copyToToday(bill: Bill, tagIds: List<Long>) {
         scope.launch {
             val s = repo.snapshot.value
-            val copy = s.againToday(bill, System.currentTimeMillis())
+            val copy = s.againToday(bill, System.currentTimeMillis(), s.newBillLedger(repo.store.settings.value))
             val id = repo.saveBill(copy, tagIds, s.partsOf(bill.id), s.sharesOf(bill.id))
             repo.store.update { it.recorded(copy, new = true) }
             offer("Added again for today") { repo.deleteBill(id) }

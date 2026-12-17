@@ -13,7 +13,7 @@ import { TRANSFER, Wallet, billOf } from './wallet.js'
 export { EditProblem, PROBLEMS }
 
 /** The newest copy format the page understands, as the phone's BACKUP_VERSION. */
-export const VERSION = 4
+export const VERSION = 5
 
 /** The lists copy version 4 added (docs/next.md, "New data"), each a table of the phone's. */
 export const VERSION_4_LISTS = ['billParts', 'billShares', 'holdings', 'lots', 'valuations', 'prices', 'subscriptions', 'taxKinds', 'views']
@@ -33,6 +33,21 @@ export function usesVersion4(doc) {
   if (has('bills', b => b.taxId != null) || has('categories', c => c.taxId != null) || has('accounts', a => a.kind === 2)) return true
   const s = settingsOf(doc)
   return VERSION_4_SETTINGS.some(k => k in s)
+}
+
+/**
+ * Whether [doc] holds what only copy version 5 has: an archived ledger (docs/archived.md). A phone
+ * from before it would read that ledger as in use and write it back without the field, so the page
+ * marks such a copy 5, which that phone refuses. A ledger written `archived: false` loses nothing
+ * there, and leaves the copy as it was.
+ */
+export function usesVersion5(doc) {
+  return Array.isArray(doc.ledgers) && doc.ledgers.some(l => l && l.archived === true)
+}
+
+/** The oldest copy version that holds what [doc] holds, or null for any. */
+export function neededVersion(doc) {
+  return usesVersion5(doc) ? 5 : usesVersion4(doc) ? 4 : null
 }
 
 /**
@@ -141,13 +156,15 @@ const copyOf = doc => JSON.parse(JSON.stringify(doc))
  * delete, with the bill's billParts and billShares rows as they were), {kind:
  * 'batch', edits} (each in turn, all or nothing), or a kind registered in lib/edits.js. The bills stay
  * in id order and the bill tags in bill then tag order, as the phone writes them; every other row and
- * key is left as it was. A copy marked older than version 4 that comes to hold what only version 4 has
- * ([usesVersion4]) is marked 4. Returns {doc, id}: the id of the row made or changed (a batch's last).
+ * key is left as it was. A copy marked older than what it comes to hold is marked the version that
+ * holds it ([neededVersion]): 4 for what only version 4 has ([usesVersion4]), 5 for an archived ledger
+ * ([usesVersion5]); never lower. Returns {doc, id}: the id of the row made or changed (a batch's last).
  */
 export function applyEdit(doc, edit, now = Date.now()) {
   const out = copyOf(doc)
   const id = doEdit(out, edit, now)
-  if ((out.version ?? 3) < VERSION && usesVersion4(out)) out.version = VERSION
+  const needed = neededVersion(out)
+  if (needed !== null && (out.version ?? 3) < needed) out.version = needed
   return { doc: out, id }
 }
 

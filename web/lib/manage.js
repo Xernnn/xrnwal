@@ -89,10 +89,18 @@ export function amountIn(text, currency, format = moneyFormat()) {
 // ---- ledgers ----------------------------------------------------------------------------------
 
 /**
- * Whether ledger [id] may be deleted: any but the last (Snapshot.canDeleteLedger). With none left, a
- * bill saved went into ledger 0, counted under All ledgers but shown in none.
+ * Whether ledger [id] may be deleted: any but the last (Snapshot.canDeleteLedger), nor the last in use
+ * while archived ones stay (docs/archived.md). With none left, a bill saved went into ledger 0, counted
+ * under All ledgers but shown in none; with only archived ones, a new bill would have none to start in.
  */
-export const canDeleteLedger = (wallet, id) => wallet.ledgerById.has(id) && wallet.ledgers.length > 1
+export const canDeleteLedger = (wallet, id) =>
+  wallet.ledgerById.has(id) && wallet.ledgers.length > 1 && (wallet.archivedIds.has(id) || wallet.ledgersInUse.length > 1)
+
+/**
+ * Whether ledger [id] may be archived (docs/archived.md): one in use, while another is in use too, so a
+ * new bill always has a ledger in use to start in.
+ */
+export const canArchiveLedger = (wallet, id) => wallet.ledgerInUse(id) && wallet.ledgersInUse.length > 1
 
 /** A ledger's page's figures (LedgerDetailScreen): Expenses, Income, Balance and its bills. */
 export function ledgerFigures(wallet, id) {

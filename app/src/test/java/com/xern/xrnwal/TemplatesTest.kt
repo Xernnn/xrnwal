@@ -134,9 +134,9 @@ class TemplatesTest {
         val text = json.encodeToString(backup(listOf(template)))
         assertTrue("\"templates\":[" in text)
         assertEquals(listOf(template), BackupReader.read(text).templates)
-        // Templates raised no version (4 came with docs/next.md's "New data"): older apps read past a key
-        // they lack, as this one does.
-        assertEquals(4, BACKUP_VERSION)
+        // Templates raised no version (4 came with docs/next.md's "New data", 5 with archived ledgers):
+        // older apps read past a key they lack, as this one does.
+        assertEquals(5, BACKUP_VERSION)
         val unknown = text.replace("\"templates\":", "\"somethingNewer\":")
         assertEquals(emptyList<BillTemplate>(), BackupReader.read(unknown).templates)
         // A copy edited by hand with a type past the page's tabs is refused, as other values out of range are.

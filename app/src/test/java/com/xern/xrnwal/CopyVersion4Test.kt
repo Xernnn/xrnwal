@@ -49,7 +49,9 @@ class CopyVersion4Test {
     private val shares = Holding(id = 5_000_000_001, name = "Index fund", kind = HoldingKind.SHARES, symbol = "VAS.AX")
     private val house = Holding(id = 5_000_000_002, name = "Flat", kind = HoldingKind.PROPERTY)
 
+    /** A copy as an app of copy version 4 wrote it. */
     private fun full(settings: Settings = Settings()) = Backup(
+        version = 4,
         settings = json.encodeToString(settings),
         ledgers = listOf(Ledger(id = 1, name = "Daily")),
         accounts = listOf(Account(id = 1, name = "Everyday")) + people,
@@ -87,7 +89,7 @@ class CopyVersion4Test {
 
     @Test
     fun aVersion4CopyKeepsEveryNewTableColumnAndSetting() {
-        assertEquals(4, BACKUP_VERSION)
+        assertTrue(BACKUP_VERSION >= 4)
         val settings = Settings(fyStartMonth = 1, ratesAuto = false, ratesManual = "USD,VND")
         val written = full(settings)
         val read = BackupReader.read(text(written))
@@ -153,8 +155,8 @@ class CopyVersion4Test {
     }
 
     @Test
-    fun aVersion5CopyIsRefused() {
-        val newer = text(full()).replaceFirst("\"version\":4", "\"version\":5")
+    fun aCopyFromANewerAppIsRefused() {
+        val newer = text(full()).replaceFirst("\"version\":4", "\"version\":${BACKUP_VERSION + 1}")
         assertEquals("it was made by a newer version of the app", refusal(newer))
     }
 

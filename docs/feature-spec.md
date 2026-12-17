@@ -28,7 +28,8 @@ twice.
 ## Home
 
 - Top bar: ledger chip, period picker, search, calendar.
-- Ledger switcher: every ledger plus **All ledgers**; + creates a ledger.
+- Ledger switcher: every ledger in use plus **All ledgers** (those ledgers); + creates a ledger.
+  Archived ledgers are left out (docs/archived.md).
 - Period picker (shared): drops from just under the title. Month shows month names with the current
   month outlined and empty months faint, and This month jumps back. Week lists week numbers with their
   dates beside them ("Week 45  Nov 2 - 8"), oldest first, opening on the chosen week. Year lists years
@@ -248,8 +249,10 @@ have no bill it offers to add just those, and if none do it offers to record the
 
 ### My Ledgers
 
-Cover, name, currency. Detail: Expenses, Income, Balance, Bills, history; delete, edit. Long press
-reorders. The last ledger can't be deleted: a bill needs a ledger to be in.
+Cover, name, currency. Detail: Expenses, Income, Balance, Bills, history; delete, edit, Archive or
+Unarchive. Long press reorders. Archived ledgers come last, under Archived, and count nowhere but
+their own page (docs/archived.md). The last ledger in use can't be archived or deleted: a new bill
+needs a ledger to be in.
 
 ### Category
 
@@ -434,8 +437,9 @@ A backup is one JSON file holding every table, the settings and the attached pho
 stored at most 1600 pixels on the long edge, turned upright, so a backup stays a sensible size.
 Restoring replaces everything, and the file is fully read before anything is removed.
 
-Backups and the server's copy are the same document, at copy version 4 since database version 9
-(`docs/next.md`, "New data"). Version 4 adds:
+Backups and the server's copy are the same document, at copy version 5 since database version 10
+(version 4 since database version 9, `docs/next.md`, "New data"). Version 5 adds `archived` on
+ledgers (docs/archived.md), false when missing. Version 4 adds:
 
 - The lists `billParts`, `billShares`, `holdings`, `lots`, `valuations`, `prices`, `subscriptions`,
   `taxKinds` and `views`, always written, empty or not, each in a fixed order: by id, by code, or by
@@ -449,7 +453,7 @@ Backups and the server's copy are the same document, at copy version 4 since dat
   one past the last id given when that isn't above it. It is never below 2^32, so it never meets an
   id counted up from 1 before version 4, even on a device whose clock is wrong; existing ids stay.
 
-The phone reads copies of versions 1 to 4 and refuses a newer one. It also refuses a version 4 copy
+The phone reads copies of versions 1 to 5 and refuses a newer one. It also refuses a version 4 copy
 with a holding of a kind it lacks, a lot whose units or day it can't read, a value or price on no
 calendar day, a price that isn't positive, or a subscription of a cadence or status it lacks. A
 part or share whose bill isn't there is kept as it is. The phone's list of changes not yet sent
@@ -457,8 +461,11 @@ part or share whose bill isn't there is kept as it is. The phone's list of chang
 
 The server refuses (409) a whole copy older than version 4 sent over a copy of version 4 or later,
 even with `If-Match: *`: an app from before it drops the new tables as it writes, so a copy from
-that phone would take them away. Such an app says the server refused and changes
-nothing on the phone.
+that phone would take them away. Over a copy of version 4 or later it refuses, the same way, any
+whole copy of a version below the copy's, and changes whose `copyVersion` is below it (Sending
+changes): a 2.0 phone (version 4) can't write over a version 5 copy (docs/archived.md), whole or
+change by change. Such an app says the server refused and changes nothing on the phone; its
+changes wait until it is updated.
 
 ## Sync
 
@@ -556,6 +563,9 @@ characters at most): the phone sends its name, the page `Laptop`, and the server
 - `base` is the version the device's copy is at, and `tag` that version's tag. Send the tag: it is
   how a server put back from a backup, whose numbers start again, is told apart. `copyVersion`
   (optional) is the copy format the device writes; it can only raise the copy's `version` field.
+  One below the copy's version, once that is 4 or later, is an app older than the copy: refused
+  (409) with nothing kept. The page sends it only when it raises the copy, and the server's own
+  jobs not at all; neither is refused.
 - `id` names the row. It is the row's `id` field, given bare, except in `rates` (the `code`) and
   the tables keyed by two fields, where it is an object of both: `billTags` (billId, tagId),
   `billParts` (billId, categoryId), `billShares` (billId, accountId), `valuations` (holdingId,
@@ -630,7 +640,7 @@ Refusals answer `{"error", "version", "tag"}` with the server's version and tag:
 | --- | --- | --- |
 | 400 | The body, `base`, `tag`, `copyVersion` or a change can't be read (`change 3: no such table`) | Nothing was kept |
 | 401, 403 | As for `/state` | |
-| 409 | No copy here yet, or one that can't be changed row by row (a table that isn't a list, settings that aren't JSON) | Sends a whole copy with `PUT /state` |
+| 409 | No copy here yet, one that can't be changed row by row (a table that isn't a list, settings that aren't JSON), or a `copyVersion` below the copy's version 4 or later (an app older than the copy) | Sends a whole copy with `PUT /state`, which the server refuses too while the app is older than the copy |
 | 410 | The log doesn't reach back to `base` (older than 30 days or 20,000 versions, a server put back from a backup, a `tag` that isn't that version's), or what came after it is over 4 MB | Reads `GET /state`, makes its waiting changes again on it, and sends them with the new base |
 | 413 | Over 8 MB | |
 
@@ -767,8 +777,9 @@ day's or one typed, else a new currency takes its rate now; the amount
   zone. A new row of any table takes an id by version 4's rule (Backups), and past every id the copy
   holds or names, so an id of a row that has gone but is still named is never given again. A copy
   that comes to hold what only version 4 has (a person, a tax label, a row of a new list, a new
-  setting) is written as version 4 (`copyVersion`), so an app from before it refuses the copy rather
-  than drop them. Edits go out one at a time, each sending only what it changed (Sending changes):
+  setting) is written as version 4 (`copyVersion`), and one with an archived ledger as version 5
+  (docs/archived.md), so an app from before it refuses the copy rather than drop them; a copy's
+  version is never lowered. Edits go out one at a time, each sending only what it changed (Sending changes):
   the rows it made, changed (only the fields changed) or deleted, and settings by key, with the moment
   it was made. The server merges them with what other devices changed meanwhile, and the page's copy
   is then the server's. A change to a bill deleted meanwhile is dropped and the page says it was
@@ -788,7 +799,7 @@ day's or one typed, else a new currency takes its rate now; the amount
   asks nothing, and catches up when shown again.
 - **People** (Backups) are kept out of the page's accounts, its pickers, lists and figures, and out
   of the accounts an imported file's rows can go to.
-- **Read only:** a copy from a newer app (past version 4), one whose settings can't be read, or one with a whole
+- **Read only:** a copy from a newer app (past version 5), one whose settings can't be read, or one with a whole
   number past 2^53 (which a browser can't keep exactly) is shown but never written.
 - **Only on the phone:** the app lock, haptics, app icons, widgets, the language, reading the
   banks' notifications and their drafts, the camera, and backups to a file. The page updates the

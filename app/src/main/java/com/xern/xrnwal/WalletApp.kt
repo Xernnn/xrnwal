@@ -52,7 +52,7 @@ class WalletApp : Application() {
         scope.launch {
             repository.expireDrafts()
             repository.snapshot.filter { it.waiting.isNotEmpty() }
-                .distinctUntilChangedBy { Triple(it.bills, it.recurring, it.waiting) }
+                .distinctUntilChangedBy { Triple(it.billsInUse, it.recurringInUse, it.waiting) }
                 .collectLatest { if (it.answersSome()) repository.closeAnswered() }
         }
         scope.launch { DraftNotes.follow(this@WalletApp) }

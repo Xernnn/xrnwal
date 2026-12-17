@@ -218,7 +218,7 @@ interface AppDao {
         BillPart::class, BillShare::class, Holding::class, Lot::class, Valuation::class, Price::class,
         Subscription::class, TaxKind::class, SavedView::class, PendingChange::class,
     ],
-    version = 9,
+    version = 10,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -235,7 +235,7 @@ abstract class AppDatabase : RoomDatabase() {
             Room.databaseBuilder(context, AppDatabase::class.java, "wallet.db")
                 .addMigrations(
                     ADD_RECURRING_OPTIONS, ADD_BALANCE_ADJUSTMENTS, ADD_REMINDER_START, ADD_ENTRY_OFFSETS, ADD_DEPOSIT_ACCOUNTS, ADD_TEMPLATES, ADD_DRAFTS,
-                    ADD_VERSION_4_TABLES,
+                    ADD_VERSION_4_TABLES, ADD_LEDGER_ARCHIVED,
                 )
                 .addCallback(RECORD_CHANGES)
                 .build()
@@ -385,5 +385,18 @@ abstract class AppDatabase : RoomDatabase() {
             "CREATE TABLE IF NOT EXISTS `pendingChanges` (`seq` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
                 "`tableName` TEXT NOT NULL, `rowKey` TEXT NOT NULL, `atMillis` INTEGER NOT NULL, `fields` TEXT NOT NULL)",
         )
+
+        /**
+         * Version 10 keeps whether a ledger is archived (docs/archived.md, copy version 5): none is yet.
+         * The sync's triggers name each column they compare and are made only once, as the database
+         * opens, so they go here and are made again with the new column right after
+         * ([SyncTables.dropTriggers]); kept, they would never record a ledger archived on this phone.
+         */
+        val ADD_LEDGER_ARCHIVED = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) = UPGRADE_TO_10.forEach(db::execSQL)
+        }
+
+        /** What [ADD_LEDGER_ARCHIVED] runs: the column as Room's schema 10 has it, then the triggers dropped. */
+        val UPGRADE_TO_10 = listOf("ALTER TABLE `Ledger` ADD COLUMN `archived` INTEGER NOT NULL DEFAULT 0") + SyncTables.dropTriggers()
     }
 }

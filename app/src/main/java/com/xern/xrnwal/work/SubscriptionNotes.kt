@@ -43,7 +43,7 @@ object SubscriptionNotes {
 
     /** The notices [s] gives as of [today]. With the app locked they say no more than "Subscriptions". */
     fun notes(s: Snapshot, settings: Settings, today: LocalDate): List<Note> {
-        val listing = SubscriptionFinder.list(SubscriptionFinder.find(s.bills, today), s.subscriptions)
+        val listing = SubscriptionFinder.list(SubscriptionFinder.find(s.billsInUse, today), s.subscriptions)
         val f = Fmt(settings)
         return listing.list.flatMap { shown ->
             val found = shown.found
@@ -81,7 +81,7 @@ object SubscriptionNotes {
     /** Checks as the bills, the decisions or the lock change. */
     suspend fun follow(app: WalletApp) {
         val repo = app.repository
-        combine(repo.snapshot.filter { it.ledgers.isNotEmpty() }, repo.store.settings) { s, settings -> Triple(s.bills, s.subscriptions, settings.locked) to (s to settings) }
+        combine(repo.snapshot.filter { it.ledgers.isNotEmpty() }, repo.store.settings) { s, settings -> Triple(s.billsInUse, s.subscriptions, settings.locked) to (s to settings) }
             .distinctUntilChanged { a, b -> a.first == b.first }
             .collect { (_, pair) -> check(app, pair.first, pair.second) }
     }

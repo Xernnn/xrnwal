@@ -261,7 +261,7 @@ test('edits made quickly one after another are all stored, in the order they wer
 
 test('a copy from a newer phone is shown and never written', async () => {
   const cur = server.stored()
-  const newer = { ...cur.data, version: 5 }
+  const newer = { ...cur.data, version: 6 }
   await server.phonePut(newer, `"${cur.version}"`, cur.tag)
   await page.goto(server.base)
   await page.waitFor('document.querySelector(".banner")', 'the banner')

@@ -197,12 +197,12 @@ export function fittingSize(largest, smallest, fits) {
 
 /**
  * The notes offered under the chips with Enable note recommendations on (BillEdit.kt): those of the
- * bills in [categoryId], newest first, each once, three of them. Typing narrows them on this page:
+ * bills in [categoryId] of the ledgers in use, newest first, each once, three of them. Typing narrows them on this page:
  * then any of the category's notes holding what is typed, but not the very note typed.
  */
 export function noteSuggestions(w, categoryId, typed = '', count = 3) {
   const notes = []
-  for (const b of w.bills) if (b.categoryId === categoryId && b.note !== '' && !notes.includes(b.note)) notes.push(b.note)
+  for (const b of w.billsInUse) if (b.categoryId === categoryId && b.note !== '' && !notes.includes(b.note)) notes.push(b.note)
   const words = String(typed).trim().toLowerCase()
   if (!words) return notes.slice(0, count)
   return notes.filter(n => n.toLowerCase().includes(words) && n.trim() !== String(typed).trim()).slice(0, count)

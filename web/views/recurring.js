@@ -296,11 +296,14 @@ async function deleteRule(row) {
   if (location.hash !== '#/recurring') go('#/recurring')
 }
 
+/** The rules, those of archived ledgers last under "Archived": they record nothing (docs/archived.md). */
 function listView() {
   const w = S.wallet
+  const old = w.recurring.filter(r => w.archivedIds.has(r.ledgerId))
   return h('div', { class: 'pl-page' },
     pageHead({ title: 'Recurring Transactions', back: '#/mine', actions: [newButton('New recurring item', '#/recurring/new')] }),
-    w.recurring.length ? h('div', { class: 'pl-cards' }, w.recurring.map(r => ruleCardEl(r))) : emptyNote('Nothing recurring yet'))
+    w.rulesInUse.length ? h('div', { class: 'pl-cards' }, w.rulesInUse.map(r => ruleCardEl(r))) : old.length ? null : emptyNote('Nothing recurring yet'),
+    old.length ? [h('h2', { class: 'section-title', text: 'Archived' }), h('div', { class: 'pl-cards', 'data-group': 'archived' }, old.map(r => ruleCardEl(r)))] : null)
 }
 
 function ruleView(id) {
@@ -344,7 +347,7 @@ function newDraft() {
     times: 12,
     accountId: null,
     toAccountId: null,
-    ledgerId: shownId !== ALL_LEDGERS && w.ledgerById.has(shownId) ? shownId : w.ledgers[0]?.id ?? 0
+    ledgerId: shownId !== ALL_LEDGERS && w.ledgerInUse(shownId) ? shownId : w.ledgersInUse[0]?.id ?? 0
   }
 }
 
@@ -442,7 +445,7 @@ function editView(id) {
         const picked = await currencyDialog(d.currency)
         if (picked !== undefined) set({ currency: picked })
       }, attrs: { 'data-row': 'currency' } }),
-      h('div', { class: 'pl-row', 'data-row': 'ledger' }, h('span', { class: 'pl-row-label', text: 'Ledger' }), ledgerPicker(d.ledgerId, ledgerId => set({ ledgerId }), { all: false })),
+      h('div', { class: 'pl-row', 'data-row': 'ledger' }, h('span', { class: 'pl-row-label', text: 'Ledger' }), ledgerPicker(d.ledgerId, ledgerId => set({ ledgerId }), { all: false, keep: existing?.ledgerId ?? null })),
       transfer ? null : formRow({ label: 'Accounts', value: d.accountId === null ? 'None' : accountName(w, d.accountId), valueClass: gone(d.accountId) ? 'danger-text' : '', onClick: () => pickAccount('account'), attrs: { 'data-row': 'account' } }),
       transfer ? null : h('div', { class: 'pl-row', 'data-row': 'budget' }, h('span', { class: 'pl-row-label', text: 'Included in budget' }), toggle(d.inBudget, on => set({ inBudget: on }), 'Included in budget')),
       formRow({ label: 'Tags', end: h('span', { class: 'pl-row-tags' }, tagChips(d.tagIds)), onClick: async () => {

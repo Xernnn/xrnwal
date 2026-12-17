@@ -214,9 +214,11 @@ export function firstOpenStep(before, row) {
  * What saving [row] does with the dates it has already passed, as the phone's editor asks: null when
  * none are open, else {first, count, dates, recorded (Map day -> bill already in the records), missing
  * (days without one)}. [before] is the rule as stored, null for a new one; [wallet] the wallet it is
- * saved into.
+ * saved into. A rule in an archived ledger has none.
  */
 export function pastDates(wallet, row, before, now) {
+  // An archived ledger's rule records nothing (docs/archived.md): it is saved from where it got to.
+  if (!wallet.ledgerInUse(row.ledgerId)) return null
   const first = firstOpenStep(before, row)
   const count = pastCount(row, now)
   if (count <= first) return null

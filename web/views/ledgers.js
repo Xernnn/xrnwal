@@ -1,9 +1,10 @@
 // My Ledgers (ui/Manage.kt's LedgersScreen, LedgerDetailScreen and LedgerEditScreen): every ledger
-// on its cover, dragged into another order; a ledger's page with Expenses, Income, Balance, Bills and
-// its history; and the editor, with its six covers, name and currency.
+// on its cover, dragged into another order, the archived ones last under "Archived" (docs/archived.md);
+// a ledger's page with Expenses, Income, Balance, Bills and its history, and Archive or Unarchive; and
+// the editor, with its six covers, name and currency.
 
 import { confirmDialog, emptyNote, listRow, pageHead } from '../components.js'
-import { billCount, canDeleteLedger, ledgerDeleteText, ledgerFigures } from '../lib/manage.js'
+import { billCount, canArchiveLedger, canDeleteLedger, ledgerDeleteText, ledgerFigures } from '../lib/manage.js'
 import { LEDGER_COVER_COLORS } from '../lib/seed.js'
 import { argb } from '../lib/wallet.js'
 import { coverBubble } from '../parts.js'
@@ -15,9 +16,13 @@ import { ALL_CURRENCIES, chooseCurrency, entered, focusSoon, isNew, moreButton, 
 const coverColour = ledger => argb(LEDGER_COVER_COLORS[ledger.cover] ?? LEDGER_COVER_COLORS[0])
 
 function ledgerMenu(l, { onPage = false } = {}) {
+  const w = S.wallet
+  const archived = w.archivedIds.has(l.id)
   return [
     onPage ? null : { label: 'Open', icon: 'next', run: () => go(`#/ledgers/${l.id}`) },
     { label: 'Edit', icon: 'edit', run: () => go(`#/ledgers/${l.id}/edit`) },
+    // The last ledger in use can't be archived.
+    { label: archived ? 'Unarchive' : 'Archive', icon: 'archive', disabled: !archived && !canArchiveLedger(w, l.id), run: () => write({ kind: 'ledger.archive', id: l.id, archived: !archived }) },
     null,
     { label: 'Delete', icon: 'trash', danger: true, run: () => deleteLedger(l) }
   ].filter((x, i) => x !== null || i > 0)
@@ -34,25 +39,34 @@ async function deleteLedger(l) {
 
 // ---- the ledgers ------------------------------------------------------------------------------
 
+function ledgerCard(l) {
+  const w = S.wallet
+  return withMenu(h('a', {
+    class: 'ledger-card',
+    href: `#/ledgers/${l.id}`,
+    draggable: 'false',
+    'data-id': String(l.id),
+    'data-ledger': String(l.id),
+    'data-focus': `ledger-${l.id}`,
+    style: { background: coverColour(l) }
+  }, glyph(ledgerCover(l), 40),
+  h('span', { class: 'ledger-card-name', text: l.name }),
+  h('span', { class: 'ledger-card-meta' }, h('span', { text: billCount(w.bills.filter(b => b.ledgerId === l.id).length) }), h('span', { text: l.currency }))), () => ledgerMenu(l))
+}
+
 function ledgersView() {
   const w = S.wallet
   const grid = h('div', { class: 'ledger-grid' },
-    w.ledgers.map(l => withMenu(h('a', {
-      class: 'ledger-card',
-      href: `#/ledgers/${l.id}`,
-      draggable: 'false',
-      'data-id': String(l.id),
-      'data-ledger': String(l.id),
-      'data-focus': `ledger-${l.id}`,
-      style: { background: coverColour(l) }
-    }, glyph(ledgerCover(l), 40),
-    h('span', { class: 'ledger-card-name', text: l.name }),
-    h('span', { class: 'ledger-card-meta' }, h('span', { text: billCount(w.bills.filter(b => b.ledgerId === l.id).length) }), h('span', { text: l.currency }))), () => ledgerMenu(l))),
+    w.ledgersInUse.map(ledgerCard),
     S.readOnly ? null : h('a', { class: 'ledger-add', href: '#/ledgers/new', 'aria-label': 'New ledger' }, h('span', { class: 'bubble add-bubble' }, icon('plus')), h('span', { text: 'New ledger' })))
+  // Each group is dragged within itself, as Accounts' are.
   sortable(grid, { items: '.ledger-card', onMove: ids => saveOrder('ledger.reorder', ids) })
+  const archived = w.archivedLedgers.length ? h('div', { class: 'ledger-grid', 'data-group': 'archived' }, w.archivedLedgers.map(ledgerCard)) : null
+  if (archived) sortable(archived, { items: '.ledger-card', onMove: ids => saveOrder('ledger.reorder', ids) })
   const page = h('div', { class: 'manage-ledgers' },
     pageHead({ title: 'My Ledgers', back: '#/mine', actions: S.readOnly ? [] : [h('a', { class: 'icon-button', href: '#/ledgers/new', 'aria-label': 'New ledger', title: 'New ledger (N)' }, icon('plus'))] }),
-    grid)
+    grid,
+    archived ? [h('h2', { class: 'section-title', text: 'Archived' }), archived] : null)
   return pageKeys(page, (ev, typing) => {
     if (!isNew(ev, typing) || S.readOnly) return false
     go('#/ledgers/new')
@@ -69,7 +83,8 @@ function ledgerView(id) {
   const f = ledgerFigures(w, id)
   const card = withMenu(h('div', { class: 'panel ledger-side' },
     h('div', { class: 'ledger-side-head' }, coverBubble(ledger, 56),
-      h('div', { class: 'ledger-side-text' }, h('div', { class: 'account-title', text: ledger.name }), h('div', { class: 'info-chips' }, h('span', { class: 'info-chip', text: ledger.currency })))),
+      h('div', { class: 'ledger-side-text' }, h('div', { class: 'account-title', text: ledger.name }), h('div', { class: 'info-chips' }, h('span', { class: 'info-chip', text: ledger.currency }),
+        w.archivedIds.has(id) ? h('span', { class: 'info-chip', text: 'Archived' }) : null))),
     h('div', { class: 'list' },
       listRow({ title: 'Expenses', value: w.money(f.expense) }),
       listRow({ title: 'Income', value: w.money(f.income) }),
