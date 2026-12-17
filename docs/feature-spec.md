@@ -28,7 +28,8 @@ twice.
 ## Home
 
 - Top bar: ledger chip, period picker, search, calendar.
-- Ledger switcher: every ledger plus **All ledgers**; + creates a ledger.
+- Ledger switcher: every ledger in use plus **All ledgers** (those ledgers); + creates a ledger.
+  Archived ledgers are left out (docs/archived.md).
 - Period picker (shared): drops from just under the title. Month shows month names with the current
   month outlined and empty months faint, and This month jumps back. Week lists week numbers with their
   dates beside them ("Week 45  Nov 2 - 8"), oldest first, opening on the chosen week. Year lists years
@@ -248,8 +249,10 @@ have no bill it offers to add just those, and if none do it offers to record the
 
 ### My Ledgers
 
-Cover, name, currency. Detail: Expenses, Income, Balance, Bills, history; delete, edit. Long press
-reorders. The last ledger can't be deleted: a bill needs a ledger to be in.
+Cover, name, currency. Detail: Expenses, Income, Balance, Bills, history; delete, edit, Archive or
+Unarchive. Long press reorders. Archived ledgers come last, under Archived, and count nowhere but
+their own page (docs/archived.md). The last ledger in use can't be archived or deleted: a new bill
+needs a ledger to be in.
 
 ### Category
 
@@ -434,8 +437,9 @@ A backup is one JSON file holding every table, the settings and the attached pho
 stored at most 1600 pixels on the long edge, turned upright, so a backup stays a sensible size.
 Restoring replaces everything, and the file is fully read before anything is removed.
 
-Backups and the server's copy are the same document, at copy version 4 since database version 9
-(`docs/next.md`, "New data"). Version 4 adds:
+Backups and the server's copy are the same document, at copy version 5 since database version 10
+(version 4 since database version 9, `docs/next.md`, "New data"). Version 5 adds `archived` on
+ledgers (docs/archived.md), false when missing. Version 4 adds:
 
 - The lists `billParts`, `billShares`, `holdings`, `lots`, `valuations`, `prices`, `subscriptions`,
   `taxKinds` and `views`, always written, empty or not, each in a fixed order: by id, by code, or by
@@ -449,7 +453,7 @@ Backups and the server's copy are the same document, at copy version 4 since dat
   one past the last id given when that isn't above it. It is never below 2^32, so it never meets an
   id counted up from 1 before version 4, even on a device whose clock is wrong; existing ids stay.
 
-The phone reads copies of versions 1 to 4 and refuses a newer one. It also refuses a version 4 copy
+The phone reads copies of versions 1 to 5 and refuses a newer one. It also refuses a version 4 copy
 with a holding of a kind it lacks, a lot whose units or day it can't read, a value or price on no
 calendar day, a price that isn't positive, or a subscription of a cadence or status it lacks. A
 part or share whose bill isn't there is kept as it is. The phone's list of changes not yet sent
