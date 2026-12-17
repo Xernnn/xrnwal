@@ -23,7 +23,7 @@ import java.io.File
 
 /**
  * The triggers that record each change to the wallet for the sync (SyncTables.triggers), on a real
- * SQLite database of schema 9, written to as Room writes: a row saved with INSERT OR REPLACE (a new
+ * SQLite database of schema 10, written to as Room writes: a row saved with INSERT OR REPLACE (a new
  * one numbered by Room when its id is 0, through nullif), UPDATE and DELETE.
  */
 class SyncTriggersTest {

@@ -73,6 +73,11 @@ data class Ledger(
     val cover: Int = 0,
     val currency: String = "AUD",
     val sort: Int = 0,
+    /**
+     * Kept for the record (docs/archived.md, copy version 5): its bills and recurring rules count
+     * nowhere outside its own page, and its rules record nothing. See [Snapshot.ledgersInUse].
+     */
+    val archived: Boolean = false,
 )
 
 @Serializable

@@ -35,9 +35,11 @@ import java.util.Base64
  * or would drop part of it and send the copy back without. 3: the day a reminder counts from, and the
  * offset from UTC each bill and correction was entered at. 4: the tables, columns and settings of
  * docs/next.md's "New data", all at once: split bills and people, holdings, subscriptions, tax labels,
- * saved views, the financial year and automatic rates.
+ * saved views, the financial year and automatic rates. 5: archived ledgers ([Ledger.archived],
+ * docs/archived.md), which an app of version 4 would put back as in use with a whole copy. The first
+ * change this app sends says so ([ChangeSync], `copyVersion`), and the server raises the copy to it.
  */
-const val BACKUP_VERSION = 4
+const val BACKUP_VERSION = 5
 
 @OptIn(ExperimentalSerializationApi::class)
 @Serializable

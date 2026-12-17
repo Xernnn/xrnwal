@@ -19,6 +19,8 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -512,6 +514,48 @@ class ChangeSyncTest {
         assertEquals(JsonNull, posted(b).single()["set"]!!.jsonObject["taxId"])
         a.listen()
         assertNull(a.bills().single().taxId)
+        assertSame(a, b)
+    }
+
+    /**
+     * A ledger archived on one phone is archived on the other, and back (docs/archived.md). The copy,
+     * left at version 4 by an older app, becomes version 5 with the first change sent, as it became 4:
+     * an app of version 4 refuses it then, rather than putting its ledgers back in use.
+     */
+    @Test
+    fun aLedgerArchivedOnOnePhoneIsArchivedOnTheOtherAndTheCopyTakesVersion5() {
+        val old = 4_300_000_070L
+        // The server's copy put by an older app: version 4, its ledgers without the field.
+        val maker = phone("Maker")
+        seed(maker)
+        maker.saveBill(bill(4_300_000_010))
+        val body = Json.parseToJsonElement(maker.document()).jsonObject
+        val ledgers = body["ledgers"]!!.jsonArray.map { JsonObject(it.jsonObject - "archived") } +
+            JsonObject(mapOf("id" to JsonPrimitive(old), "name" to JsonPrimitive("Old"), "cover" to JsonPrimitive(0), "currency" to JsonPrimitive("VND"), "sort" to JsonPrimitive(1)))
+        HomeServer(server.login, "Laptop").push(JsonObject(body + ("version" to JsonPrimitive(4)) + ("ledgers" to JsonArray(ledgers))).toString(), "0", "")
+        val a = phone("Phone A")
+        val b = phone("Phone B")
+        assertEquals(SyncOutcome.Downloaded, a.sync())
+        assertEquals(SyncOutcome.Downloaded, b.sync())
+        fun copyVersion() = Json.parseToJsonElement(server.copy().body).jsonObject["version"]!!.jsonPrimitive.int
+        assertEquals(4, copyVersion())
+        assertEquals(listOf(false, false), a.wallet().ledgers.map { it.archived })
+
+        a.put("ledgers", a.wallet().ledgers.single { it.id == old }.copy(archived = true))
+        assertEquals(listOf(Triple("ledgers", old.toString(), ",archived")), a.waiting())
+        a.sync()
+        assertEquals(5, a.line.posted.last()["copyVersion"]!!.jsonPrimitive.int)
+        assertEquals(JsonPrimitive(true), posted(a).single()["set"]!!.jsonObject["archived"])
+        assertEquals(5, copyVersion())
+        assertTrue(walletOf(server.copy().body).ledgers.single { it.id == old }.archived)
+        b.listen()
+        assertTrue(b.wallet().ledgers.single { it.id == old }.archived)
+        assertSame(a, b)
+
+        b.put("ledgers", b.wallet().ledgers.single { it.id == old }.copy(archived = false))
+        b.sync()
+        a.listen()
+        assertFalse(a.wallet().ledgers.single { it.id == old }.archived)
         assertSame(a, b)
     }
 
