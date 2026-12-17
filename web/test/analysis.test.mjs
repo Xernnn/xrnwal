@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { allocate, allocationIndex, toBase } from '../lib/allocation.js'
+import { buildGrid, changeOf, changeText, columnsOf, defaultSpec, extrasOf, gridBills, gridRows, measureOf, rowKinds, sameSpec, shadeOf, shopKey, specOf, specText } from '../lib/analysis.js'
 import { applyEdit, EditProblem } from '../lib/doc.js'
 import { emptyQuery } from '../lib/filter.js'
 import { browserMillis, dayOf, fyHolding, fyLabel, fyOf, fyRange, fyStartMonth, monthOfYear, monthRange, periodLabel, periodOf, periodRange, periodRules, shiftPeriod, weekday } from '../lib/periods.js'
@@ -110,4 +111,182 @@ test("every day is in exactly one financial year, and the years follow each othe
     }
     assert.equal(fyRange(2026, rules).start, fyRange(2025, rules).end + 1)
   }
+})
+
+// ---- the grid's columns ----
+
+test('columns: twelve accounting months to this one, quarters, financial years, years, weeks and a span from the Filter', () => {
+  const rules = periodRules({})
+  const months = columnsOf('month', { today: TODAY, rules })
+  assert.equal(months.length, 12)
+  assert.deepEqual([months[0].label, months.at(-1).label], ['Dec 2025', 'Nov'])
+  assert.deepEqual(months.at(-1).range, { start: D(2026, 11, 1), end: D(2026, 11, 30) })
+  const quarters = columnsOf('quarter', { today: TODAY, rules })
+  assert.deepEqual(quarters.map(q => q.label), ['Q1 2025', 'Q2 2025', 'Q3 2025', 'Q4 2025', 'Q1', 'Q2', 'Q3', 'Q4'])
+  assert.deepEqual(quarters.at(-1).range, { start: D(2026, 10, 1), end: D(2026, 12, 31) })
+  assert.deepEqual(columnsOf('fy', { today: TODAY, rules }).map(c => c.label), ['FY 2023–24', 'FY 2024–25', 'FY 2025–26', 'FY 2026–27'])
+  assert.deepEqual(columnsOf('year', { today: TODAY, rules }).map(c => c.label), ['2023', '2024', '2025', '2026'])
+  const weeks = columnsOf('week', { today: TODAY, rules })
+  assert.equal(weeks.length, 12)
+  assert.deepEqual(weeks.at(-1).range, { start: D(2026, 11, 16), end: D(2026, 11, 22) })
+  // Accounting months from the 25th: the columns follow Start of Month, the quarter takes three of them.
+  const from25 = periodRules({ startDay: 25 })
+  // 20 November is in the accounting October then (25 October to 24 November), so in its fourth quarter.
+  assert.deepEqual(columnsOf('month', { today: TODAY, rules: from25 }).at(-1).range, monthRange(monthOfYear(2026, 10), from25))
+  assert.deepEqual(columnsOf('quarter', { today: TODAY, rules: from25 }).at(-1).range, { start: D(2026, 10, 25), end: D(2027, 1, 24) })
+  // Stepped back: the run ends where asked.
+  assert.equal(columnsOf('month', { end: { kind: 'month', ym: monthOfYear(2026, 3) }, today: TODAY, rules }).at(-1).label, 'Mar')
+  // The Filter's From and To set the columns themselves.
+  const span = columnsOf('month', { query: { ...emptyQuery(), start: D(2026, 2, 14), end: D(2026, 5, 2) }, today: TODAY, rules })
+  assert.deepEqual(span.map(c => c.label), ['Feb', 'Mar', 'Apr', 'May'])
+  assert.equal(columnsOf('week', { query: { ...emptyQuery(), start: D(2020, 1, 1), end: TODAY }, today: TODAY, rules }).length, 60, 'the latest sixty at most')
+})
+
+// ---- the grid's figures, worked by hand on the made-up wallet ----
+
+test('categories by month: November as worked by hand, every month as lib/wallet.js totals it', () => {
+  const doc = richDoc(TODAY)
+  const { w, g } = grid(doc)
+  // November's own bills (web/test/sample.mjs): Coffee 14.50 + 4.80, Food 32.60, Trans 5.40, Rent
+  // 1,290, Gaming 69.99, Noodles 25,000 VND at 0.0000588 = 1.47; the transfer counts for nothing.
+  assert.deepEqual(rowOf(g, 'Coffee'), { ...rowOf(g, 'Coffee'), Nov: 1930 })
+  assert.equal(rowOf(g, 'Food').Nov, 3260)
+  assert.equal(rowOf(g, 'Trans').Nov, 540)
+  assert.equal(rowOf(g, 'Rent').Nov, 129000)
+  assert.equal(rowOf(g, 'Gaming').Nov, 6999)
+  assert.deepEqual(rowOf(g, 'Noodles'), { Nov: 147 })
+  assert.equal(measureOf(g.totals.at(-1), 'spending'), 141876)
+  assert.equal(rowOf(g, 'Salary'), null, 'no spending: no row')
+  // Each column's total is what Reports and Home total for that accounting month, and the rows add up to it.
+  for (const [i, c] of g.columns.entries()) {
+    const inMonth = w.bills.filter(b => billDay(b) >= c.range.start && billDay(b) <= c.range.end)
+    assert.equal(measureOf(g.totals[i], 'spending'), totals(inMonth).expense, c.label)
+    assert.equal(measureOf(g.totals[i], 'income'), totals(inMonth).income, c.label)
+    assert.equal(g.rows.reduce((s, r) => s + measureOf(r.cells[i], 'spending'), 0), totals(inMonth).expense, c.label)
+  }
+  // Rows: largest first; each row's total is its cells'.
+  for (let i = 1; i < g.rows.length; i++) assert.ok(measureOf(g.rows[i - 1].total, 'spending') >= measureOf(g.rows[i].total, 'spending'))
+  for (const r of g.rows) assert.equal(measureOf(r.total, 'spending'), r.cells.reduce((s, c) => s + measureOf(c, 'spending'), 0))
+  assert.equal(g.rows[0].label, 'Rent')
+  assert.equal(g.max, Math.max(...g.rows.flatMap(r => r.cells.map(c => c.spend))))
+})
+
+test('top categories, accounts, tags and weekdays, income, net, count and average', () => {
+  const doc = richDoc(TODAY)
+  const nov = { query: { ...emptyQuery(), start: D(2026, 11, 1), end: D(2026, 11, 30) } }
+  let { g } = grid(doc, { ...nov, rows: 'top' })
+  assert.deepEqual(g.columns.map(c => c.label), ['Nov'])
+  assert.deepEqual(g.rows.map(r => [r.label, r.total.spend]), [['Rent', 129000], ['Gaming', 6999], ['Food', 5337], ['Trans', 540]])
+  ;({ g } = grid(doc, { ...nov, rows: 'account' }))
+  assert.deepEqual(g.rows.map(r => [r.label, r.total.spend]), [['Everyday', 137989], ['Cash', 3740], ['Dong wallet', 147]])
+  ;({ g } = grid(doc, { ...nov, rows: 'tag' }))
+  assert.deepEqual(g.rows.map(r => [r.label, r.total.spend]), [['Work', 1450], ['No tag', 140426]])
+  ;({ g } = grid(doc, { ...nov, rows: 'weekday' }))
+  // Sunday 1 November 2026: the Monday has 14.50 and 32.60, the Fridays 1.47 and 4.80.
+  assert.equal(weekday(D(2026, 11, 1)), 7)
+  assert.deepEqual(g.rows.map(r => [r.label, r.total.spend]), [['Mon', 4710], ['Tue', 540], ['Wed', 129000], ['Thu', 6999], ['Fri', 627]])
+  ;({ g } = grid(doc, { ...nov, rows: 'weekday', measure: 'income' }))
+  assert.deepEqual(g.rows.map(r => [r.label, r.total.income]), [['Sat', 5000], ['Sun', 420000]], 'the week from Monday, as set')
+  ;({ g } = grid(doc, { ...nov, measure: 'income' }))
+  assert.deepEqual(g.rows.map(r => [r.label, measureOf(r.total, 'income')]), [['Salary', 420000], ['Gift', 5000]])
+  ;({ g } = grid(doc, { ...nov, measure: 'net' }))
+  assert.equal(measureOf(g.grand, 'net'), 425000 - 141876)
+  ;({ g } = grid(doc, { ...nov, measure: 'count' }))
+  assert.equal(measureOf(g.rows.find(r => r.label === 'Coffee').total, 'count'), 2)
+  assert.equal(measureOf(g.grand, 'count'), 9, 'seven expenses and two incomes; not the transfer')
+  ;({ g } = grid(doc, { ...nov, measure: 'average' }))
+  assert.equal(measureOf(g.rows.find(r => r.label === 'Coffee').total, 'average'), 965)
+})
+
+test('every Filter choice narrows the grid', () => {
+  const doc = richDoc(TODAY)
+  const nov = { start: D(2026, 11, 1), end: D(2026, 11, 30) }
+  const only = q => grid(doc, { query: { ...emptyQuery(), ...nov, ...q } }).g
+  assert.equal(only({ accounts: [1] }).grand.spend, 3740)
+  assert.equal(only({ categories: [1] }).grand.spend, 5337, 'a category takes its subcategories')
+  assert.equal(only({ tags: [1] }).grand.spend, 1450)
+  assert.equal(only({ text: 'rent' }).grand.spend, 129000)
+  assert.equal(only({ minCents: 1000, maxCents: 10000 }).grand.spend, 1450 + 3260 + 6999)
+  assert.equal(only({ types: [INCOME] }).grand.spend, 0)
+  assert.equal(only({ ledgers: [2] }).grand.count, 0)
+})
+
+test('a split and shared bill counts by the allocation rule; people and tax labels make rows', () => {
+  const doc = sampleDoc(TODAY)
+  doc.accounts.push({ id: 101, name: 'Sam', kind: 2, icon: '🙂', color: 0xff888888, currency: 'AUD', openingCents: 0, includeInTotal: true, archived: false, sort: 9 })
+  doc.taxKinds = [{ id: 1, name: 'Work', sort: 0 }]
+  // The Food bill of 32.60 (id 6): 20.00 Food and 12.60 Coffee, 10.00 of it Sam's.
+  doc.billParts = [{ billId: 6, categoryId: 1, amountCents: 2000 }, { billId: 6, categoryId: 2, amountCents: 1260 }]
+  doc.billShares = [{ billId: 6, accountId: 101, amountCents: 1000 }]
+  doc.bills.find(b => b.id === 6).taxId = 1
+  const nov = { query: { ...emptyQuery(), start: D(2026, 11, 1), end: D(2026, 11, 30) } }
+  const { w, g } = grid(doc, nov)
+  const own = allocate({ ...w.billById.get(6) }, [[1, 2000], [2, 1260]], [[101, 1000]], id => id === 101)
+  // 22.60 is yours: 20/32.6 of it is 13.865..., 12.6/32.6 is 8.735...; the cent left goes to the larger remainder, Food's.
+  assert.deepEqual(own.byCategory, [[1, 1387], [2, 873]])
+  assert.equal(rowOf(g, 'Food').Nov, 1387)
+  assert.equal(rowOf(g, 'Coffee').Nov, 1930 + 873)
+  assert.equal(g.grand.spend, 141876 - 1000, 'only your own part')
+  assert.deepEqual(rowKinds(w, extrasOf(doc)).map(([k]) => k), ['category', 'top', 'account', 'ledger', 'tag', 'person', 'tax', 'shop', 'weekday'])
+  assert.deepEqual(rowKinds(new Wallet(sampleDoc(TODAY)), extrasOf(sampleDoc(TODAY))).map(([k]) => k), ['category', 'top', 'account', 'ledger', 'tag', 'shop', 'weekday'])
+  const people = grid(doc, { ...nov, rows: 'person' }).g
+  assert.deepEqual(people.rows.map(r => [r.label, r.total.spend]), [['Sam', 2260], ['No one', 141876 - 3260]], 'none last')
+  const tax = grid(doc, { ...nov, rows: 'tax' }).g
+  assert.deepEqual(tax.rows.map(r => [r.label, r.total.spend]), [['Work', 2260], ['No label', 141876 - 3260]].sort((a, b) => (a[0] === 'No label') - (b[0] === 'No label')))
+  // The split bill is one bill in its column's count, though it sits in two rows.
+  const count = grid(doc, { ...nov, measure: 'count' }).g
+  assert.equal(count.grand.count, 9)
+  assert.equal(count.rows.reduce((s, r) => s + r.total.count, 0), 10)
+})
+
+test('shops: a note naming a learned shop is that shop, however it is written; other notes are their own rows', () => {
+  assert.equal(shopKey('Corner Café'), 'cornercafe')
+  assert.equal(shopKey('CORNER CAFE #12'), 'cornercafe12')
+  assert.equal(shopKey('Đà Lạt'), 'dalat')
+  const doc = sampleDoc(TODAY)
+  doc.shops = [{ id: 1, key: 'cornercafe', name: 'Corner Cafe' }]
+  const bills = doc.bills
+  bills.find(b => b.id === 5).note = 'CORNER CAFE'
+  bills.find(b => b.id === 13).note = 'corner café'
+  const { g } = grid(doc, { rows: 'shop', query: { ...emptyQuery(), start: D(2026, 11, 1), end: D(2026, 11, 30) } })
+  const named = Object.fromEntries(g.rows.map(r => [r.label, r.total.spend]))
+  assert.equal(named['Corner Cafe'], 1450 + 480)
+  assert.equal(named.Rent, 129000)
+  assert.equal(named['No note'], 3260 + 540)
+  assert.equal(g.rows.at(-1).label, 'No note')
+})
+
+test("a cell against the one before it, the shades, and a grid's CSV", () => {
+  const doc = richDoc(TODAY)
+  const { g } = grid(doc)
+  const coffee = g.rows.find(r => r.label === 'Coffee')
+  const i = g.columns.length - 1
+  const ch = changeOf(coffee.cells, i, 'spending')
+  assert.equal(ch.diff, coffee.cells[i].spend - coffee.cells[i - 1].spend)
+  assert.equal(changeOf(coffee.cells, 0, 'spending'), null)
+  assert.equal(changeText({ diff: 50, ratio: 0.1234 }), '+12.3%')
+  assert.equal(changeText({ diff: -50, ratio: -0.5 }), '-50%')
+  assert.equal(changeText({ diff: 50, ratio: null }), null)
+  assert.equal(shadeOf(-50, 100), 0.5)
+  assert.equal(shadeOf(5, 0), 0)
+  const csv = gridRows(g, spec())
+  assert.deepEqual(csv[0], ['Category', ...g.columns.map(c => c.label), 'Total'])
+  assert.deepEqual(csv.find(r => r[0] === 'Noodles').slice(-2), ['1.47', '1.47'])
+  assert.equal(csv.at(-1)[0], 'Total')
+  assert.equal(csv.at(-1).at(-2), '1418.76')
+  const counted = gridRows(grid(doc, { measure: 'count' }).g, spec({ measure: 'count' }))
+  assert.match(counted.at(-1).at(-1), /^\d+$/)
+})
+
+// ---- saved views ----
+
+test('a saved view keeps its grid and its filters, with days as dates, and reads back whatever it holds', () => {
+  const s = spec({ rows: 'tag', cols: 'quarter', measure: 'net', query: { ...emptyQuery(), text: 'cafe', accounts: [2], start: D(2026, 7, 1), end: null, minCents: 500 } })
+  const text = specText(s)
+  assert.equal(JSON.parse(text).query.start, '2026-07-01')
+  const back = specOf(text)
+  assert.deepEqual({ ...back, end: null }, { ...s, end: null })
+  assert.ok(sameSpec(s, back))
+  assert.deepEqual(specOf('not json'), defaultSpec())
+  assert.deepEqual(specOf(JSON.stringify({ rows: 'planet', cols: 'decade', measure: 'vibes', query: { accounts: ['x', 3], start: 'soon' } })), { ...defaultSpec(), query: { ...emptyQuery(), accounts: [3] } })
 })
