@@ -359,6 +359,23 @@ class Repository(
         id
     }
 
+    /**
+     * [bill] with its tags, and its [parts] and [shares] in place of the ones it had (docs/next.md part
+     * 3), in one transaction. A transfer keeps none, whatever is given. The id it was saved under.
+     */
+    suspend fun saveBill(bill: Bill, tagIds: List<Long>, parts: List<BillPart>, shares: List<BillShare>): Long = db.withTransaction {
+        val id = dao.put(bill)
+        dao.deleteBillTags(id)
+        dao.putBillTags(tagIds.map { BillTag(id, it) })
+        splits.deletePartsOf(id)
+        splits.deleteSharesOf(id)
+        if (bill.type != BillType.TRANSFER) {
+            splits.putParts(parts.map { it.copy(billId = id) })
+            if (bill.type == BillType.EXPENSE) splits.putShares(shares.map { it.copy(billId = id) })
+        }
+        id
+    }
+
     fun updateBill(bill: Bill) = launchIo { dao.put(bill) }
 
     fun deleteBill(id: Long) = launchIo {
@@ -401,6 +418,23 @@ class Repository(
             dao.detachToAccount(account.id)
             dao.deleteAdjustmentsOf(account.id)
             dao.delete(account)
+        }
+    }
+
+    /** Saves [person] (docs/next.md part 3), new or renamed; the id it has. */
+    suspend fun savePerson(person: Account): Long = withContext(Dispatchers.IO) { dao.put(person) }
+
+    /**
+     * A person, as an account goes ([deleteAccount]): their bills stay, no longer linked to
+     * anyone, and what they owed you for bills you paid goes with them, so those bills are all yours.
+     */
+    fun deletePerson(person: Account) = launchIo {
+        db.withTransaction {
+            dao.detachAccount(person.id)
+            dao.detachToAccount(person.id)
+            dao.deleteAdjustmentsOf(person.id)
+            splits.deleteSharesOfPerson(person.id)
+            dao.delete(person)
         }
     }
 
@@ -686,7 +720,7 @@ class Repository(
         db.withTransaction {
             val base = store.settings.value.baseCurrency
             val ledgers = dao.ledgersNow().associateBy { it.name.lowercase() }.toMutableMap()
-            val accounts = dao.accountsNow().ownAccounts().associateBy { it.name.trim().lowercase() }.toMutableMap()
+            val accounts = BillCsv.accountsByName(dao.accountsNow())
             val categories = dao.categoriesNow().toMutableList()
             val tags = dao.tagsNow().associateBy { it.name.lowercase() }.toMutableMap()
             val rates = dao.ratesNow().associateBy { it.code }.toMutableMap()

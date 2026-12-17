@@ -210,7 +210,7 @@ private fun NavGraphBuilder.routes() {
     composable(START) { MainShell() }
     composable("welcome") { WelcomeScreen() }
     composable(
-        "edit?id={id}&date={date}&type={type}&template={template}&draft={draft}&cents={cents}&code={code}",
+        "edit?id={id}&date={date}&type={type}&template={template}&draft={draft}&cents={cents}&code={code}&settle={settle}",
         listOf(
             navArgument("id") { type = NavType.LongType; defaultValue = 0L },
             navArgument("date") { type = NavType.LongType; defaultValue = NO_DATE },
@@ -219,12 +219,16 @@ private fun NavGraphBuilder.routes() {
             navArgument("draft") { type = NavType.LongType; defaultValue = 0L },
             navArgument("cents") { type = NavType.LongType; defaultValue = 0L },
             navArgument("code") { type = NavType.StringType; nullable = true; defaultValue = null },
+            navArgument("settle") { type = NavType.LongType; defaultValue = 0L },
         ),
     ) {
         val args = it.arguments!!
         // A lot's transfer opens its lot, not the bill editor (ui/Holdings.kt).
         if (LotOfBill(args.getLong("id"))) return@composable
-        BillEditScreen(args.getLong("id"), args.getLong("date"), args.getInt("type"), args.getLong("template"), args.getLong("draft"), args.getLong("cents"), args.getString("code"))
+        BillEditScreen(
+            args.getLong("id"), args.getLong("date"), args.getInt("type"), args.getLong("template"), args.getLong("draft"),
+            args.getLong("cents"), args.getString("code"), args.getLong("settle"),
+        )
     }
     composable(
         "filter?category={category}&start={start}&end={end}&type={type}",
@@ -244,6 +248,7 @@ private fun NavGraphBuilder.routes() {
     editRoute("account/edit") { AccountEditScreen(it) }
     idRoute("account") { AccountDetailScreen(it) }
     idRoute("adjustment") { AdjustmentScreen(it) }
+    idRoute("person") { PersonScreen(it) }
 
     composable("budget") { BudgetScreen() }
     composable("savings") { SavingsScreen() }

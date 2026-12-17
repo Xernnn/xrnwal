@@ -144,9 +144,9 @@ private fun HomePage(period: Period, counted: List<Bill>) {
     val rules = settings.periodRules
     val range = period.range(rules)
     val visible = remember(counted, range) { counted.inRange(range) }
-    val totals = remember(visible) { visible.totals() }
-    val balance = remember(counted, totals, range, settings.carryover) {
-        if (settings.carryover) Stats.carriedBalance(counted, range.endInclusive) else totals.balance
+    val totals = remember(visible, s.allocations) { visible.totals(s.allocations) }
+    val balance = remember(counted, totals, range, settings.carryover, s.allocations) {
+        if (settings.carryover) Stats.carriedBalance(counted, range.endInclusive, s.allocations) else totals.balance
     }
     val byDay = remember(visible) { visible.groupBy { it.date } }
     val days = remember(byDay, range, today) {
@@ -522,7 +522,7 @@ private fun CalendarPage(
     val today = LocalDate.now()
     val firstDay = DayOfWeek.of(prefs().firstDayOfWeek)
     val monthBills = remember(bills, range) { bills.inRange(range) }
-    val totals = remember(monthBills) { monthBills.totals() }
+    val totals = remember(monthBills, s.allocations) { monthBills.totals(s.allocations) }
 
     Column(Modifier.fillMaxSize()) {
         ScrollBody {
@@ -568,7 +568,8 @@ private fun CalendarPage(
 @Composable
 private fun DayCell(date: LocalDate, bills: List<Bill>, selected: Boolean, today: Boolean, onClick: () -> Unit) {
     val f = fmt()
-    val totals = remember(bills) { bills.totals() }
+    val by = snap().allocations
+    val totals = remember(bills, by) { bills.totals(by) }
     Column(
         Modifier
             .fillMaxSize()

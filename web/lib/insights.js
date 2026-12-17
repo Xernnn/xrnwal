@@ -6,7 +6,7 @@
 // by calendar days: a month with a daylight-saving change is still its full length.
 
 import { MONTH_NAMES, monthNumber, monthOf, monthOfYear, monthRange, periodRange, shiftPeriod, weekday, ymd, yearOf } from './periods.js'
-import { baseCents, billDay, EXPENSE, INCOME } from './wallet.js'
+import { billDay, byCategoryOf, EXPENSE, INCOME, ownCents } from './wallet.js'
 
 // ---- the filter (ui/Reports.kt's ReportFilter) --------------------------------------------------
 
@@ -75,7 +75,7 @@ export function trend(bills, period, range, type, rules) {
   })
   if (period.kind === 'year') {
     const byMonth = new Array(12).fill(0)
-    for (const b of matching) byMonth[monthNumber(monthOf(billDay(b), rules)) - 1] += baseCents(b)
+    for (const b of matching) byMonth[monthNumber(monthOf(billDay(b), rules)) - 1] += ownCents(b)
     return byMonth.map((cents, i) => {
       const ym = monthOfYear(period.year, i + 1)
       return { label: MONTH_NAMES[i], cents, day: monthRange(ym, rules).start, ym }
@@ -84,7 +84,7 @@ export function trend(bills, period, range, type, rules) {
   const byDay = new Map()
   for (const b of matching) {
     const d = billDay(b)
-    byDay.set(d, (byDay.get(d) ?? 0) + baseCents(b))
+    byDay.set(d, (byDay.get(d) ?? 0) + ownCents(b))
   }
   const points = []
   for (let d = range.start; d <= range.end; d++) points.push({ label: String(ymd(d).d), cents: byDay.get(d) ?? 0, day: d })
@@ -203,7 +203,7 @@ export function daily(bills, range, type = EXPENSE) {
     if (b.type !== type) continue
     const d = billDay(b)
     if (d < range.start || d > range.end) continue
-    out.set(d, (out.get(d) ?? 0) + baseCents(b))
+    out.set(d, (out.get(d) ?? 0) + ownCents(b))
   }
   return out
 }
@@ -267,8 +267,8 @@ export function flows(bills, months, rules) {
     for (const b of bills) {
       const d = billDay(b)
       if (d < range.start || d > range.end) continue
-      if (b.type === EXPENSE) expense += baseCents(b)
-      else if (b.type === INCOME) income += baseCents(b)
+      if (b.type === EXPENSE) expense += ownCents(b)
+      else if (b.type === INCOME) income += ownCents(b)
     }
     return { ym, income, expense, net: income - expense }
   })
@@ -287,9 +287,11 @@ export function mix(wallet, bills, months, rules, top = 5) {
     const d = billDay(b)
     const index = ranges.findIndex(r => d >= r.start && d <= r.end)
     if (index < 0) continue
-    const key = wallet.topCategory(b.categoryId)?.id ?? null
-    if (!byCategory.has(key)) byCategory.set(key, new Array(months.length).fill(0))
-    byCategory.get(key)[index] += baseCents(b)
+    for (const [id, cents] of byCategoryOf(b)) {
+      const key = wallet.topCategory(id)?.id ?? null
+      if (!byCategory.has(key)) byCategory.set(key, new Array(months.length).fill(0))
+      byCategory.get(key)[index] += cents
+    }
   }
   const sum = list => list.reduce((s, v) => s + v, 0)
   // sortedByDescending is stable: equal totals keep the order they were first met in.
@@ -316,19 +318,32 @@ export function focusMonth(period, months, today, rules) {
 
 // ---- ranking and the top bills ------------------------------------------------------------------
 
-/** The ten largest bills of [type] by their base amount, equals keeping their order (Stats.top). */
+/** The ten largest bills of [type] by your own part, equals keeping their order (Stats.top). */
 export function topBills(bills, type, limit = 10) {
-  return bills.filter(b => b.type === type).map((b, i) => [b, i]).sort((a, b) => baseCents(b[0]) - baseCents(a[0]) || a[1] - b[1]).slice(0, limit).map(([b]) => b)
+  return bills.filter(b => b.type === type).map((b, i) => [b, i]).sort((a, b) => ownCents(b[0]) - ownCents(a[0]) || a[1] - b[1]).slice(0, limit).map(([b]) => b)
 }
 
 /** The category a bill ranks under: its top-level one, or its own; null for none (or one deleted). */
 export function rankKey(wallet, bill, topLevel) {
-  const c = topLevel ? wallet.topCategory(bill.categoryId) : wallet.categoryById.get(bill.categoryId)
-  return c?.id ?? null
+  return wallet.rankKey(bill.categoryId, topLevel)
 }
 
-/** The bills one ranking row counts: [type] in [categoryId] (null: uncategorised) as the ranking groups them. */
-export const categoryBills = (wallet, bills, type, categoryId, topLevel) => bills.filter(b => b.type === type && rankKey(wallet, b, topLevel) === categoryId)
+/**
+ * The bills one ranking row counts: [type] with a part in [categoryId] (null: uncategorised) as the
+ * ranking groups them. A split bill is in the row of each of its parts.
+ */
+export const categoryBills = (wallet, bills, type, categoryId, topLevel) =>
+  bills.filter(b => b.type === type && byCategoryOf(b).some(([id]) => wallet.rankKey(id, topLevel) === categoryId))
+
+/** What one ranking row counts of [bills]: the parts of [type] under [categoryId], your own share of each. */
+export function categorySum(wallet, bills, type, categoryId, topLevel) {
+  let sum = 0
+  for (const b of bills) {
+    if (b.type !== type) continue
+    for (const [id, cents] of byCategoryOf(b)) if (wallet.rankKey(id, topLevel) === categoryId) sum += cents
+  }
+  return sum
+}
 
 // ---- scales and figures for the charts (Charts.kt) ----------------------------------------------
 

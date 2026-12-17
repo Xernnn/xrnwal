@@ -224,8 +224,8 @@ class HoldingsTest {
         assertEquals(1_000_000L - 95_000, after.balance(everyday))
         assertEquals(0L, after.balance(dollars) - 100_000)
         // Not spending, not income, in no budget.
-        assertEquals(0L, after.bills.totals().expense)
-        assertEquals(0L, after.bills.totals().income)
+        assertEquals(0L, after.bills.totals(after.allocations).expense)
+        assertEquals(0L, after.bills.totals(after.allocations).income)
         // Net worth swaps the cash for the units, now worth 10 × 105.
         val worth = after.worth(today)
         assertEquals(1_000_000L - 95_000 + 150_000, worth.byKind[WorthKind.ACCOUNTS])

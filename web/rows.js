@@ -8,7 +8,7 @@ import { menu } from './components.js'
 import { lotOfBill } from './lib/holdings.js'
 import { billOf as rowBill } from './lib/wallet.js'
 import { browserOffset, dayHeader, localDay, localMinutes, timeText } from './lib/periods.js'
-import { argb, billCount, billDay, billMinutes, EXPENSE, INCOME, TRANSFER, totals } from './lib/wallet.js'
+import { argb, billCount, billDay, billMinutes, EXPENSE, INCOME, PERSON, TRANSFER, totals } from './lib/wallet.js'
 import { isPicked, pick } from './select.js'
 import { arrows, openEditor, recorded, S, today, write } from './state.js'
 import { bubble, h, icon, toast } from './ui.js'
@@ -75,6 +75,40 @@ export function foundLine(bills) {
 /** The category's icon, a transfer's coin, or a star for a category since deleted. */
 export const billIcon = bill => (bill.type === TRANSFER ? '🪙' : S.wallet.categoryById.get(bill.categoryId)?.icon ?? '⭐')
 
+/** A bill's parts, largest first ([categoryId, cents] in its currency), or none when it isn't split. */
+export function partsBySize(w, bill) {
+  if (bill.type === TRANSFER) return []
+  return [...w.partsOf(bill.id)].map((p, i) => [p, i]).sort((a, b) => b[0][1] - a[0][1] || a[1] - b[1]).map(([p]) => p)
+}
+
+/**
+ * A bill's circle: its category's icon, and on a split bill the next part's icon small over its
+ * corner, as an account's correction carries its mark.
+ */
+export function billBubble(bill, size) {
+  const w = S.wallet
+  const parts = partsBySize(w, bill)
+  const main = bubble(billIcon(bill), size)
+  if (parts.length < 2) return main
+  const other = w.categoryById.get(parts[0][0] === (bill.categoryId ?? null) ? parts[1][0] : parts[0][0])?.icon ?? '⭐'
+  return h('span', { class: 'split-bubble' }, main, h('span', { class: 'split-mark' }, bubble(other, Math.round(size * 0.46))))
+}
+
+/**
+ * What a bill's row says beside its circle (BillRow): a split bill names its parts' categories,
+ * largest first; the detail line has the account, or the person who paid, the note, and the people
+ * who share it.
+ */
+export function billLines(w, bill) {
+  const parts = partsBySize(w, bill)
+  const title = parts.length > 1 ? parts.map(([id]) => w.categoryLabel(id)).join(', ') : w.categoryLabel(bill.categoryId)
+  const payer = w.accountOrPerson(bill.accountId)
+  const account = w.settings.showAccountOnCard || payer?.kind === PERSON ? payer?.name?.trim() ?? null : null
+  const people = bill.type === EXPENSE && payer?.kind !== PERSON ? w.sharesOf(bill.id).map(([id]) => w.personById.get(id)?.name?.trim()).filter(Boolean) : []
+  const detail = [account, bill.note || null, people.length ? `with ${people.join(', ')}` : null].filter(Boolean).join('  ')
+  return { title, detail }
+}
+
 /** One bill. On [account]'s page a transfer reads as what it did to that account. */
 export function billRow(bill, { account = null } = {}) {
   const w = S.wallet
@@ -83,21 +117,24 @@ export function billRow(bill, { account = null } = {}) {
   if (bill.type === TRANSFER) {
     // A lot's transfer has the holding on its side with no account (lib/holdings.js).
     const none = lotOfBill(w, bill.id)?.holding.name.trim() ?? 'No account'
-    middle = [h('div', { class: 'row-title', text: w.accountById.get(bill.accountId)?.name ?? none }),
+    middle = [h('div', { class: 'row-title', text: w.accountOrPerson(bill.accountId)?.name ?? none }),
       icon('down2', 'icon tiny accent-text'),
-      h('div', { class: 'row-title', text: w.accountById.get(bill.toAccountId)?.name ?? none }),
+      h('div', { class: 'row-title', text: w.accountOrPerson(bill.toAccountId)?.name ?? none }),
       bill.note ? h('div', { class: 'row-detail', text: bill.note }) : null]
   } else {
-    const accountName = s.showAccountOnCard ? w.accountById.get(bill.accountId)?.name?.trim() : null
-    const detail = [accountName, bill.note || null].filter(Boolean).join('  ')
-    middle = [h('div', { class: 'row-title', text: w.categoryLabel(bill.categoryId) }), detail ? h('div', { class: 'row-detail', text: detail }) : null]
+    const { title, detail } = billLines(w, bill)
+    middle = [h('div', { class: 'row-title', text: title }), detail ? h('div', { class: 'row-detail', text: detail }) : null]
   }
   const tags = w.tagsOf(bill.id)
   if (s.showTagsOnCard && tags.length) {
     middle.push(h('div', { class: 'tags' }, tags.map(t => h('span', { class: 'tag-chip', text: t.name, style: { color: argb(t.color), background: argb(t.color, 0.22) } }))))
   }
   let amount
-  if (bill.type === TRANSFER && account) {
+  if (account?.kind === PERSON) {
+    // On a person's page: what the bill did to what they owe you, in their currency.
+    const cents = w.personEffect(bill, account)
+    amount = [h('div', { class: `row-amount ${cents < 0 ? 'expense' : 'income'}`, text: w.signed(cents, account.currency) })]
+  } else if (bill.type === TRANSFER && account) {
     const cents = w.effectOn(bill, account)
     const fee = bill.accountId === account.id && bill.feeCents !== 0 ? w.inAccountCurrency(bill, account, bill.feeCents) : 0
     amount = [h('div', { class: `row-amount ${cents < 0 ? 'expense' : 'income'}`, text: w.signed(cents, account.currency) }),
@@ -135,7 +172,7 @@ export function billRow(bill, { account = null } = {}) {
       }
     }
   },
-  bubble(billIcon(bill), 46),
+  billBubble(bill, 46),
   h('div', { class: 'row-middle' }, middle),
   h('div', { class: 'row-end' }, amount, h('div', { class: 'row-detail row-time' }, marks.length ? h('span', { class: 'row-marks' }, marks) : null, timeText(billMinutes(bill)))))
   return row

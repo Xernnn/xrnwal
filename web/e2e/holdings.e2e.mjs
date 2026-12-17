@@ -8,7 +8,8 @@
 
 import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
-import { bookOf, worth } from '../lib/holdings.js'
+import { bookOf, worth, WORTH_KINDS } from '../lib/holdings.js'
+import { netWorth } from '../lib/networth.js'
 import { Wallet } from '../lib/wallet.js'
 import { nextDoc } from '../test/sample.mjs'
 import { LOGIN, USER, startServer } from '../test/support.mjs'
@@ -91,11 +92,13 @@ test('Accounts shows Net Assets with the holdings in it, stacked by kind month b
   assert.equal((await text('.net-figure .net-value'))[0], w.money(now.net), 'the newest month is today')
   // The kinds the wallet has, in their order, each with its part of the month picked.
   const names = await text('.worth-kind-name')
-  assert.deepEqual(names, ['Accounts', 'Shares and funds', 'Crypto', 'Super', 'Property', 'Vehicles'])
+  assert.deepEqual(names, ['Accounts', 'People', 'Shares and funds', 'Crypto', 'Super', 'Property', 'Vehicles'])
   const values = await page.eval(`Object.fromEntries([...document.querySelectorAll('.worth-kind')].map(e => [e.dataset.kind, e.querySelector('.worth-kind-value').textContent]))`)
   for (const [k, v] of Object.entries(values)) assert.equal(v, w.money(now.byKind[Number(k)]), `kind ${k}`)
   const kinds = await page.eval(`[...new Set([...document.querySelectorAll('.worth-part')].map(e => e.dataset.kind))].sort()`)
-  assert.deepEqual(kinds, ['0', '2', '3', '4', '5', '6'])
+  const held = WORTH_KINDS.map((_, k) => k).filter(k => netWorth(w, today).some(p => p.kinds[k] !== 0)).map(String)
+  assert.deepEqual(kinds, held)
+  assert.ok(held.includes('2') && held.includes('6'))
   // The arrow keys pick an earlier month; its parts change with it.
   await page.click('.worth-plot')
   await page.press('End')

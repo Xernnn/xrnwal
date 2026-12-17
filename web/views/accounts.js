@@ -1,7 +1,9 @@
 // Accounts (ui/Accounts.kt): Net Assets, Assets and Debts with the eye, Net Assets over time by kind
-// (views/worth-card.js), the holdings (views/holdings.js), the accounts grouped as on the phone and dragged into another order; an account's page with its bills
-// and balance corrections and its menu (Edit, Archive, Balance Correction, Delete); a correction's
-// Details; and Create account, with its type picker, and Edit account.
+// (views/worth-card.js), the accounts grouped as on the phone and dragged into another order, and the
+// people after them, each opening their page (views/people.js), then the holdings (views/holdings.js);
+// an account's page with its bills and balance corrections and its menu (Edit, Archive, Balance
+// Correction, Delete); a correction's Details; and Create account, with its type picker, and Edit
+// account.
 
 import { colourGrid, confirmDialog, emptyNote, iconDialog, listRow, pageHead, promptDialog, sheet, toggle } from '../components.js'
 import { accountColours, amountIn, picksLook, presetGroups } from '../lib/manage.js'
@@ -10,12 +12,13 @@ import { centsText, convert } from '../lib/money.js'
 import { netWorth } from '../lib/networth.js'
 import { browserOffset, localMinutes, shortDay, timeText, ymd } from '../lib/periods.js'
 import { TAG_COLORS } from '../lib/seed.js'
-import { billDay, CREDIT, SAVINGS } from '../lib/wallet.js'
+import { billDay, CREDIT, PERSON, SAVINGS } from '../lib/wallet.js'
 import { accountBubble, adjustmentDay, adjustmentRow, billRow, dayHead } from '../rows.js'
 import { go, hidden, render, S, setLocal, shown, today, uiOf, write } from '../state.js'
 import { h, icon, toast } from '../ui.js'
 import { holdingsSection } from './holdings.js'
 import { chooseCurrency, entered, focusSoon, isNew, moreButton, pageKeys, saveOrder, sortable, withMenu } from './manage-kit.js'
+import { addPerson, owedFigure, personMenu } from './people.js'
 import { worthCard } from './worth-card.js'
 
 function setHide(on) {
@@ -38,6 +41,7 @@ function accountsView() {
       h('button', { class: 'icon-button', type: 'button', 'aria-label': hide ? 'Show amounts' : 'Hide amounts', title: hide ? 'Show amounts' : 'Hide amounts', on: { click: () => setHide(!hide) } }, icon(hide ? 'eyeoff' : 'eye')),
       h('h1', { class: 'title', text: 'Accounts' }),
       h('span', { class: 'topbar-gap' }),
+      S.readOnly ? null : h('button', { class: 'icon-button', type: 'button', 'aria-label': 'Add person', title: 'Add person', 'data-focus': 'add-person', on: { click: addPerson } }, icon('person')),
       S.readOnly ? null : h('a', { class: 'icon-button', href: '#/accounts/new', 'aria-label': 'New account', title: 'New account (N)' }, icon('plus'))),
     h('div', { class: `accounts-top${points.length >= 2 ? '' : ' alone'}` },
       h('div', { class: 'panel ticket' },
@@ -47,7 +51,7 @@ function accountsView() {
           h('div', {}, h('div', { class: 'muted', text: 'Assets' }), h('div', { class: 'ticket-sub', text: shown(w.money(sum.assets)) })),
           h('div', {}, h('div', { class: 'muted', text: 'Debts' }), h('div', { class: 'ticket-sub', text: shown(w.money(sum.debts)) })))),
       points.length >= 2 ? worthCard(points, t) : null),
-    w.accounts.length ? w.accountGroups().map(([title, list]) => accountGroup(title, list)) : emptyNote('No accounts yet'),
+    w.accounts.length || w.people.length ? w.accountGroups().map(([title, list]) => accountGroup(title, list)) : emptyNote('No accounts yet'),
     holdingsSection())
   return pageKeys(page, (ev, typing) => {
     if (!isNew(ev, typing) || S.readOnly) return false
@@ -59,7 +63,17 @@ function accountsView() {
 function accountGroup(title, list) {
   const w = S.wallet
   const total = title === 'Archived' ? null : list.reduce((s, a) => s + w.balanceInBase(a), 0)
-  const grid = h('div', { class: 'account-grid' }, list.map(a => withMenu(h('a', {
+  const grid = h('div', { class: 'account-grid' }, list.map(a => (a.kind === PERSON ? personRow(a) : accountRow(a))))
+  // People keep the order they were added in; your accounts are dragged into theirs.
+  if (title !== 'People') sortable(grid, { items: '.account-row:not(.person-row)', onMove: ids => saveOrder('account.reorder', ids) })
+  return h('section', { class: 'group', 'data-group': title },
+    h('div', { class: 'group-head' }, h('h2', { class: 'section-title', text: title }), total !== null ? h('span', { class: 'group-total', text: shown(w.money(total)) }) : null),
+    grid)
+}
+
+function accountRow(a) {
+  const w = S.wallet
+  return withMenu(h('a', {
     class: 'panel account-row',
     href: `#/accounts/${a.id}`,
     draggable: 'false',
@@ -71,11 +85,24 @@ function accountGroup(title, list) {
   h('span', { class: 'account-text' }, h('span', { class: 'account-name', text: a.name.trim() })),
   h('span', { class: 'account-values' },
     h('span', { class: 'account-balance', text: shown(w.money(w.balance(a), a.currency)) }),
-    a.currency !== w.base ? h('span', { class: 'muted small', text: shown(w.money(w.balanceInBase(a))) }) : null)), () => accountMenu(a))))
-  sortable(grid, { items: '.account-row', onMove: ids => saveOrder('account.reorder', ids) })
-  return h('section', { class: 'group', 'data-group': title },
-    h('div', { class: 'group-head' }, h('h2', { class: 'section-title', text: title }), total !== null ? h('span', { class: 'group-total', text: shown(w.money(total)) }) : null),
-    grid)
+    a.currency !== w.base ? h('span', { class: 'muted small', text: shown(w.money(w.balanceInBase(a))) }) : null)), () => accountMenu(a))
+}
+
+/** A person's row: what they owe you or you owe them, and which way. */
+function personRow(p) {
+  const owed = owedFigure(p)
+  return withMenu(h('a', {
+    class: 'panel account-row person-row',
+    href: `#/people/${p.id}`,
+    draggable: 'false',
+    'data-person': String(p.id),
+    'data-focus': `person-${p.id}`
+  },
+  accountBubble(p, 44),
+  h('span', { class: 'account-text' }, h('span', { class: 'account-name', text: p.name.trim() })),
+  h('span', { class: 'account-values' },
+    owed.cents !== 0 ? h('span', { class: `account-balance ${owed.tone}`, text: owed.amount }) : null,
+    h('span', { class: 'muted small', text: owed.label }))), () => personMenu(p))
 }
 
 /** An account's menu, on its row and its page. */
