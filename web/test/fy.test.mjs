@@ -3,8 +3,9 @@
 
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { hasBills } from '../lib/home.js'
 import { averageUnits, byMonths, focusMonth, monthWindow, pace, trend } from '../lib/insights.js'
-import { dayOf, fyRange, monthOfYear, periodLabel, periodRange, shiftPeriod } from '../lib/periods.js'
+import { dayOf, fyOf, fyRange, monthOfYear, periodLabel, periodRange, shiftPeriod } from '../lib/periods.js'
 import { billDay, EXPENSE, Wallet } from '../lib/wallet.js'
 import { nextDoc } from './sample.mjs'
 
@@ -52,4 +53,15 @@ test('a financial year starting in January is the calendar year, by the calendar
   const points = trend(w.bills, { kind: 'fy', year: 2026 }, range, EXPENSE, w.rules)
   assert.equal(points[0].label, 'Jan')
   assert.equal(points[0].day, D(2026, 1, 1))
+})
+
+test('a financial year has bills when any bill falls on its days, by the calendar', () => {
+  const doc = nextDoc(TODAY)
+  const w = new Wallet(doc)
+  const first = Math.min(...w.bills.map(billDay))
+  const firstFy = fyOf(first, w.rules)
+  assert.equal(hasBills(w, { kind: 'fy', year: 2026 }), true)
+  assert.equal(hasBills(w, { kind: 'fy', year: firstFy }), true)
+  assert.equal(hasBills(w, { kind: 'fy', year: firstFy - 1 }), false)
+  assert.equal(hasBills(w, { kind: 'fy', year: 2028 }), false)
 })
