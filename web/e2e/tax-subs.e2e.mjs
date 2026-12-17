@@ -7,13 +7,14 @@
 
 import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
+import { toBase } from '../lib/allocation.js'
 import { applyQuery, emptyQuery } from '../lib/filter.js'
 import { NO_FILTER, pointTitle, reportBills, trend } from '../lib/insights.js'
 import { fyLabel, fyOf, fyRange, isoDay, periodRange, periodRules } from '../lib/periods.js'
 import { NOT_ONE, subscriptionsOf, TRACKED } from '../lib/subscriptions.js'
 import { packCsv, packName, receiptNames, taxPack } from '../lib/tax.js'
 import { crc32 } from '../lib/zip.js'
-import { EXPENSE, Wallet } from '../lib/wallet.js'
+import { EXPENSE, INCOME, Wallet } from '../lib/wallet.js'
 import { nextDoc, receiptPng } from '../test/sample.mjs'
 import { LOGIN, USER, startServer } from '../test/support.mjs'
 import { launch } from './cdp.mjs'
@@ -316,6 +317,10 @@ test('the tax pack adds up each label, and Save pack downloads its CSV and recei
   assert.equal(await one('[data-figure=count]'), String(pack.count))
   assert.equal(await one('[data-figure=missing]'), String(pack.missing))
   for (const l of pack.labels) assert.equal(await one(`[data-total="${l.kind.id}"]`), w.money(l.total))
+  // A labelled income shows its + amount and stays out of its label's total.
+  const incomes = pack.labels.flatMap(l => l.bills).filter(x => x.bill.type === INCOME)
+  assert.ok(incomes.length > 0 && pack.labels.every(l => l.total >= 0))
+  for (const { bill } of incomes) assert.equal(await one(`.tax-bill[data-bill="${bill.id}"] .row-amount`), w.signed(toBase(bill.amountCents, bill.rate ?? 1)))
   assert.deepEqual(await page.eval('[...document.querySelectorAll(".tax-group .section-title")].map(e => e.textContent)'), pack.labels.map(l => l.kind.name))
   assert.equal(await page.eval('document.querySelectorAll(".tax-receipt:not(.has)").length'), pack.missing)
 

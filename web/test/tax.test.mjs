@@ -13,7 +13,7 @@ import { applyQuery, emptyQuery, filterHash, filtersSet, isEmptyQuery, queryOfAr
 import { dayOf, fyOf, parseIsoDay } from '../lib/periods.js'
 import { extensionOf, fileWords, packCsv, packName, packYears, receiptNames, taxKindOf, taxKindsOf, taxPack } from '../lib/tax.js'
 import { crc32, dosDate, zipStored } from '../lib/zip.js'
-import { EXPENSE, Wallet } from '../lib/wallet.js'
+import { EXPENSE, INCOME, Wallet } from '../lib/wallet.js'
 import { at, nextDoc } from './sample.mjs'
 import { ROOT } from './support.mjs'
 
@@ -77,6 +77,28 @@ test('the pack counts each label in its order, leaves out transfers, other years
     const line = pack.labels.flatMap(l => l.bills).find(x => x.bill.id === id)
     assert.equal(line.counted, Math.round(line.bill.amountCents * line.bill.rate))
   }
+})
+
+test('a labelled income is listed with its label but not in the total, which never goes below 0', () => {
+  const doc = caseDoc(CASE.input)
+  const w = new Wallet(doc)
+  const pack = taxPack(w, doc, CASE.input.year)
+  const incomes = pack.labels.flatMap(l => l.bills).filter(x => x.bill.type === INCOME)
+  assert.ok(incomes.length > 0)
+  for (const x of incomes) assert.equal(x.counted, null)
+  for (const l of pack.labels) {
+    assert.ok(l.total >= 0, l.kind.name)
+    assert.equal(l.total, l.bills.filter(x => x.bill.type === EXPENSE).reduce((sum, x) => sum + x.counted, 0))
+  }
+  // A label with only an income totals 0.
+  const only = incomes[0].bill
+  doc.bills.find(b => b.id === only.id).taxId = 77
+  doc.taxKinds = [...doc.taxKinds, { id: 77, name: 'Side work', sort: 9 }]
+  const again = taxPack(new Wallet(doc), doc, CASE.input.year)
+  assert.deepEqual(again.labels.find(l => l.kind.id === 77).total, 0)
+  // Its CSV row leaves Counted empty.
+  const row = packCsv(pack, w).split('\r\n').find(r => r.startsWith('Bill,') && r.includes(`,${only.currency},,`))
+  assert.ok(row, 'an income row with Counted empty')
 })
 
 test('a calendar financial year names its files by the year alone', () => {

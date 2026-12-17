@@ -19,11 +19,15 @@ import kotlin.math.sign
  * a zip of the receipts, named the same on every device.
  */
 object TaxPack {
-    /** A labelled bill, with what it counts for in the base currency and its receipt's name in the zip. */
-    data class Line(val bill: Bill, val counted: Long, val receipt: String?)
+    /**
+     * A labelled bill, with what it counts for in the base currency (null for an income, which is
+     * listed but not counted) and its receipt's name in the zip.
+     */
+    data class Line(val bill: Bill, val counted: Long?, val receipt: String?)
 
+    /** A label's bills, and their total: its expenses', as deductions, so never below 0. */
     data class Label(val kind: TaxKind, val lines: List<Line>) {
-        val total: Long get() = lines.sumOf { it.counted }
+        val total: Long get() = lines.sumOf { it.counted ?: 0L }
     }
 
     /** Income under one top-level category: [categoryId] null for "Uncategorised". */
@@ -55,11 +59,12 @@ object TaxPack {
     }
 
     /**
-     * What a labelled bill counts for, in the base currency: an expense its whole amount, an income its
-     * whole amount taken off. The bill as it is recorded: its parts and shares don't change it.
+     * What a labelled bill counts for, in the base currency: an expense its whole amount, as a
+     * deduction; an income nothing (null), listed with its label but not in the total. The bill as it
+     * is recorded: its parts and shares don't change it.
      */
-    fun counted(bill: Bill): Long =
-        if (bill.type == BillType.INCOME) -toBase(bill.amountCents, bill.rate) else toBase(bill.amountCents, bill.rate)
+    fun counted(bill: Bill): Long? =
+        if (bill.type == BillType.EXPENSE) toBase(bill.amountCents, bill.rate) else null
 
     /** "xrnwal-tax-2026-27", or "xrnwal-tax-2026" when the year starts in January. */
     fun fileName(label: String): String = "xrnwal-tax-" + label.removePrefix("FY ").replace('–', '-')
@@ -141,7 +146,7 @@ object TaxPack {
                 val bill = line.bill
                 rows += listOf(
                     "Bill", label.kind.name, bill.date.toString(), s.categoryById[bill.categoryId]?.name.orEmpty(), bill.note,
-                    cents2(bill.amountCents), bill.currency, cents2(line.counted), line.receipt.orEmpty(),
+                    cents2(bill.amountCents), bill.currency, line.counted?.let { cents2(it) }.orEmpty(), line.receipt.orEmpty(),
                 )
             }
             rows += listOf("Total", label.kind.name, "", "", "", "", "", cents2(label.total), "")

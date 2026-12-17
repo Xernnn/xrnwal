@@ -5,6 +5,7 @@
 
 import { confirmDialog, emptyNote, listRow, pageHead, periodSwitcher, promptDialog } from '../components.js'
 import { photoName } from '../lib/api.js'
+import { toBase } from '../lib/allocation.js'
 import { emptyQuery, filterHash } from '../lib/filter.js'
 import { billCount } from '../lib/manage.js'
 import { fyOf, shortDay } from '../lib/periods.js'
@@ -88,8 +89,8 @@ function packRow(w, bill, counted) {
     h('div', { class: 'row-middle' }, h('div', { class: 'row-title', text: bill.note || w.categoryLabel(bill.categoryId) }),
       h('div', { class: 'row-detail', text: `${shortDay(billDay(bill))}${bill.note ? `  ${w.categoryLabel(bill.categoryId)}` : ''}` })),
     h('div', { class: 'row-end' },
-      // An income is taken off the label's total; it reads as income does everywhere, +$.
-      h('div', { class: `row-amount${bill.type === INCOME ? ' income' : ''}`, text: bill.type === INCOME ? w.signed(-counted) : w.money(counted) }),
+      // An income isn't in the label's total; it reads as income does everywhere, +$.
+      h('div', { class: `row-amount${bill.type === INCOME ? ' income' : ''}`, text: bill.type === INCOME ? w.signed(toBase(bill.amountCents, bill.rate ?? 1)) : w.money(counted) }),
       bill.currency !== w.base ? h('div', { class: 'row-detail', text: w.money(bill.amountCents, bill.currency) }) : null),
     h('span', { class: `tax-receipt${bill.photo ? ' has' : ''}`, title: bill.photo ? 'Receipt' : 'No receipt', 'aria-label': bill.photo ? 'Receipt' : 'No receipt' }, icon(bill.photo ? 'photo' : 'receipt', 'icon small')))
 }
