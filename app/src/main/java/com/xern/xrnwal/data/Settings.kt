@@ -89,7 +89,20 @@ data class Settings(
      */
     @EncodeDefault(EncodeDefault.Mode.NEVER)
     val rolloverFrom: String? = null,
+    /** The month, 1 to 12, a financial year starts in (docs/next.md part 4): July, as in Australia. */
+    val fyStartMonth: Int = 7,
+    /** Rates update by themselves each day, from the server (docs/next.md part 2). */
+    val ratesAuto: Boolean = true,
+    /**
+     * The currencies whose rate was typed by hand, as "USD,VND": the daily update leaves them as they
+     * are until automatic is chosen again for each. Empty while there are none.
+     */
+    val ratesManual: String = "",
 ) {
+    /** [ratesManual] as codes. */
+    val manualRates: Set<String>
+        get() = ratesManual.split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+
     /** [rolloverFrom] as a month, or null while rollover is off. One that can't be read counts as off. */
     val rolloverMonth: YearMonth?
         get() = rolloverFrom?.let { runCatching { YearMonth.parse(it) }.getOrNull() }
@@ -125,6 +138,8 @@ data class Settings(
         belonging !in Belonging.entries.indices -> "its Belonging month is $belonging, which this app doesn't have"
         firstDayOfWeek !in 1..7 -> "its first day of the week is $firstDayOfWeek, not 1 to 7"
         startDay !in 1..31 -> "its Start of Month is day $startDay"
+        fyStartMonth !in 1..12 -> "its financial year starts in month $fyStartMonth"
+        !MANUAL_RATES.matches(ratesManual) -> "its hand-typed rates are \"$ratesManual\", which isn't a list of currencies"
         else -> null
     }
 
@@ -164,6 +179,9 @@ data class Settings(
         const val THEME_SYSTEM = 2
         const val DEFAULT_EXPENSE = 0xFFFF3B30
         const val DEFAULT_INCOME = 0xFF00D639
+
+        /** [ratesManual]: nothing, or codes of capitals and digits between commas. */
+        val MANUAL_RATES = Regex("([A-Z0-9]+(,[A-Z0-9]+)*)?")
     }
 }
 

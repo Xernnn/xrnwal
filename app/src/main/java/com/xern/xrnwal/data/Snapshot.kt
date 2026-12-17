@@ -35,6 +35,21 @@ data class Snapshot(
     val shops: List<Shop> = emptyList(),
     /** Every [Draft], dealt with or not. [waiting] has those to confirm. */
     val drafts: List<Draft> = emptyList(),
+    /**
+     * The people ([AccountKind.PERSON] accounts; docs/next.md part 3). [accounts] has only your own, so
+     * no list, picker or figure that reads it shows them or counts them; see [ownAccounts].
+     */
+    val people: List<Account> = emptyList(),
+    // The other tables of copy version 4 (docs/next.md, "New data"). No figure reads them yet.
+    val billParts: List<BillPart> = emptyList(),
+    val billShares: List<BillShare> = emptyList(),
+    val holdings: List<Holding> = emptyList(),
+    val lots: List<Lot> = emptyList(),
+    val valuations: List<Valuation> = emptyList(),
+    val prices: List<Price> = emptyList(),
+    val subscriptions: List<Subscription> = emptyList(),
+    val taxKinds: List<TaxKind> = emptyList(),
+    val views: List<SavedView> = emptyList(),
 ) {
     val categoryById = categories.associateBy { it.id }
     val accountById = accounts.associateBy { it.id }
@@ -310,6 +325,16 @@ data class Snapshot(
     fun historyOf(accountId: Long): List<Bill> =
         bills.filter { it.accountId == accountId || it.toAccountId == accountId }
 }
+
+/**
+ * The accounts that are yours: all but the people ([AccountKind.PERSON]). What the database holds
+ * goes through this into [Snapshot.accounts], the one place people are kept out of every account
+ * list, picker and figure, until a page shows them on purpose from [Snapshot.people].
+ */
+fun List<Account>.ownAccounts(): List<Account> = filter { it.kind != AccountKind.PERSON }
+
+/** The people among [this]: see [ownAccounts]. */
+fun List<Account>.personAccounts(): List<Account> = filter { it.kind == AccountKind.PERSON }
 
 /** What [Snapshot.accountName] calls an account that was deleted. */
 const val DELETED_ACCOUNT = "Deleted"

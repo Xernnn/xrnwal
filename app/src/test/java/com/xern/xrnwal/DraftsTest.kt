@@ -769,7 +769,8 @@ class DraftsTest {
         val shop = Shop(id = 1, key = "cornercoffee", name = "Corner Coffee", type = BillType.EXPENSE, recent = "1,2", tagIds = "4", unchanged = 2)
         val text = json.encodeToString(backup(listOf(shop)))
         assertEquals(listOf(shop), BackupReader.read(text).shops)
-        assertEquals(3, BACKUP_VERSION)
+        // Shops raised no version: 4 came with the tables of docs/next.md's "New data".
+        assertEquals(4, BACKUP_VERSION)
         val refusal = runCatching { BackupReader.read(json.encodeToString(backup(listOf(shop.copy(type = 7))))) }.exceptionOrNull()
         assertTrue(refusal is UnusableBackup)
     }

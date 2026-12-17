@@ -37,9 +37,11 @@ import java.util.Base64
 /**
  * Written into every backup and server copy. Raise it when an older app couldn't read the newer shape,
  * or would drop part of it and send the copy back without. 3: the day a reminder counts from, and the
- * offset from UTC each bill and correction was entered at.
+ * offset from UTC each bill and correction was entered at. 4: the tables, columns and settings of
+ * docs/next.md's "New data", all at once: split bills and people, holdings, subscriptions, tax labels,
+ * saved views, the financial year and automatic rates.
  */
-const val BACKUP_VERSION = 3
+const val BACKUP_VERSION = 4
 
 @OptIn(ExperimentalSerializationApi::class)
 @Serializable
@@ -74,7 +76,52 @@ data class Backup(
     /** As [templates]: left out while there are none, and ignored by apps from before them. */
     @EncodeDefault(EncodeDefault.Mode.NEVER)
     val shops: List<Shop> = emptyList(),
-)
+    // Since version 4 (docs/next.md, "New data"). Always written; a copy from before them has none.
+    val billParts: List<BillPart> = emptyList(),
+    val billShares: List<BillShare> = emptyList(),
+    val holdings: List<Holding> = emptyList(),
+    val lots: List<Lot> = emptyList(),
+    val valuations: List<Valuation> = emptyList(),
+    val prices: List<Price> = emptyList(),
+    val subscriptions: List<Subscription> = emptyList(),
+    val taxKinds: List<TaxKind> = emptyList(),
+    val views: List<SavedView> = emptyList(),
+) {
+    /**
+     * Every list in the order the server's copy keeps it: by id, the rates by code, and the tables
+     * keyed by two columns by both (bill then tag, bill then category, bill then account, holding then
+     * day, symbol then day). The sync compares the copy's text to see what changed, so the same wallet
+     * must always write the same text.
+     */
+    fun inOrder(): Backup = copy(
+        ledgers = ledgers.sortedBy { it.id },
+        accounts = accounts.sortedBy { it.id },
+        categories = categories.sortedBy { it.id },
+        tags = tags.sortedBy { it.id },
+        bills = bills.sortedBy { it.id },
+        billTags = billTags.sortedWith(compareBy({ it.billId }, { it.tagId })),
+        budgets = budgets.sortedBy { it.id },
+        recurring = recurring.sortedBy { it.id },
+        plans = plans.sortedBy { it.id },
+        deposits = deposits.sortedBy { it.id },
+        checklists = checklists.sortedBy { it.id },
+        checklistItems = checklistItems.sortedBy { it.id },
+        reminders = reminders.sortedBy { it.id },
+        rates = rates.sortedBy { it.code },
+        adjustments = adjustments.sortedBy { it.id },
+        templates = templates.sortedBy { it.id },
+        shops = shops.sortedBy { it.id },
+        billParts = billParts.sortedWith(compareBy({ it.billId }, { it.categoryId })),
+        billShares = billShares.sortedWith(compareBy({ it.billId }, { it.accountId })),
+        holdings = holdings.sortedBy { it.id },
+        lots = lots.sortedBy { it.id },
+        valuations = valuations.sortedWith(compareBy({ it.holdingId }, { it.epochDay })),
+        prices = prices.sortedWith(compareBy({ it.symbol }, { it.epochDay })),
+        subscriptions = subscriptions.sortedBy { it.id },
+        taxKinds = taxKinds.sortedBy { it.id },
+        views = views.sortedBy { it.id },
+    )
+}
 
 /** A backup or server copy this app can read but couldn't use. The message says why, for the owner. */
 class UnusableBackup(message: String) : Exception(message)
@@ -98,6 +145,11 @@ object BackupReader {
             ?: backup.reminders.firstNotNullOfOrNull { it.problem() }
             ?: backup.templates.firstNotNullOfOrNull { it.problem() }
             ?: backup.shops.firstNotNullOfOrNull { it.problem() }
+            ?: backup.holdings.firstNotNullOfOrNull { it.problem() }
+            ?: backup.lots.firstNotNullOfOrNull { it.problem() }
+            ?: backup.valuations.firstNotNullOfOrNull { it.problem() }
+            ?: backup.prices.firstNotNullOfOrNull { it.problem() }
+            ?: backup.subscriptions.firstNotNullOfOrNull { it.problem() }
             // A rate is divided by. Zero gives infinity, which the Currencies page can't show and sync can't send.
             ?: backup.rates.firstOrNull { !(it.rate.isFinite() && it.rate > 0) }?.let { "${it.code} has a rate of ${it.rate}" }
             // Every list of bills works out their dates, which no offset beyond a zone's can give.
@@ -220,6 +272,11 @@ class Repository(
     private val scope: CoroutineScope,
 ) {
     val dao: AppDao = db.dao()
+    val splits: SplitDao = db.splits()
+    val holdings: HoldingDao = db.holdings()
+    val subscriptions: SubscriptionDao = db.subscriptions()
+    val tax: TaxDao = db.tax()
+    val views: ViewDao = db.views()
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
     /** Every currency with a known rate to the base, refreshed on request. */
@@ -231,13 +288,16 @@ class Repository(
             dao.ledgers(), dao.accounts(), dao.categories(), dao.tags(), dao.bills(), dao.billTags(),
             dao.budgets(), dao.recurring(), dao.plans(), dao.deposits(), dao.checklists(),
             dao.checklistItems(), dao.reminders(), dao.rates(), dao.adjustments(), dao.templates(), dao.shops(), dao.drafts(),
+            splits.parts(), splits.shares(), holdings.holdings(), holdings.lots(), holdings.valuations(), holdings.prices(),
+            subscriptions.subscriptions(), tax.taxKinds(), views.views(),
         )
         val tables = combine(flows) { it.toList() }
         @Suppress("UNCHECKED_CAST")
         combine(tables, store.settings) { t, settings ->
+            val allAccounts = t[1] as List<Account>
             Snapshot(
                 ledgers = t[0] as List<Ledger>,
-                accounts = t[1] as List<Account>,
+                accounts = allAccounts.ownAccounts(),
                 categories = t[2] as List<Category>,
                 tags = t[3] as List<Tag>,
                 bills = t[4] as List<Bill>,
@@ -255,6 +315,16 @@ class Repository(
                 templates = t[15] as List<BillTemplate>,
                 shops = t[16] as List<Shop>,
                 drafts = t[17] as List<Draft>,
+                people = allAccounts.personAccounts(),
+                billParts = t[18] as List<BillPart>,
+                billShares = t[19] as List<BillShare>,
+                holdings = t[20] as List<Holding>,
+                lots = t[21] as List<Lot>,
+                valuations = t[22] as List<Valuation>,
+                prices = t[23] as List<Price>,
+                subscriptions = t[24] as List<Subscription>,
+                taxKinds = t[25] as List<TaxKind>,
+                views = t[26] as List<SavedView>,
             ).mended()
         }.stateIn(scope, SharingStarted.Eagerly, Snapshot())
     }
@@ -292,10 +362,15 @@ class Repository(
     fun updateBill(bill: Bill) = launchIo { dao.put(bill) }
 
     fun deleteBill(id: Long) = launchIo {
-        db.withTransaction {
-            dao.deleteBillTags(id)
-            dao.deleteBill(id)
-        }
+        db.withTransaction { deleteBillNow(id) }
+    }
+
+    /** Bill [id] with its tags, parts and shares, inside a transaction already open. */
+    private suspend fun deleteBillNow(id: Long) {
+        dao.deleteBillTags(id)
+        splits.deletePartsOf(id)
+        splits.deleteSharesOf(id)
+        dao.deleteBill(id)
     }
 
     // Generic saves used by the editors
@@ -310,6 +385,8 @@ class Repository(
         db.withTransaction {
             if (dao.ledgerCount() <= 1) return@withTransaction
             dao.deleteBillTagsOfLedger(ledger.id)
+            splits.deletePartsOfLedger(ledger.id)
+            splits.deleteSharesOfLedger(ledger.id)
             dao.deleteBillsOfLedger(ledger.id)
             dao.deleteRecurringOfLedger(ledger.id)
             dao.delete(ledger)
@@ -357,7 +434,7 @@ class Repository(
      */
     private suspend fun walletNow() = Snapshot(
         ledgers = dao.ledgersNow(),
-        accounts = dao.accountsNow(),
+        accounts = dao.accountsNow().ownAccounts(),
         categories = dao.categoriesNow(),
         tags = dao.tagsNow(),
         bills = dao.billsNow(),
@@ -484,8 +561,7 @@ class Repository(
     suspend fun unrecord(recorded: Recorded) = withContext(Dispatchers.IO) {
         db.withTransaction {
             val before = walletNow().takenBack(recorded) ?: return@withTransaction
-            dao.deleteBillTags(recorded.billId)
-            dao.deleteBill(recorded.billId)
+            deleteBillNow(recorded.billId)
             dao.put(before)
             recorded.taught?.let { account ->
                 notices.update { it.forgot(before, account) }
@@ -610,7 +686,7 @@ class Repository(
         db.withTransaction {
             val base = store.settings.value.baseCurrency
             val ledgers = dao.ledgersNow().associateBy { it.name.lowercase() }.toMutableMap()
-            val accounts = dao.accountsNow().associateBy { it.name.trim().lowercase() }.toMutableMap()
+            val accounts = dao.accountsNow().ownAccounts().associateBy { it.name.trim().lowercase() }.toMutableMap()
             val categories = dao.categoriesNow().toMutableList()
             val tags = dao.tagsNow().associateBy { it.name.lowercase() }.toMutableMap()
             val rates = dao.ratesNow().associateBy { it.code }.toMutableMap()
@@ -713,7 +789,16 @@ class Repository(
                 adjustments = dao.adjustmentsNow(),
                 templates = dao.templatesNow(),
                 shops = dao.shopsNow(),
-            ),
+                billParts = splits.partsNow(),
+                billShares = splits.sharesNow(),
+                holdings = holdings.holdingsNow(),
+                lots = holdings.lotsNow(),
+                valuations = holdings.valuationsNow(),
+                prices = holdings.pricesNow(),
+                subscriptions = subscriptions.subscriptionsNow(),
+                taxKinds = tax.taxKindsNow(),
+                views = views.viewsNow(),
+            ).inOrder(),
             bills.mapNotNull { it.photo }.map(::File).filter(File::exists),
         )
     }
@@ -745,24 +830,33 @@ class Repository(
     private suspend fun document(): String = json.encodeToString(
         Backup(
             settings = store.export(),
-            ledgers = dao.ledgersNow().sortedBy { it.id },
-            accounts = dao.accountsNow().sortedBy { it.id },
-            categories = dao.categoriesNow().sortedBy { it.id },
-            tags = dao.tagsNow().sortedBy { it.id },
-            bills = dao.billsNow().sortedBy { it.id }.map { it.copy(photo = it.photo?.let(::File)?.name) },
-            billTags = dao.billTagsNow().sortedWith(compareBy({ it.billId }, { it.tagId })),
-            budgets = dao.budgetsNow().sortedBy { it.id },
-            recurring = dao.recurringNow().sortedBy { it.id },
-            plans = dao.plansNow().sortedBy { it.id },
-            deposits = dao.depositsNow().sortedBy { it.id },
-            checklists = dao.checklistsNow().sortedBy { it.id },
-            checklistItems = dao.checklistItemsNow().sortedBy { it.id },
-            reminders = dao.remindersNow().sortedBy { it.id },
-            rates = dao.ratesNow().sortedBy { it.code },
-            adjustments = dao.adjustmentsNow().sortedBy { it.id },
-            templates = dao.templatesNow().sortedBy { it.id },
-            shops = dao.shopsNow().sortedBy { it.id },
-        ),
+            ledgers = dao.ledgersNow(),
+            accounts = dao.accountsNow(),
+            categories = dao.categoriesNow(),
+            tags = dao.tagsNow(),
+            bills = dao.billsNow().map { it.copy(photo = it.photo?.let(::File)?.name) },
+            billTags = dao.billTagsNow(),
+            budgets = dao.budgetsNow(),
+            recurring = dao.recurringNow(),
+            plans = dao.plansNow(),
+            deposits = dao.depositsNow(),
+            checklists = dao.checklistsNow(),
+            checklistItems = dao.checklistItemsNow(),
+            reminders = dao.remindersNow(),
+            rates = dao.ratesNow(),
+            adjustments = dao.adjustmentsNow(),
+            templates = dao.templatesNow(),
+            shops = dao.shopsNow(),
+            billParts = splits.partsNow(),
+            billShares = splits.sharesNow(),
+            holdings = holdings.holdingsNow(),
+            lots = holdings.lotsNow(),
+            valuations = holdings.valuationsNow(),
+            prices = holdings.pricesNow(),
+            subscriptions = subscriptions.subscriptionsNow(),
+            taxKinds = tax.taxKindsNow(),
+            views = views.viewsNow(),
+        ).inOrder(),
     )
 
     /** See [BackupReader.photoNames]. */
@@ -811,7 +905,7 @@ class Repository(
         val hash = db.withTransaction {
             if (expected != null && sha256(document()) != expected) return@withTransaction null
             val before = dao.billsNow().associateBy { it.id }
-            dao.clearEverything()
+            clearWallet()
             dao.putLedgers(backup.ledgers)
             dao.putAccounts(backup.accounts)
             dao.putCategories(backup.categories)
@@ -829,6 +923,15 @@ class Repository(
             dao.putAdjustments(backup.adjustments)
             dao.putTemplates(backup.templates)
             dao.putShops(backup.shops)
+            splits.putParts(backup.billParts)
+            splits.putShares(backup.billShares)
+            holdings.putHoldings(backup.holdings)
+            holdings.putLots(backup.lots)
+            holdings.putValuations(backup.valuations)
+            holdings.putPrices(backup.prices)
+            subscriptions.putSubscriptions(backup.subscriptions)
+            tax.putTaxKinds(backup.taxKinds)
+            views.putViews(backup.views)
             // The drafts are this phone's and stay, without what the wallet put here doesn't have. One
             // whose bill isn't in it waits again.
             walletNow().let { wallet -> dao.putDrafts(wallet.drafts.map { wallet.reopened(it, before) }) }
@@ -839,10 +942,18 @@ class Repository(
         hash
     }
 
+    /** Every table of the wallet emptied, inside a transaction already open. The drafts are the phone's and stay. */
+    private suspend fun clearWallet() {
+        dao.clearEverything()
+        splits.clearParts(); splits.clearShares()
+        holdings.clearHoldings(); holdings.clearLots(); holdings.clearValuations(); holdings.clearPrices()
+        subscriptions.clearSubscriptions(); tax.clearTaxKinds(); views.clearViews()
+    }
+
     suspend fun deleteEverything() = withContext(Dispatchers.IO) {
         dao.remindersNow().forEach { Reminders.cancel(context, it.id) }
         db.withTransaction {
-            dao.clearEverything()
+            clearWallet()
             dao.clearDrafts()
         }
         notices.update { NoticeSettings() }
@@ -850,6 +961,67 @@ class Repository(
         File(context.filesDir, "photos").deleteRecursively()
         seedIfEmpty()
     }
+
+    // The tables of copy version 4 (docs/next.md, "New data"). Each new row takes a new id ([Ids]);
+    // the snapshot has them all to read.
+
+    /** Bill [billId]'s parts ([BillPart]) in place of the ones it had; none makes it one category's again. */
+    suspend fun saveBillParts(billId: Long, parts: List<BillPart>) = withContext(Dispatchers.IO) {
+        db.withTransaction {
+            splits.deletePartsOf(billId)
+            splits.putParts(parts.map { it.copy(billId = billId) })
+        }
+    }
+
+    /** Bill [billId]'s shares ([BillShare]) in place of the ones it had. */
+    suspend fun saveBillShares(billId: Long, shares: List<BillShare>) = withContext(Dispatchers.IO) {
+        db.withTransaction {
+            splits.deleteSharesOf(billId)
+            splits.putShares(shares.map { it.copy(billId = billId) })
+        }
+    }
+
+    suspend fun saveHolding(holding: Holding): Long = withContext(Dispatchers.IO) { holdings.put(holding) }
+
+    /** Its lots and values go with it. */
+    fun deleteHolding(holding: Holding) = launchIo {
+        db.withTransaction {
+            holdings.deleteLotsOf(holding.id)
+            holdings.deleteValuationsOf(holding.id)
+            holdings.delete(holding)
+        }
+    }
+
+    suspend fun saveLot(lot: Lot): Long = withContext(Dispatchers.IO) { holdings.put(lot) }
+
+    fun deleteLot(lot: Lot) = launchIo { holdings.delete(lot) }
+
+    /** A holding's value on a day, in place of any it had that day. */
+    fun saveValuation(valuation: Valuation) = launchIo { holdings.put(valuation) }
+
+    fun deleteValuation(valuation: Valuation) = launchIo { holdings.delete(valuation) }
+
+    /** Prices as the server fetched them, each in place of any for the same symbol and day. */
+    suspend fun savePrices(prices: List<Price>) = withContext(Dispatchers.IO) { holdings.putPrices(prices) }
+
+    suspend fun saveSubscription(subscription: Subscription): Long = withContext(Dispatchers.IO) { subscriptions.put(subscription) }
+
+    fun deleteSubscription(subscription: Subscription) = launchIo { subscriptions.delete(subscription) }
+
+    suspend fun saveTaxKind(kind: TaxKind): Long = withContext(Dispatchers.IO) { tax.put(kind) }
+
+    /** The bills and categories that had it lose it, as a deleted tag leaves its bills. */
+    fun deleteTaxKind(kind: TaxKind) = launchIo {
+        db.withTransaction {
+            tax.detachBills(kind.id)
+            tax.detachCategories(kind.id)
+            tax.delete(kind)
+        }
+    }
+
+    suspend fun saveView(view: SavedView): Long = withContext(Dispatchers.IO) { views.put(view) }
+
+    fun deleteView(view: SavedView) = launchIo { views.delete(view) }
 
     /** Re-expresses everything against a new base. [code] must already have a rate. See [Rebased]. */
     suspend fun changeBase(code: String) = withContext(Dispatchers.IO) {
