@@ -5,7 +5,7 @@
 // phone writes, in its order. A reorder gives the rows named the places 0, 1, 2... and leaves the
 // others where they were, as ReorderGrid's onMove saves only the group dragged in.
 
-import { addProblems, EditProblem, freshId, nameOf, putSettings, registerEdit, remove, reorder, rowOf, rows, safeCents, settingsOf } from '../edits.js'
+import { addProblems, EditProblem, freshId, nameOf, putSettings, registerEdit, remove, removeWhere, reorder, rowOf, rows, safeCents, settingsOf } from '../edits.js'
 import { canDeleteLedger, categoryInUse, changeCurrency, correction } from '../manage.js'
 import { browserOffset } from '../periods.js'
 import { ALL_LEDGERS, CREDIT, EXPENSE, INCOME, SAVINGS } from '../wallet.js'
@@ -157,6 +157,8 @@ registerEdit('ledger.delete', (doc, edit, ctx) => {
   if (!canDeleteLedger(wallet, edit.id)) throw new EditProblem('lastLedger')
   const gone = new Set(rows(doc, 'bills').filter(b => b.ledgerId === edit.id).map(b => b.id))
   doc.billTags = rows(doc, 'billTags').filter(t => !gone.has(t.billId))
+  removeWhere(doc, 'billParts', r => gone.has(r.billId))
+  removeWhere(doc, 'billShares', r => gone.has(r.billId))
   doc.bills = rows(doc, 'bills').filter(b => b.ledgerId !== edit.id)
   doc.recurring = rows(doc, 'recurring').filter(r => r.ledgerId !== edit.id)
   remove(doc, 'ledgers', edit.id)

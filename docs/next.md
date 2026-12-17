@@ -44,12 +44,17 @@ and the order they are built in. Pages show figures and short labels, as everywh
 | `views` | id, name, spec, sort | saved views on the laptop (7) |
 
 New columns: `accounts.kind` takes 2 = a person (3); `bills.taxId` and `categories.taxId` (4).
-New settings: `fyStartMonth` (default 7), `ratesAuto` (default true).
+New settings: `fyStartMonth` (default 7), `ratesAuto` (default true), `ratesManual` (the currencies
+whose rate was typed by hand, comma separated, default "", which the daily update leaves alone) (2).
 
 Ids: from version 4, a new row's id is `(milliseconds since 2026-01-01) × 128 + a random 0–127`. Two
 devices can make rows at once without asking the server, ids keep their order in time, the largest
 for a century is below 2^49 (15 digits, which xrnhub's links already accept and JavaScript holds
-exactly), and an id is never given twice. Existing ids stay as they are.
+exactly), and an id is never given twice. Existing ids stay as they are. An id is never below 2^32
+either, so a device whose clock reads before 2026 still never gives one an older row has.
+
+The phone's database (version 9) also gets `pendingChanges` (seq, tableName, rowKey, atMillis), its own
+list of changes not yet sent for part 1; it is in neither backups nor the copy.
 
 ## 1. Sync by changes, live
 

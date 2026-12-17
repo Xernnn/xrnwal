@@ -159,9 +159,11 @@ export async function deleteWithUndo(id) {
   const raw = S.copy.doc.bills.find(r => r.id === id)
   if (!raw) return false
   const tagIds = S.wallet.tagIdsOf(id)
+  const parts = (S.copy.doc.billParts ?? []).filter(r => r.billId === id)
+  const shares = (S.copy.doc.billShares ?? []).filter(r => r.billId === id)
   const done = await write({ kind: 'delete', id })
   if (done === null) return false
-  toast('Bill deleted', { label: 'Undo', run: () => write({ kind: 'restore', row: raw, tagIds }) }, 6000)
+  toast('Bill deleted', { label: 'Undo', run: () => write({ kind: 'restore', row: raw, tagIds, parts, shares }) }, 6000)
   return true
 }
 

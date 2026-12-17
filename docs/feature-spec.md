@@ -425,6 +425,27 @@ A backup is one JSON file holding every table, the settings and the attached pho
 stored at most 1600 pixels on the long edge, turned upright, so a backup stays a sensible size.
 Restoring replaces everything, and the file is fully read before anything is removed.
 
+Backups and the server's copy are the same document, at copy version 4 since database version 9
+(`docs/next.md`, "New data"). Version 4 adds:
+
+- The lists `billParts`, `billShares`, `holdings`, `lots`, `valuations`, `prices`, `subscriptions`,
+  `taxKinds` and `views`, always written, empty or not, each in a fixed order: by id, by code, or by
+  both keys of a row that has two (`billParts` by bill and category, `prices` by symbol and day).
+- `taxId` on bills and categories, left out while there is none.
+- The settings `fyStartMonth` (1 to 12, 7 by default), `ratesAuto` (true by default) and
+  `ratesManual` (the currencies whose rate was typed by hand, comma separated, empty by default).
+- People: accounts of kind 2. They stay in the copy and in backups, but never among the accounts
+  shown, picked, counted in a figure or moved between, on the phone or the page.
+- Ids: a new row's id is the milliseconds since 2026-01-01 (UTC) × 128 plus a random 0 to 127, and
+  one past the last id given when that isn't above it. It is never below 2^32, so it never meets an
+  id counted up from 1 before version 4, even on a device whose clock is wrong; existing ids stay.
+
+The phone reads copies of versions 1 to 4 and refuses a newer one. It also refuses a version 4 copy
+with a holding of a kind it lacks, a lot whose units or day it can't read, a value or price on no
+calendar day, a price that isn't positive, or a subscription of a cadence or status it lacks. A
+part or share whose bill isn't there is kept as it is. The phone's list of changes not yet sent
+(`pendingChanges`) is its own: it is in neither backups nor the copy.
+
 ## Sync
 
 Replaces the reference's Google Drive sync with a server of your own, keeping the same controls:
@@ -458,7 +479,8 @@ would count as one more wrong password, and ten lock the phone's address out.
   ignore the key, as they ignore any they lack, so the copy's version stays 3; such an app that
   sends a copy back sends it without them (Earlier copies still has them).
 - Shops learned from bank notices go in the copy as `shops`, on the same terms as `templates`. The bills
-  to confirm, the notices' text and the switches stay on the phone. The database is version 8.
+  to confirm, the notices' text and the switches stay on the phone. The database was then version 8;
+  copy version 4 (Backups) makes it 9.
 - Rollover's start goes in the copy's settings as `rolloverFrom`, an accounting month ("2026-10"),
   left out while it is off. Apps from before it ignore the key, so they count each month on
   its own, and one that sends a copy back sends it with rollover off. xrnhub counts the budget the
@@ -546,12 +568,17 @@ a phone (below).
   category, the others no second account or fee; a new currency takes its rate now; the amount
   fixed into an account in another currency is worked out again only when the amount, type,
   account or currency changed, or when the bill had none). A bill keeps its moment unless its date
-  or time were changed; then it is in the laptop's zone. A new bill takes the next id, the moment the editor opened and
-  the laptop's zone. The whole copy goes up with `If-Match` and `X-Base-Tag`, as the phone sends
+  or time were changed; then it is in the laptop's zone. A new bill takes the moment the editor opened and the laptop's
+  zone. A new row of any table takes an id by version 4's rule (Backups), and past every id the copy
+  holds or names, so an id of a row that has gone but is still named is never given again. A copy
+  that comes to hold what only version 4 has (a person, a tax label, a row of a new list, a new
+  setting) is written as version 4, so an app from before it refuses the copy rather than drop them. The whole copy goes up with `If-Match` and `X-Base-Tag`, as the phone sends
   it. When another device wrote first, the page reads that copy and does the same edit to it, so
   it never writes over a newer copy, and the phone takes the page's copy as following its own.
   Everything the page doesn't edit, keys it doesn't know included, goes back as it came.
-- **Read only:** a copy from a newer app, one whose settings can't be read, or one with a whole
+- **People** (Backups) are kept out of the page's accounts, its pickers, lists and figures, and out
+  of the accounts an imported file's rows can go to.
+- **Read only:** a copy from a newer app (past version 4), one whose settings can't be read, or one with a whole
   number past 2^53 (which a browser can't keep exactly) is shown but never written.
 - **Only on the phone:** the app lock, haptics, app icons, widgets, the language, reading the
   banks' notifications and their drafts, the camera, backups to a file, and refreshing the rates from

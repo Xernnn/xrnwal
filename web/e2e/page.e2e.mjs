@@ -8,7 +8,7 @@ import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
 import { monthOf } from '../lib/periods.js'
 import { totals, Wallet } from '../lib/wallet.js'
-import { receiptPng, sampleDoc } from '../test/sample.mjs'
+import { isNewId, receiptPng, sampleDoc } from '../test/sample.mjs'
 import { LOGIN, USER, startServer } from '../test/support.mjs'
 import { launch } from './cdp.mjs'
 
@@ -20,6 +20,8 @@ const today = Math.floor((Date.now() + OFFSET * 1000) / 86400000)
 let server
 let browser
 let page
+// The bill the page adds first, which the next tests open, change and delete.
+let added
 
 before(async () => {
   server = await startServer()
@@ -78,12 +80,16 @@ test('n opens a new bill; typed sums and Enter save it as the phone would, on to
   const opened = Date.now()
   await page.press('Enter')
   await closed()
-  await page.waitFor(`document.querySelector('.bill-row[data-bill="14"]')`, 'the new bill on Home')
+  const old = JSON.stringify(before.bills.map(b => String(b.id)))
+  await page.waitFor(`[...document.querySelectorAll('.bill-row')].some(r => !${old}.includes(r.dataset.bill))`, 'the new bill on Home')
   const doc = stored()
-  const row = doc.bills.find(b => b.id === 14)
-  assert.deepEqual({ ...row, atMillis: 0 }, { id: 14, ledgerId: 1, type: 0, categoryId: 1, accountId: 2, toAccountId: null, amountCents: 1550, currency: 'AUD', rate: 1, feeCents: 0, toAmountCents: null, note: '', photo: null, atMillis: 0, inBudget: true, recurringId: null, offsetSeconds: OFFSET })
+  const row = doc.bills.find(b => !before.bills.some(old => old.id === b.id))
+  added = row.id
+  assert.ok(isNewId(added), 'an id by the new rule')
+  assert.equal(await page.eval(`!!document.querySelector('.bill-row[data-bill="${added}"]')`), true)
+  assert.deepEqual({ ...row, atMillis: 0 }, { id: added, ledgerId: 1, type: 0, categoryId: 1, accountId: 2, toAccountId: null, amountCents: 1550, currency: 'AUD', rate: 1, feeCents: 0, toAmountCents: null, note: '', photo: null, atMillis: 0, inBudget: true, recurringId: null, offsetSeconds: OFFSET })
   assert.ok(Math.abs(row.atMillis - opened) < 60_000)
-  assert.deepEqual({ ...doc, bills: doc.bills.filter(b => b.id !== 14) }, before, 'nothing else changed')
+  assert.deepEqual({ ...doc, bills: doc.bills.filter(b => b.id !== added) }, before, 'nothing else changed')
   assert.equal(server.stored().by, 'Laptop')
   assert.deepEqual(await text('.summary .stat-value'), homeFigures(doc))
   assert.equal(await unloadAsks(), false)
@@ -91,7 +97,7 @@ test('n opens a new bill; typed sums and Enter save it as the phone would, on to
 
 test("a bill opened, changed and saved changes only what was changed; Escape leaves it as it was", async () => {
   const before = stored()
-  await page.click('.bill-row[data-bill="14"]')
+  await page.click(`.bill-row[data-bill="${added}"]`)
   await page.waitFor('document.querySelector(".editor")', 'the editor')
   assert.equal(await page.eval('document.querySelector(".amount-text").textContent'), '15.5')
   await page.press('9')
@@ -100,7 +106,7 @@ test("a bill opened, changed and saved changes only what was changed; Escape lea
   await closed()
   assert.deepEqual(stored(), before, 'Escape saved nothing')
 
-  await page.click('.bill-row[data-bill="14"]')
+  await page.click(`.bill-row[data-bill="${added}"]`)
   await page.waitFor('document.querySelector(".editor")', 'the editor')
   await page.click('.category[data-category="3"]')
   await page.click('.note-input')
@@ -111,33 +117,33 @@ test("a bill opened, changed and saved changes only what was changed; Escape lea
   await page.press('Enter')
   await closed()
   const doc = stored()
-  const was = before.bills.find(b => b.id === 14)
-  assert.deepEqual(doc.bills.find(b => b.id === 14), { ...was, categoryId: 3, note: 'Bus fare' })
-  assert.deepEqual(doc.billTags, [...before.billTags, { billId: 14, tagId: 1 }])
-  assert.deepEqual({ ...doc, bills: doc.bills.filter(b => b.id !== 14), billTags: before.billTags }, { ...before, bills: before.bills.filter(b => b.id !== 14) })
-  await page.waitFor(`document.querySelector('.bill-row[data-bill="14"] .row-title').textContent === "Trans"`, 'the row shows it')
+  const was = before.bills.find(b => b.id === added)
+  assert.deepEqual(doc.bills.find(b => b.id === added), { ...was, categoryId: 3, note: 'Bus fare' })
+  assert.deepEqual(doc.billTags, [...before.billTags, { billId: added, tagId: 1 }])
+  assert.deepEqual({ ...doc, bills: doc.bills.filter(b => b.id !== added), billTags: before.billTags }, { ...before, bills: before.bills.filter(b => b.id !== added) })
+  await page.waitFor(`document.querySelector('.bill-row[data-bill="${added}"] .row-title').textContent === "Trans"`, 'the row shows it')
 })
 
 test('a bill deleted goes with its tags, and Undo puts it back as it was', async () => {
   const before = stored()
-  await page.click('.bill-row[data-bill="14"]')
+  await page.click(`.bill-row[data-bill="${added}"]`)
   await page.waitFor('document.querySelector(".editor")', 'the editor')
   await page.click('.editor .danger')
   await closed()
   await page.waitFor('document.querySelector(".toast")?.textContent.startsWith("Bill deleted")', 'the toast')
   const gone = stored()
-  assert.equal(gone.bills.find(b => b.id === 14), undefined)
+  assert.equal(gone.bills.find(b => b.id === added), undefined)
   assert.deepEqual(gone, sampleDoc(today), 'the copy is the phone one again')
   assert.deepEqual(await text('.summary .stat-value'), homeFigures(gone))
   await page.click('.toast-action')
-  await page.waitFor(`document.querySelector('.bill-row[data-bill="14"]')`, 'the bill back')
+  await page.waitFor(`document.querySelector('.bill-row[data-bill="${added}"]')`, 'the bill back')
   assert.deepEqual(stored(), before)
   // And gone for good.
-  await page.click('.bill-row[data-bill="14"]')
+  await page.click(`.bill-row[data-bill="${added}"]`)
   await page.waitFor('document.querySelector(".editor")', 'the editor')
   await page.click('.editor .danger')
   await closed()
-  await page.waitFor(`!document.querySelector('.bill-row[data-bill="14"]')`, 'the row gone')
+  await page.waitFor(`!document.querySelector('.bill-row[data-bill="${added}"]')`, 'the row gone')
   assert.deepEqual(stored(), sampleDoc(today))
 })
 
@@ -153,10 +159,12 @@ test("a bill added while the phone wrote a newer copy keeps the phone's change t
   await page.click('.key-ok')
   await closed()
   const doc = stored()
-  assert.deepEqual(doc.bills.map(b => b.id).slice(-2), [14, 15])
+  const [phone, laptop] = doc.bills.map(b => b.id).slice(-2)
+  assert.equal(phone, 14)
+  assert.ok(isNewId(laptop))
   assert.equal(doc.bills.find(b => b.id === 14).note, 'From the phone')
   assert.deepEqual([doc.bills[14].type, doc.bills[14].categoryId, doc.bills[14].amountCents], [1, 30, 4000])
-  await page.waitFor(`document.querySelector('.bill-row[data-bill="15"]') && document.querySelector('.bill-row[data-bill="14"]')`, 'both on Home')
+  await page.waitFor(`document.querySelector('.bill-row[data-bill="${laptop}"]') && document.querySelector('.bill-row[data-bill="14"]')`, 'both on Home')
 })
 
 test("a transfer between accounts, with a fee, moves both balances as on the phone", async () => {
@@ -240,7 +248,7 @@ test("the xrnhub window's device login opens the page straight on Home, with no 
 
 test('a copy from a newer phone is shown and never written', async () => {
   const cur = server.stored()
-  const newer = { ...cur.data, version: 4 }
+  const newer = { ...cur.data, version: 5 }
   await server.phonePut(newer, `"${cur.version}"`, cur.tag)
   await page.goto(server.base)
   await page.waitFor('document.querySelector(".banner")', 'the banner')
