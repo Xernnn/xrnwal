@@ -653,14 +653,24 @@ private val subscriptionSnapshot = run {
             atMillis = day.atTime(9, 0).atZone(zone).toInstant().toEpochMilli(),
         )
     }
+    // Tracked, but its last charge was four months ago: listed under Ended.
+    val magazine = (4..9).map { back ->
+        val day = today.minusMonths(back.toLong())
+        Bill(
+            id = 9_300L + back, ledgerId = 1, type = BillType.EXPENSE, categoryId = categoryId("Digital"), accountId = CREDIT,
+            amountCents = 850, currency = "AUD", note = "Magazine",
+            atMillis = day.atTime(8, 0).atZone(zone).toInstant().toEpochMilli(),
+        )
+    }
     sampleSnapshot.copy(
-        bills = sampleBills + streaming + domain,
+        bills = sampleBills + streaming + domain + magazine,
         recurring = listOf(
             Recurring(id = 1, ledgerId = 1, type = BillType.EXPENSE, categoryId = categoryId("Rent"), accountId = EVERYDAY, amountCents = 165_000, currency = "AUD", note = "Rent", startEpochDay = today.toEpochDay(), times = 0),
         ),
         subscriptions = listOf(
             com.xern.xrnwal.data.Subscription(id = 1, key = "gym", name = "Gym", categoryId = categoryId("Membership"), status = 0),
             com.xern.xrnwal.data.Subscription(id = 2, key = "rent", name = "Rent", categoryId = categoryId("Rent"), status = 0, recurringId = 1),
+            com.xern.xrnwal.data.Subscription(id = 3, key = "magazine", name = "Magazine", categoryId = categoryId("Digital"), status = 0),
         ),
     )
 }
