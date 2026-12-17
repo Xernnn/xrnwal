@@ -7,7 +7,7 @@ import { PERSON } from '../wallet.js'
 
 /** A person's circle, as every new one has it. */
 export const PERSON_ICON = '👤'
-export const PERSON_COLOUR = 0xff5c6bc0
+export const PERSON_COLOUR = 0xffff8a65
 
 /** Row [id] of the accounts when it is a person, or EditProblem('gone'). */
 function personRow(doc, id) {
