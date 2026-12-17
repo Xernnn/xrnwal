@@ -506,6 +506,159 @@ Whichever side is chosen, the other is filed on the server first, so the choice 
 Earlier copies. Going back to an earlier copy sends the phone's current data up first for the same
 reason.
 
+### Sending changes
+
+Besides the whole copy (`GET /state`, `PUT /state`), the server takes and gives the changes alone.
+Each copy has a `version`, one more with each write, and a `tag`, new with each write; answers
+carry them as `ETag: "<version>"` and `X-Tag`. `X-Device` names the device in the log (64
+characters at most): the phone sends its name, the page `Laptop`, and the server's own changes are
+`server`.
+
+`POST /changes`, JSON, gzipped or not (`Content-Encoding: gzip`), at most 8 MB:
+
+```json
+{"base": 41, "tag": "5d0c2e81a6f4b9e3", "copyVersion": 4, "changes": [
+  {"table": "bills", "id": 2731, "set": {"amountCents": 1250, "note": "Lunch"}, "at": 1797000000000},
+  {"table": "bills", "id": 2732, "set": {"ledgerId": 1, "type": 0, "amountCents": 420}, "new": true, "at": 1797000000500},
+  {"table": "billTags", "id": {"billId": 2732, "tagId": 1}, "set": {}, "new": true, "at": 1797000000500},
+  {"table": "bills", "id": 17, "delete": true, "at": 1797000001000},
+  {"settings": {"weekStart": 1, "rolloverFrom": null}, "at": 1797000002000}
+]}
+```
+
+- `base` is the version the device's copy is at, and `tag` that version's tag. Send the tag: it is
+  how a server put back from a backup, whose numbers start again, is told apart. `copyVersion`
+  (optional) is the copy format the device writes; it can only raise the copy's `version` field.
+- `id` names the row. It is the row's `id` field, given bare, except in `rates` (the `code`) and
+  the tables keyed by two fields, where it is an object of both: `billTags` (billId, tagId),
+  `billParts` (billId, categoryId), `billShares` (billId, accountId), `valuations` (holdingId,
+  epochDay) and `prices` (symbol, epochDay). A table the server doesn't know is kept, keyed by `id`.
+  Key values are whole numbers or strings.
+- `set` holds only the fields the change set. A field sent unchanged counts as set at that moment,
+  and would win over another device's earlier change to it. The key's fields can be left out and
+  can't change.
+- `new: true` marks a row the device made, with every field. Without it, a `set` for a row the
+  server doesn't have is dropped, as that row was deleted.
+- `at` is when the change was made on the device, in milliseconds since 1970. Without it the change
+  counts as made when it arrives; a time past the server's clock counts as now. Send it, so a change
+  that waited on a phone offline keeps its place.
+- `settings` sets keys of the settings one by one, in the settings string; `null` takes a key out.
+- One request is one step: all of it is kept or none. A change that can't be read turns the whole
+  request down.
+
+The server holds each change against every change logged since `base`, and since the earliest
+`at` sent:
+
+- A field (or setting) that another change set later keeps that change's value. A field nobody
+  else set takes this one's. Setting a field to the value it has changes nothing, and a request
+  that changes nothing makes no new version.
+- An edit of a row that isn't there (deleted meanwhile) is dropped and named in `gone`. So is a
+  new row that was deleted after it was made; one deleted before it was made is made again (a tag
+  taken off a bill and put back).
+- A delete always stands. It does to the rows naming the row what the phone does (table below),
+  rows the device didn't know of included, made meanwhile on another device; rows deleted so take
+  theirs in turn.
+- A new row for a parent that isn't there is dropped, as are rows made for it in turn, and named in
+  `gone`. A bill made or moved onto an account that isn't there has that field set to null.
+- Rows stay in the order the phone writes them, by key, so the copy is still the one `GET /state`
+  gives and its hash the phone's.
+
+| Deleting | Deletes | Sets to null |
+| --- | --- | --- |
+| `ledgers` | `bills`, `recurring` (by `ledgerId`) | |
+| `bills` | `billTags`, `billParts`, `billShares` (by `billId`) | |
+| `tags` | `billTags` (by `tagId`) | |
+| `categories` | `categories` (by `parentId`), `budgets` (by `categoryId`) | |
+| `accounts` | `adjustments` (by `accountId`) | `bills.accountId`, `bills.toAccountId` |
+| `checklists` | `checklistItems` (by `checklistId`) | |
+| `plans` | `deposits` (by `planId`) | |
+| `holdings` | `lots`, `valuations` (by `holdingId`) | |
+
+The answer, 200:
+
+```json
+{"version": 42, "tag": "a91e07c3d2b85f16",
+ "applied": [{"table": "bills", "id": 2731, "set": {"amountCents": 1250, "note": "Lunch"}}],
+ "gone": [{"table": "bills", "id": 2650}],
+ "others": [{"version": 41, "by": "Laptop", "table": "tags", "id": 3, "set": {"name": "Trip"}, "at": 1796999990000}]}
+```
+
+- `applied` says how each change sent stands now: `{"table", "id", "set"}` with each field sent and
+  the value it has now; for a row made, `"new": true` and the whole row; `{"table", "id", "delete":
+  true}`; `{"settings"}` with each key sent and its value now (`null` for none). Then what the server
+  did as well: the rows the deletes took, fields set to null, and `{"top": {"version": n}}` when
+  `copyVersion` raised the copy's version.
+- `gone` names the rows the device's changes were dropped for.
+- `others` is every change logged after `base`, in order, each with its `version` and `by`: other
+  devices' and the server's, and this device's own from a request whose answer it lost. They have
+  the shapes above (a made row with `"new": true` and every field) and one more: `{"top": {"<key>":
+  value}}`, a key of the copy replaced whole (a table, `settings` or `version`) by a whole copy put
+  over it, `null` when it was taken out.
+- The device applies `others` in order, then `applied`, then deletes the rows in `gone`. Its copy is
+  then the server's, `version` and `tag`.
+
+Refusals answer `{"error", "version", "tag"}` with the server's version and tag:
+
+| Status | When | The device |
+| --- | --- | --- |
+| 400 | The body, `base`, `tag`, `copyVersion` or a change can't be read (`change 3: no such table`) | Nothing was kept |
+| 401, 403 | As for `/state` | |
+| 409 | No copy here yet, or one that can't be changed row by row (a table that isn't a list, settings that aren't JSON) | Sends a whole copy with `PUT /state` |
+| 410 | The log doesn't reach back to `base` (older than 30 days or 20,000 versions, a server put back from a backup, a `tag` that isn't that version's), or what came after it is over 4 MB | Reads `GET /state`, makes its waiting changes again on it, and sends them with the new base |
+| 413 | Over 8 MB | |
+
+`GET /changes?after=<version>&tag=<tag>&wait=<seconds>` hears of changes:
+
+- 200 `{"version", "tag", "changes": [...]}` as soon as there are changes after that version, in the
+  shapes of `others`. The device applies them and asks again from `version`.
+- 204, no body, when `wait` seconds pass with none. `wait` runs from 0 (answer at once) to 25; more
+  counts as 25.
+- 410 as for `POST /changes`; 400 when `after` isn't a version or `wait` a number.
+- Waiting holds no lock, so any number of devices can listen at once, and none slows a write.
+
+A whole copy put over another (`PUT /state`) is logged as the changes between them, by the device
+in `X-Device`: rows added (`"new": true`), fields changed, fields taken out (`null`), rows deleted,
+settings by key, and `top` for a table that came or went. Devices listening hear of it like any
+other. The first copy on a server isn't logged: the log starts there.
+
+The log is a file a day, `changes/YYYY-MM-DD.jsonl` beside `history/`, a line per version
+(`{"v", "tag", "prev", "at", "by", "changes"}`), kept 30 days and at most 20,000 versions.
+Earlier copies, daily copies, photos and logins are as before.
+
+### Exchange rates and prices
+
+Once a day the server fetches every currency's rate against the US dollar, a file a day in
+`rates/` beside the users' folders, shared by them all: from the daily currency files of
+`@fawazahmed0/currency-api` on jsDelivr, its mirror on pages.dev if that fails, then
+`open.er-api.com` (today only). It fills past days from 2024-03-02, newest first, one every few
+seconds; a day no source has stays a gap. No source is asked more than once a second.
+
+- `GET /rates?day=2026-12-11&codes=USD,EUR&base=AUD`: 200 `{"day": "2026-12-11", "from":
+  "2026-12-10", "base": "AUD", "rates": {"USD": 1.5, "EUR": 1.666666667}}`. A rate is what one unit
+  of the code is worth in `base`, as the phone keeps rates, to 10 significant digits. `day` is today
+  (UTC) by default; `from` is the day the rates are from, the nearest earlier day kept when that
+  day has none. `codes` is every currency kept by default (500 at most); codes the day lacks are
+  left out. `base` is the wallet's `baseCurrency` by default (AUD without one). 404 `{"error"}`
+  when no rates in `base` are kept on or before `day`; 400 for a day, code or base that isn't one.
+- `GET /rates/series?code=EUR&from=2026-01-01&to=2026-12-17&base=AUD`: 200 `{"code", "base",
+  "from", "to", "rates": [{"day", "rate"}]}`, a point for each day kept in the span. `to` is today
+  by default, `from` a year before `to`, and the span 3,700 days at most.
+
+The same thread prices the wallets' holdings: those of kind 0 (shares and funds) or 1 (crypto)
+whose symbol is letters, digits and `. - ^ =`, 20 at most. A coin without a pair is priced in the
+holding's currency (`BTC` is asked as `BTC-AUD`). The closing prices come from Yahoo Finance's
+chart data, and for shares it has none for, Stooq's (US, `.DE`, `.T` and `.HK` symbols only).
+
+- Once a day, and within a minute of a change to holdings or lots, for a symbol whose prices don't
+  go back to its first lot yet. A symbol's first prices go back to its holding's first lot (30 days
+  with no lots); after that the last 5 days are asked again, as a close can settle late.
+- They go into the copy as `prices` rows, `{"symbol", "epochDay", "price", "currency"}`, under the
+  symbol as the holding has it, in the currency the market quotes (pence are turned into pounds).
+  They are one change by `server`, logged and heard like any other.
+- A symbol no source knows is asked again the next day. An archived holding is filled once.
+- `GET /prices?symbol=VAS.AX&from=&to=`: 200 `{"symbol", "prices": [{"day", "epochDay", "price",
+  "currency"}]}` from the wallet's copy, the last year by default.
+
 ## Laptop page
 
 The sync server serves a page at its address ending in `/xrnwal/`, shown in the xrnhub window as
