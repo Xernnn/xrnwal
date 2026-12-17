@@ -365,6 +365,27 @@ class ChangeSyncTest {
     }
 
     @Test
+    fun changesGoUpWithoutTheLedgerHomeShowsAndACopysHomeLedgerStays() {
+        val (a, b) = twoPhones()
+        // Phone B is a 2.1, which sent the ledger Home showed as homeLedger.
+        b.settings.update { it.copy(homeLedger = ledger) }
+        b.sync()
+        a.listen()
+        assertEquals(ledger, a.settings.settings.value.homeLedger)
+        // Phone A kept a ledger of its own from before (activeLedger) and Home picks one only for the
+        // moment now: a change goes up as itself, naming no ledger.
+        a.settings.update { it.copy(activeLedger = 9) }
+        a.settings.update { it.copy(accent = 2) }
+        a.sync()
+        assertEquals(setOf("accent"), posted(a).single()["settings"]!!.jsonObject.keys)
+        // So the copy keeps what B wrote.
+        val copy = Json { ignoreUnknownKeys = true }.decodeFromString<com.xern.xrnwal.data.Settings>(walletOf(server.copy().body).settings)
+        assertEquals(listOf<Any>(ledger, 0L, 2), listOf(copy.homeLedger, copy.activeLedger, copy.accent))
+        b.listen()
+        assertSame(a, b)
+    }
+
+    @Test
     fun ratesTypedByHandAndTheDailyUpdateGoUpAsRowsAndSettings() {
         // As Repository.typeRate, setManual and updateRates write them.
         val (a, b) = twoPhones()

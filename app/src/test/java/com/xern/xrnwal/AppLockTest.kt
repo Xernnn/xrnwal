@@ -94,33 +94,22 @@ class AppLockTest {
     }
 
     @Test
-    fun theServersCopyNamesTheLedgerHomeShowedWhenAChangeLastWentUp() {
+    fun theCopysHomeLedgerIsKeptAsItCameAndNeverWrittenHere() {
         val store = SettingsStore(MemoryPrefs())
         val reader = Json { ignoreUnknownKeys = true }
-        // Home on a second ledger (a trip): the copy said 0, so xrnhub counted every ledger.
-        store.update { it.copy(activeLedger = 3) }
-        val before = store.export()
-        assertEquals(0L, reader.decodeFromString<Settings>(before).homeLedger)
-
-        // As a change goes up, the copy takes it, under a name the apps before this one ignore.
-        assertTrue(store.shareHomeLedger())
-        val sent = store.export()
-        assertTrue(sent, "\"homeLedger\":3" in sent)
-        assertEquals(0L, reader.decodeFromString<Settings>(sent).activeLedger)
-        assertFalse("nothing new to send", store.shareHomeLedger())
-        assertEquals(sent, store.export())
-
-        // A switch back to All ledgers alone changes nothing the server holds until the next change.
-        store.update { it.copy(activeLedger = 0) }
-        assertEquals(sent, store.export())
-
-        // Taking a copy takes what it says Home showed, and leaves this phone's Home where it is.
+        // A phone 2.1 kept the ledger Home showed, and wrote it into the copy as homeLedger.
         store.update { it.copy(activeLedger = 3) }
         store.restore(json.encodeToString(Settings(nickname = "From the server", homeLedger = 5)))
-        assertEquals(listOf(3L, 5L), listOf(store.settings.value.activeLedger, store.settings.value.homeLedger))
-        // A copy from an older app names none: all ledgers.
+        assertEquals(5L, reader.decodeFromString<Settings>(store.export()).homeLedger)
+        // A change made here goes up without it: nothing here writes it any more, so the copy keeps 5.
+        store.update { it.copy(nickname = "Alex") }
+        assertEquals(setOf("nickname"), store.waiting.value.keys)
+        val sent = reader.decodeFromString<Settings>(store.export())
+        assertEquals(listOf(5L, 0L), listOf(sent.homeLedger, sent.activeLedger))
+        // A copy from an older app has none: 0, as it came. The phone's own old choice stays out of it.
         store.restore("{\"nickname\":\"Older\"}")
         assertEquals(0L, store.settings.value.homeLedger)
+        assertEquals(3L, store.settings.value.activeLedger)
     }
 }
 
