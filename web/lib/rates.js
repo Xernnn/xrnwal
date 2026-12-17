@@ -249,6 +249,13 @@ export class RateBook {
   }
 }
 
+/**
+ * What every holding's figure, and so net worth month by month, values a currency at on a day
+ * (lib/holdings.js useDayRates): [book]'s rate of that day for a currency that follows the server,
+ * else null, for the copy's own.
+ */
+export const dayRatesFrom = book => (w, code, day) => (automatic(w.settings, code) ? book.rateOn(w.base, code, day) : null)
+
 // ---- a currency's chart -------------------------------------------------------------------------
 
 /** The spans a currency's page offers: 30 days, a year, or every day the server has. */

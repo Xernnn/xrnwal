@@ -4,11 +4,16 @@
 // where they meet the page's copy and its server.
 
 import { anyLayer } from './components.js'
-import { automatic, dayRate, pageUpdateDue, RateBook } from './lib/rates.js'
+import { useDayRates } from './lib/holdings.js'
+import { automatic, dayRate, dayRatesFrom, editorRate, pageUpdateDue, RATES_FROM, RateBook } from './lib/rates.js'
+import { billDay } from './lib/wallet.js'
 import { api, render, S, today, write } from './state.js'
 
 /** What the server said, for the wallet's base. */
 export const book = new RateBook(api)
+
+// Every holding's figure, and so net worth month by month, at each day's rate (lib/holdings.js rateOn).
+useDayRates(dayRatesFrom(book))
 
 const walletCodes = w => w.rates.map(r => r.code).filter(c => c !== w.base)
 
@@ -69,4 +74,42 @@ export async function updateRates({ force = false } = {}) {
   const done = (await write({ kind: 'rates.update', rates: answer.rates, at: Date.now() }, { quiet: true })) !== null
   if (done && !S.editor && !anyLayer()) render()
   return done
+}
+
+/**
+ * The rate a lot's bill in [code] on [day] takes (the lot sheet's, as the bill editor's: editorRate),
+ * [before] the bill it had: its own while in that currency on its own day, else the day's from the
+ * server, asked for first when the page hasn't heard it, else its own or the copy's.
+ */
+export async function lotRate(code, day, before = null) {
+  await ensureDay(day, [code])
+  const w = S.wallet
+  return editorRate({ currency: code, day, base: w.base, basis: before, basisDay: before ? billDay(before) : null, serverRateOf: serverRateOn, copyRateOf: c => w.rate(c) })
+}
+
+/**
+ * Asks the server once for the days the holdings' figures need: each currency a holding in the total is
+ * kept in and that follows the server, from its first lot or value (at most ten years back) to today,
+ * and draws again when they come. The net worth chart then values each month at its rates.
+ */
+export async function ensureHoldingRates() {
+  const w = S.wallet
+  if (!w) return false
+  const t = today()
+  const from = Math.max(RATES_FROM, t - 3650)
+  const firsts = new Map()
+  for (const lot of w.lots ?? []) firsts.set(lot.holdingId, Math.min(firsts.get(lot.holdingId) ?? lot.epochDay, lot.epochDay))
+  for (const v of w.valuations ?? []) firsts.set(v.holdingId, Math.min(firsts.get(v.holdingId) ?? v.epochDay, v.epochDay))
+  const wanted = new Map()
+  for (const x of w.holdings ?? []) {
+    const first = firsts.get(x.id)
+    if (x.currency === w.base || first === undefined || !automatic(w.settings, x.currency)) continue
+    wanted.set(x.currency, Math.min(wanted.get(x.currency) ?? t, Math.max(from, first)))
+  }
+  const base = w.base
+  const asked = [...wanted].filter(([code, first]) => book.rateOn(base, code, first) === null || book.rateOn(base, code, t) === null)
+  if (!asked.length) return false
+  const got = await Promise.all(asked.map(([code, first]) => book.series(base, code, first, t).then(() => true, () => false)))
+  if (got.some(Boolean) && S.wallet?.base === base && !S.editor && !anyLayer()) render()
+  return got.some(Boolean)
 }

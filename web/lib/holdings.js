@@ -75,11 +75,21 @@ export function unitsNumber(d) {
 
 // ---- rates ----
 
+// The server's rates by day, once the page has them (web/rates.js sets it; docs/next.md part 2): a
+// function (wallet, code, day) giving the rate of a currency that follows the server, or null.
+let dayRates = null
+
+/** Lets [fn] give each day's rate to every holding's figure (web/rates.js). */
+export function useDayRates(fn) {
+  dayRates = fn
+}
+
 /**
- * A currency's rate to the base on [day] (Snapshot.rateOn). Every holding's figure asks here, so a rate
- * kept per day can come in this one place; until then it is today's.
+ * A currency's rate to the base on [day] (Snapshot.rateOn). Every holding's figure asks here: the
+ * server's rate of that day for a currency that follows it, once the page has heard it, else the
+ * copy's (today's).
  */
-export const rateOn = (wallet, code, day) => wallet.rate(code)
+export const rateOn = (wallet, code, day) => (code === wallet.base ? 1 : dayRates?.(wallet, code, day) ?? wallet.rate(code))
 
 // ---- what a holding is worth (HoldingBook) ----
 
@@ -241,9 +251,9 @@ export const lotAccountId = bill => (bill ? bill.accountId ?? bill.toAccountId ?
  * The bill fields [lot] moves through [accountId] as [holding]'s units come in or go out: a transfer out
  * of the account for a purchase (no receiving account), into it for a sale (no paying account); or
  * null when no money moved (a cost of 0). [before] is the bill it had, whose ledger, rate and budget
- * mark it keeps.
+ * mark it keeps; [rate], when given, is the bill's rate instead.
  */
-export function lotBillFields(wallet, lot, holding, accountId, ledgerId, atMillis, before = null) {
+export function lotBillFields(wallet, lot, holding, accountId, ledgerId, atMillis, before = null, rate = null) {
   if (lot.cents === 0) return null
   const sale = lotUnits(lot).signum() < 0
   const currency = holding.currency
@@ -255,7 +265,8 @@ export function lotBillFields(wallet, lot, holding, accountId, ledgerId, atMilli
     toAccountId: sale ? accountId : null,
     amountCents: Math.abs(lot.cents),
     currency,
-    rate: before && before.currency === currency ? before.rate : wallet.rate(currency),
+    // The rate the lot's page worked out (web/rates.js lotRate: the lot day's), else as before.
+    rate: rate ?? (before && before.currency === currency ? before.rate : wallet.rate(currency)),
     feeCents: 0,
     note: lotNote(lot, holding),
     inBudget: before?.inBudget ?? true,

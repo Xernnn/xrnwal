@@ -6,13 +6,16 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { applyEdit, usesVersion4 } from '../lib/doc.js'
-import { isoDay, parseIsoDay } from '../lib/periods.js'
+import { bookOf, rateOn as holdingRateOn, useDayRates, worth, worthKindOf } from '../lib/holdings.js'
+import { convert } from '../lib/money.js'
+import { netWorth } from '../lib/networth.js'
+import { isoDay, monthOf, monthRange, parseIsoDay } from '../lib/periods.js'
 import {
-  automatic, chartRange, chartTicks, dayRate, editorRate, latestPoint, manualRates, pageUpdateDue, RateBook, RateCache,
+  automatic, chartRange, chartTicks, dayRate, dayRatesFrom, editorRate, latestPoint, manualRates, pageUpdateDue, RateBook, RateCache,
   RATES_FROM, rateScale, scaleLabel, seriesChange, updatedRates, withManual
 } from '../lib/rates.js'
 import { Wallet } from '../lib/wallet.js'
-import { sampleDoc } from './sample.mjs'
+import { nextDoc, sampleDoc } from './sample.mjs'
 
 const D = text => parseIsoDay(text)
 const TODAY = D('2026-12-17')
@@ -247,4 +250,75 @@ test("a currency's chart: its spans, scale and labels", () => {
   assert.equal(latestPoint([]), null)
   assert.ok(Math.abs(seriesChange(points) - 0.02) < 1e-12)
   assert.equal(seriesChange(points.slice(0, 1)), null)
+})
+
+// ---- holdings and net worth at each day's rate ----
+
+/** nextDoc with a house in dollars, valued in June and again in December, and a fund in dollars bought with cash. */
+function withDollarHoldings(extra = {}) {
+  const doc = withSettings(nextDoc(TODAY), { ratesAuto: true, ratesManual: 'VND', ...extra })
+  const top = Math.max(...doc.holdings.map(x => x.id)) + 1
+  doc.holdings.push(
+    { id: top, name: 'House', kind: 3, symbol: '', currency: 'USD', includeInTotal: true, archived: false, sort: 6, note: '' },
+    { id: top + 1, name: 'US fund', kind: 0, symbol: 'VTI', currency: 'USD', includeInTotal: true, archived: false, sort: 7, note: '' })
+  doc.valuations.push({ holdingId: top, epochDay: TODAY - 180, valueCents: 50000000 }, { holdingId: top, epochDay: TODAY - 10, valueCents: 52000000 })
+  return { doc, house: top, fund: top + 1 }
+}
+
+test("net worth values each past month's holdings at that month's rate, and the copy's without one", async () => {
+  const { doc, house } = withDollarHoldings()
+  const w = new Wallet(doc)
+  const x = w.holdings.find(h => h.id === house)
+  const kind = worthKindOf(3)
+  // Without the server's rates: the copy's (today's) for every day.
+  assert.equal(holdingRateOn(w, 'USD', TODAY - 100), 1.52)
+  assert.equal(bookOf(w).value(x, TODAY - 100).valueBaseCents, convert(50000000, 1.52))
+  // With them: the dollar at A$1.40 until two months ago, A$1.60 since.
+  const series = { code: 'USD', base: 'AUD', from: isoDay(TODAY - 400), to: isoDay(TODAY), rates: [{ day: isoDay(TODAY - 400), rate: 1.4 }, { day: isoDay(TODAY - 60), rate: 1.6 }] }
+  const book = new RateBook({ async rateSeries () { return series } })
+  await book.series('AUD', 'USD', TODAY - 400, TODAY)
+  useDayRates(dayRatesFrom(book))
+  try {
+    assert.equal(holdingRateOn(w, 'USD', TODAY - 100), 1.4)
+    assert.equal(holdingRateOn(w, 'USD', TODAY), 1.6)
+    assert.equal(holdingRateOn(w, 'AUD', TODAY - 100), 1)
+    assert.equal(holdingRateOn(w, 'EUR', TODAY), w.rate('EUR'), 'a currency the server gave nothing for: the copy\'s')
+    // Each month's column: the house at that month's rate, today's at today's.
+    const without = new Wallet({ ...doc, holdings: doc.holdings.filter(h => h.id !== house) })
+    const houseIn = (points, ym) => points.find(p => p.ym === ym).kinds[kind]
+    const points = netWorth(w, TODAY)
+    const others = netWorth(without, TODAY)
+    const old = points.find(p => monthRange(p.ym, w.rules).end < TODAY - 60 && monthRange(p.ym, w.rules).end >= TODAY - 180).ym
+    assert.equal(houseIn(points, old) - houseIn(others, old), convert(50000000, 1.4))
+    const now = monthOf(TODAY, w.rules)
+    assert.equal(houseIn(points, now) - houseIn(others, now), convert(52000000, 1.6))
+    assert.equal(points.at(-1).ym, now)
+    // Kept by hand, or with Automatic off: the copy's rate, every day.
+    for (const settings of [{ ratesManual: 'USD,VND' }, { ratesAuto: false }]) {
+      const kept = new Wallet(withDollarHoldings(settings).doc)
+      assert.equal(holdingRateOn(kept, 'USD', TODAY - 100), 1.52)
+      assert.equal(bookOf(kept).value(kept.holdings.find(h => h.id === house), TODAY - 100).valueBaseCents, convert(50000000, 1.52))
+    }
+  } finally {
+    useDayRates(null)
+  }
+})
+
+test("a lot's bill is saved at the rate the lot sheet gives it, the lot day's", () => {
+  const { doc, fund } = withDollarHoldings()
+  const lot = { kind: 'lot.save', holdingId: fund, sale: false, epochDay: TODAY - 40, units: '10', cents: 250000, accountId: 2, at: NOW }
+  const { doc: typed, id } = applyEdit(doc, { ...lot, rate: 1.47 }, NOW)
+  const billId = typed.lots.find(l => l.id === id).billId
+  assert.equal(typed.bills.find(b => b.id === billId).rate, 1.47)
+  assert.equal(typed.bills.find(b => b.id === billId).currency, 'USD')
+  // Moved to another day, the sheet's new rate; without one (an older page), the bill keeps its own.
+  const { doc: moved } = applyEdit(typed, { ...lot, id, epochDay: TODAY - 20, rate: 1.55 }, NOW)
+  assert.equal(moved.bills.find(b => b.id === billId).rate, 1.55)
+  const { doc: kept } = applyEdit(moved, { ...lot, id, epochDay: TODAY - 21 }, NOW)
+  assert.equal(kept.bills.find(b => b.id === billId).rate, 1.55)
+  // A new lot without a rate takes the copy's, and a rate of nothing is no rate.
+  for (const rate of [undefined, 0, -1, Number.NaN, '1.5']) {
+    const { doc: plain, id: other } = applyEdit(doc, { ...lot, rate }, NOW)
+    assert.equal(plain.bills.find(b => b.id === plain.lots.find(l => l.id === other).billId).rate, 1.52)
+  }
 })
