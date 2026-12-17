@@ -19,6 +19,11 @@ const today = Math.floor((Date.now() + OFFSET * 1000) / 86400000)
 // Heard "within a second or two": a little more, for a slow machine.
 const SOON = 3000
 
+// Ten plain expenses made this morning, on Home whatever the day of the month: the bills the tests
+// change, delete and pick (homeBill).
+const startOfToday = (today * 86400 - OFFSET) * 1000
+let live = []
+
 let server
 let browser
 let one
@@ -27,7 +32,11 @@ let two
 before(async () => {
   server = await startServer()
   browser = await launch({ height: 700 })
-  await server.phonePut(caseDoc(today))
+  const doc = caseDoc(today)
+  const top = doc.bills.at(-1).id
+  live = Array.from({ length: 10 }, (_, i) => top + 1 + i)
+  doc.bills.push(...live.map((id, i) => ({ ...doc.bills[0], id, type: 0, categoryId: 1, accountId: 2, toAccountId: null, amountCents: 1000 + i * 100, currency: 'AUD', rate: 1, note: `Live ${i}`, photo: null, atMillis: startOfToday + (i + 1) * 1000, inBudget: true, recurringId: null, offsetSeconds: OFFSET })))
+  await server.phonePut(doc)
   const token = server.deviceToken(['xrnwal'])
   ;[one, two] = await Promise.all([browser.newPage(), browser.newPage()])
   for (const p of [one, two]) {
@@ -60,12 +69,8 @@ async function caughtUp(p, what) {
 }
 const closed = p => p.waitFor('!document.querySelector(".editor-veil")', 'the editor to close')
 const rowText = (p, id, part) => p.eval(`document.querySelector('.bill-row[data-bill="${id}"] .${part}')?.textContent ?? null`)
-/** An expense on Home with a note and no split or share: [n]th from the top. */
-function homeBill(n) {
-  const doc = stored()
-  const split = new Set([...doc.billParts, ...doc.billShares].map(r => r.billId))
-  return doc.bills.filter(b => b.note && b.type === 0 && b.accountId === 2 && !split.has(b.id) && b.atMillis <= Date.now()).sort((a, b) => b.atMillis - a.atMillis)[n]
-}
+/** The [n]th of the morning's bills still there. */
+const homeBill = n => stored().bills.filter(b => live.includes(b.id))[n]
 
 async function openBill(p, id) {
   await p.click(`.bill-row[data-bill="${id}"]`)
@@ -129,7 +134,7 @@ test('a whole copy the phone puts while the pages are open shows on both', async
   const cur = server.stored()
   const newer = JSON.parse(JSON.stringify(cur.data))
   const top = newer.bills.at(-1)
-  const made = { ...homeBill(0), id: top.id + 1, note: 'Made on the phone', amountCents: 4321, atMillis: Date.now() - 60_000 }
+  const made = { ...homeBill(0), id: top.id + 1, note: 'Made on the phone', amountCents: 4321, atMillis: startOfToday + 30_000 }
   newer.bills.push(made)
   const changed = newer.bills.find(b => b.id === homeBill(3).id)
   changed.amountCents += 100
