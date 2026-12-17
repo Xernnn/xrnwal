@@ -118,9 +118,10 @@ const firstDay = (p, rules) => columnRange(p, rules).start
 /**
  * The grid's columns, oldest first: [{period, range, label}]. From the Filter's From to its To when
  * it sets them (at most MAX_COLUMNS, the latest kept); else COLUMN_COUNTS of them ending at [end]
- * (a period of [kind]) or at the one holding [today].
+ * (a period of [kind]) or at the one holding [today], less those that end before [since] (the
+ * wallet's first bill's day) unless none would be left.
  */
-export function columnsOf(kind, { end = null, query = null, today, rules }) {
+export function columnsOf(kind, { end = null, query = null, today, rules, since = null }) {
   const q = query ?? emptyQuery()
   let last = q.end !== null ? columnHolding(kind, q.end, rules) : end?.kind === kind ? end : columnHolding(kind, today, rules)
   let first
@@ -135,8 +136,13 @@ export function columnsOf(kind, { end = null, query = null, today, rules }) {
   } else {
     for (let i = COLUMN_COUNTS[kind] - 1; i >= 0; i--) out.push(stepColumn(last, -i))
   }
-  return out.map(period => ({ period, range: columnRange(period, rules), label: columnLabel(period, rules, today) }))
+  const columns = out.map(period => ({ period, range: columnRange(period, rules), label: columnLabel(period, rules, today) }))
+  const kept = since === null || first ? columns : columns.filter(c => c.range.end >= since)
+  return kept.length ? kept : columns
 }
+
+/** The day of the wallet's first bill, or null. */
+export const firstBillDay = w => (w.bills.length ? billDay(w.bills.at(-1)) : null)
 
 // ---- rows -------------------------------------------------------------------------------------------
 
@@ -238,7 +244,7 @@ export function gridBills(w, query, today) {
  * row for none last.
  */
 export function buildGrid(w, extras, bills, spec, today) {
-  const columns = columnsOf(spec.cols, { end: spec.end, query: spec.query, today, rules: w.rules })
+  const columns = columnsOf(spec.cols, { end: spec.end, query: spec.query, today, rules: w.rules, since: firstBillDay(w) })
   const starts = columns.map(c => c.range.start)
   const rows = new Map()
   const totals = columns.map(cell)
@@ -292,8 +298,11 @@ function columnAt(starts, day) {
   return found
 }
 
-/** How deep a cell's shade is, 0 to 1: its figure's size against the largest of the grid's cells. */
-export const shadeOf = (value, max) => (max <= 0 ? 0 : Math.min(1, Math.abs(value) / max))
+/**
+ * How deep a cell's shade is, 0 to 1: its figure's size against the largest of the grid's cells, on
+ * a square-root scale, so one large row (the rent) leaves the others' differences visible.
+ */
+export const shadeOf = (value, max) => (max <= 0 ? 0 : Math.sqrt(Math.min(1, Math.abs(value) / max)))
 
 /** A cell against the one before it in its row: {diff, ratio} (ratio null when the one before was 0), or null for the first column. */
 export function changeOf(cells, i, measure) {

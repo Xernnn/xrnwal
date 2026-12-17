@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { allocate, allocationIndex, toBase } from '../lib/allocation.js'
-import { buildGrid, changeOf, changeText, columnsOf, defaultSpec, extrasOf, gridBills, gridRows, measureOf, rowKinds, sameSpec, shadeOf, shopKey, specOf, specText } from '../lib/analysis.js'
+import { buildGrid, changeOf, changeText, columnsOf, defaultSpec, extrasOf, firstBillDay, gridBills, gridRows, measureOf, rowKinds, sameSpec, shadeOf, shopKey, specOf, specText } from '../lib/analysis.js'
 import { applyBulk, bulkPlan, cannot, changedRow, duplicatePairs, keeperOf, pairKey, snapshotOf } from '../lib/bulk.js'
 import { applyEdit, EditProblem } from '../lib/doc.js'
 import { emptyQuery } from '../lib/filter.js'
@@ -141,6 +141,14 @@ test('columns: twelve accounting months to this one, quarters, financial years, 
   const span = columnsOf('month', { query: { ...emptyQuery(), start: D(2026, 2, 14), end: D(2026, 5, 2) }, today: TODAY, rules })
   assert.deepEqual(span.map(c => c.label), ['Feb', 'Mar', 'Apr', 'May'])
   assert.equal(columnsOf('week', { query: { ...emptyQuery(), start: D(2020, 1, 1), end: TODAY }, today: TODAY, rules }).length, 60, 'the latest sixty at most')
+  // Before the wallet's first bill there is nothing to show: those columns are left out, unless all are.
+  assert.deepEqual(columnsOf('quarter', { today: TODAY, rules, since: D(2026, 1, 3) }).map(c => c.label), ['Q1', 'Q2', 'Q3', 'Q4'])
+  assert.deepEqual(columnsOf('year', { today: TODAY, rules, since: D(2025, 12, 31) }).map(c => c.label), ['2025', '2026'])
+  assert.equal(columnsOf('month', { end: { kind: 'month', ym: monthOfYear(2024, 3) }, today: TODAY, rules, since: D(2026, 1, 3) }).length, 12)
+  assert.equal(columnsOf('month', { query: { ...emptyQuery(), start: D(2025, 2, 14), end: D(2026, 5, 2) }, today: TODAY, rules, since: D(2026, 1, 3) }).length, 16, 'From and To are kept as asked')
+  const young = richDoc(TODAY)
+  assert.equal(firstBillDay(new Wallet(young)), Math.min(...young.bills.map(b => billDay(new Wallet(young).billById.get(b.id)))))
+  assert.equal(grid(young, { cols: 'year' }).g.columns.length, 2, 'the made-up year starts the year before')
 })
 
 // ---- the grid's figures, worked by hand on the made-up wallet ----
@@ -268,7 +276,8 @@ test("a cell against the one before it, the shades, and a grid's CSV", () => {
   assert.equal(changeText({ diff: 50, ratio: 0.1234 }), '+12.3%')
   assert.equal(changeText({ diff: -50, ratio: -0.5 }), '-50%')
   assert.equal(changeText({ diff: 50, ratio: null }), null)
-  assert.equal(shadeOf(-50, 100), 0.5)
+  assert.equal(shadeOf(-25, 100), 0.5)
+  assert.equal(shadeOf(100, 100), 1)
   assert.equal(shadeOf(5, 0), 0)
   const csv = gridRows(g, spec())
   assert.deepEqual(csv[0], ['Category', ...g.columns.map(c => c.label), 'Total'])
