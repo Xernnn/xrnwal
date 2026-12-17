@@ -8,6 +8,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { allocate, allocationIndex, toBase } from '../lib/allocation.js'
 import { buildGrid, changeOf, changeText, columnsOf, defaultSpec, extrasOf, gridBills, gridRows, measureOf, rowKinds, sameSpec, shadeOf, shopKey, specOf, specText } from '../lib/analysis.js'
+import { applyBulk, bulkPlan, cannot, changedRow, duplicatePairs, keeperOf, pairKey, snapshotOf } from '../lib/bulk.js'
 import { applyEdit, EditProblem } from '../lib/doc.js'
 import { emptyQuery } from '../lib/filter.js'
 import { browserMillis, dayOf, fyHolding, fyLabel, fyOf, fyRange, fyStartMonth, monthOfYear, monthRange, periodLabel, periodOf, periodRange, periodRules, shiftPeriod, weekday } from '../lib/periods.js'
@@ -289,4 +290,173 @@ test('a saved view keeps its grid and its filters, with days as dates, and reads
   assert.ok(sameSpec(s, back))
   assert.deepEqual(specOf('not json'), defaultSpec())
   assert.deepEqual(specOf(JSON.stringify({ rows: 'planet', cols: 'decade', measure: 'vibes', query: { accounts: ['x', 3], start: 'soon' } })), { ...defaultSpec(), query: { ...emptyQuery(), accounts: [3] } })
+})
+
+test('views are saved, renamed, reordered, deleted and put back, each as one edit', () => {
+  let doc = sampleDoc(TODAY)
+  const run = edit => {
+    const r = applyEdit(doc, edit)
+    doc = r.doc
+    return r.id
+  }
+  const a = run({ kind: 'view.save', name: ' Coffee by month ', spec: '{"rows":"category"}' })
+  const b = run({ kind: 'view.save', name: 'Trips', spec: '{}' })
+  assert.deepEqual(doc.views, [{ name: 'Coffee by month', spec: '{"rows":"category"}', sort: 0, id: a }, { name: 'Trips', spec: '{}', sort: 1, id: b }])
+  assert.throws(() => run({ kind: 'view.save', name: '  ', spec: '{}' }), EditProblem)
+  run({ kind: 'view.save', id: a, name: 'Coffee', spec: '{"rows":"top"}' })
+  assert.deepEqual(doc.views.find(v => v.id === a), { name: 'Coffee', spec: '{"rows":"top"}', sort: 0, id: a })
+  run({ kind: 'view.reorder', ids: [b, a] })
+  assert.deepEqual(doc.views.map(v => [v.id, v.sort]), [[a, 1], [b, 0]])
+  const row = copy(doc.views.find(v => v.id === a))
+  run({ kind: 'view.delete', id: a })
+  assert.deepEqual(doc.views.map(v => v.id), [b])
+  assert.throws(() => run({ kind: 'view.save', id: a, name: 'Gone', spec: '{}' }), EditProblem)
+  assert.equal(run({ kind: 'view.restore', row }), a)
+  assert.deepEqual(doc.views.find(v => v.id === a), row)
+  // The rest of the copy as it was.
+  assert.deepEqual(doc.laterList, [{ id: 1, what: 'kept' }])
+})
+
+// ---- many bills at once ----
+
+const bulkDoc = () => sampleDoc(TODAY)
+const plan = (doc, ids, change) => bulkPlan(new Wallet(doc), extrasOf(doc), ids, change, TODAY)
+
+test("a change applies to the bills it suits, as the bill editor's checks allow, and skips the rest", () => {
+  const doc = bulkDoc()
+  const all = doc.bills.map(b => b.id)
+  // Category: expenses take an expense category; incomes and the transfer (id 9) are skipped.
+  assert.deepEqual(plan(doc, all, { categoryId: 3 }).skipped, [1, 4, 9, 12])
+  assert.deepEqual(plan(doc, all, { categoryId: 31 }).apply, [1, 4, 12])
+  assert.deepEqual(plan(doc, [5], { categoryId: 99 }).skipped, [5], 'no such category')
+  // Account: an open one of your own; a transfer can't go from the account it goes to.
+  assert.deepEqual(plan(doc, [5, 9], { accountId: 1 }).skipped, [9])
+  assert.deepEqual(plan(doc, [5], { accountId: 5 }).skipped, [5], 'archived')
+  // Ledger, budget, tax label.
+  assert.deepEqual(plan(doc, [5, 9], { ledgerId: 2 }).apply, [5, 9])
+  assert.deepEqual(plan(doc, [5], { ledgerId: 9 }).skipped, [5])
+  assert.deepEqual(plan(doc, [5, 9, 4], { inBudget: false }).skipped, [9])
+  assert.deepEqual(plan(doc, [5, 9], { taxId: null }).skipped, [9])
+  assert.deepEqual(plan(doc, [5], { taxId: 1 }).skipped, [5], 'no such label')
+  // Dates: back as far as wished; forward not past today, or the bill's own day when later.
+  assert.deepEqual(plan(doc, [5, 13], { shiftDays: -40 }).skipped, [])
+  assert.deepEqual(plan(doc, [5, 13], { shiftDays: 1 }), { apply: [5], skipped: [13] })
+  // A bill gone meanwhile is skipped too.
+  assert.deepEqual(plan(doc, [5, 404], { delete: true }), { apply: [5], skipped: [404] })
+  // A split bill keeps its parts: no single category for it.
+  const split = { ...bulkDoc(), billParts: [{ billId: 6, categoryId: 1, amountCents: 3000 }, { billId: 6, categoryId: 2, amountCents: 260 }] }
+  assert.equal(cannot(new Wallet(split), extrasOf(split), new Wallet(split).billById.get(6), { categoryId: 3 }, TODAY), 'split')
+})
+
+test('a bill changed in a batch is the same as the bill editor saving that change alone', () => {
+  const doc = bulkDoc()
+  const w = new Wallet(doc)
+  for (const [id, change, form] of [
+    [5, { accountId: 4 }, { accountId: 4 }],
+    [9, { accountId: 3 }, { accountId: 3 }],
+    [7, { categoryId: 4, ledgerId: 2 }, { categoryId: 4, ledgerId: 2 }],
+    [10, { inBudget: true }, { inBudget: true }],
+    [11, { accountId: 2 }, { accountId: 2 }]
+  ]) {
+    const raw = doc.bills.find(b => b.id === id)
+    const single = applyEdit(doc, { kind: 'update', id, changed: form }).doc.bills.find(b => b.id === id)
+    assert.deepEqual(changedRow(w, raw, change), single, `bill ${id}`)
+  }
+  // Moved by days: the same minute of the new day, in this laptop's zone, as the editor moves a date.
+  const raw = doc.bills.find(b => b.id === 7)
+  const b = w.billById.get(7)
+  const moved = changedRow(w, raw, { shiftDays: -3 })
+  const single = applyEdit(doc, { kind: 'update', id: 7, changed: { when: { day: billDay(b) - 3, minutes: billMinutes(b) } } }).doc.bills.find(r => r.id === 7)
+  assert.deepEqual(moved, single)
+  assert.equal(moved.atMillis, browserMillis(billDay(b) - 3, billMinutes(b)))
+})
+
+test('one edit changes them all, and one Undo takes it all back', () => {
+  const doc = bulkDoc()
+  doc.billParts = [{ billId: 6, categoryId: 1, amountCents: 3000 }, { billId: 6, categoryId: 2, amountCents: 260 }]
+  const ids = [5, 6, 7, 9, 12]
+  const now = at(TODAY, 15 * 60)
+  for (const change of [{ addTags: [2], removeTags: [1] }, { ledgerId: 2 }, { shiftDays: -2 }, { delete: true }, { categoryId: 3 }, { accountId: 1 }]) {
+    const snapshot = snapshotOf(doc, ids)
+    const done = applyEdit(doc, { kind: 'bills.bulk', ids, change }, now).doc
+    assert.notDeepEqual(done, doc, JSON.stringify(change))
+    const undone = applyEdit(done, { kind: 'bills.restore', snapshot, gone: change.delete ? ids : [] }).doc
+    assert.deepEqual(undone, doc, `${JSON.stringify(change)} undone`)
+  }
+  // Tags added and taken off; deleted bills take their tags and parts with them.
+  let after = applyEdit(doc, { kind: 'bills.bulk', ids, change: { addTags: [2], removeTags: [1] } }, now).doc
+  assert.deepEqual(after.billTags.filter(t => ids.includes(t.billId)), ids.map(id => ({ billId: id, tagId: 2 })))
+  after = applyEdit(doc, { kind: 'bills.bulk', ids, change: { delete: true } }, now).doc
+  assert.equal(after.bills.length, doc.bills.length - ids.length)
+  assert.deepEqual([after.billTags, after.billParts], [[], []])
+  // A change that suits none of them is refused, so nothing is written.
+  assert.throws(() => applyEdit(doc, { kind: 'bills.bulk', ids: [9], change: { categoryId: 1 } }, now), e => e instanceof EditProblem && e.code === 'nothing')
+  // Counted: what changed and what was skipped.
+  const out = copy(doc)
+  assert.deepEqual(applyBulk(out, new Wallet(doc), extrasOf(doc), [1, 5, 9], { categoryId: 3 }, TODAY), { changed: 1, skipped: 2 })
+  assert.equal(out.bills.find(b => b.id === 5).categoryId, 3)
+})
+
+test("Undo leaves a bill that took a deleted one's id since alone", () => {
+  const doc = bulkDoc()
+  const ids = [13]
+  const snapshot = snapshotOf(doc, ids)
+  const done = applyEdit(doc, { kind: 'bills.bulk', ids, change: { delete: true } }, at(TODAY, 600)).doc
+  // Another device adds a bill, which takes the free id 13.
+  const added = applyEdit(done, { kind: 'add', form: { ...doc.bills[0], type: EXPENSE, categoryId: 3, amountCents: 999, note: 'New', tagIds: [], when: null }, at: at(TODAY, 700) }).doc
+  assert.equal(added.bills.at(-1).id, 13)
+  const undone = applyEdit(added, { kind: 'bills.restore', snapshot, gone: ids }).doc
+  assert.equal(undone.bills.find(b => b.id === 13).note, 'New')
+})
+
+// ---- duplicates ----
+
+function dupDoc() {
+  const doc = sampleDoc(TODAY)
+  const base = { ledgerId: 1, type: 0, categoryId: 2, accountId: 1, toAccountId: null, amountCents: 650, currency: 'AUD', rate: 1, feeCents: 0, toAmountCents: null, note: '', photo: null, inBudget: true, recurringId: null, offsetSeconds: OFFSET }
+  doc.bills.push(
+    { ...base, id: 20, atMillis: at(TODAY - 2, 9 * 60), note: 'Cafe', photo: 'receipt-2.png' },
+    { ...base, id: 21, atMillis: at(TODAY - 2, 14 * 60) },
+    { ...base, id: 22, atMillis: at(TODAY - 5, 9 * 60), recurringId: 4 },
+    { ...base, id: 23, atMillis: at(TODAY - 5, 10 * 60), recurringId: 4 },
+    { ...base, id: 24, atMillis: at(TODAY - 9, 9 * 60) },
+    { ...base, id: 25, atMillis: at(TODAY - 10, 9 * 60 - 1) },
+    { ...base, id: 26, atMillis: at(TODAY - 12, 9 * 60), accountId: 2 },
+    { ...base, id: 27, atMillis: at(TODAY - 12, 9 * 60), accountId: 1, type: 1, categoryId: 30 }
+  )
+  doc.billTags.push({ billId: 21, tagId: 1 })
+  return doc
+}
+
+test('likely duplicates: same type, account and amount within a day, not one rule recording both', () => {
+  const doc = dupDoc()
+  const w = new Wallet(doc)
+  const pairs = duplicatePairs(w)
+  assert.deepEqual(pairs.map(p => [p.a.id, p.b.id]), [[21, 20]], 'a day and a minute apart is not within a day')
+  assert.deepEqual(duplicatePairs(w, new Set([pairKey(21, 20)])), [])
+  // A day exactly is within it.
+  doc.bills.find(b => b.id === 25).atMillis = at(TODAY - 10, 9 * 60)
+  assert.deepEqual(duplicatePairs(new Wallet(doc)).map(p => [p.a.id, p.b.id]), [[21, 20], [24, 25]])
+  const [keep, drop] = keeperOf(w, w.billById.get(21), w.billById.get(20))
+  assert.deepEqual([keep.id, drop.id], [20, 21], 'the one with the photo and the note')
+})
+
+test('merging keeps the better one, with the other one\'s tags, and Undo puts both back', () => {
+  const doc = dupDoc()
+  const snapshot = snapshotOf(doc, [20, 21])
+  const merged = applyEdit(doc, { kind: 'bills.merge', keep: 20, drop: 21 }).doc
+  assert.equal(merged.bills.some(b => b.id === 21), false)
+  const kept = merged.bills.find(b => b.id === 20)
+  assert.deepEqual([kept.note, kept.photo], ['Cafe', 'receipt-2.png'])
+  assert.deepEqual(merged.billTags.filter(t => t.billId === 20), [{ billId: 20, tagId: 1 }])
+  // The other way round, the note and photo come over.
+  const other = applyEdit(doc, { kind: 'bills.merge', keep: 21, drop: 20 }).doc.bills.find(b => b.id === 21)
+  assert.deepEqual([other.note, other.photo], ['Cafe', 'receipt-2.png'])
+  assert.deepEqual(applyEdit(merged, { kind: 'bills.restore', snapshot, gone: [21] }).doc, doc)
+  assert.throws(() => applyEdit(merged, { kind: 'bills.merge', keep: 20, drop: 21 }), EditProblem)
+})
+
+test('the made-up year has no duplicates to offer by itself', () => {
+  assert.deepEqual(duplicatePairs(new Wallet(sampleDoc(TODAY))), [])
+  assert.equal(TRANSFER, 2)
 })
