@@ -21,9 +21,10 @@ A pick is kept on the device that made it and never goes to the server.
 1. **Home:** the switcher still lists every ledger in use and All ledgers; it opens on the default
    ledger.
 2. **Reports:** the Ledgers chips start with the default ledger picked, and Reset picks it again.
-   Clearing every chip counts every ledger in use, as before. As it opens, with only the default
-   ledger picked, Reports counts as unfiltered: Net Assets and the budget line still show, as Home
-   shows the budget beside the default ledger's figures.
+   Clearing every chip counts every ledger in use, as before. Net Assets and the budget line show
+   while nothing but ledgers is filtered and the ledgers are the default one or every one in use,
+   as Home shows the budget beside the default ledger's figures; any other filter hides them, as
+   before. Reset is offered whenever the filter differs from the one Reports opens with.
 3. **Search** (and the bills of a category or day opened from Home or Reports): the ledger chips start
    with the default ledger picked.
 4. **A new bill** starts in the ledger Home shows, or the default ledger while Home shows All
