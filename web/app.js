@@ -1,12 +1,15 @@
 // The laptop page: the wallet the phone syncs, read from the home server and changed a row at a
 // time. The figures come from lib/, worked out as the phone works them; the writes go through
-// state.js's write and lib/api.js's commit, which never writes over a newer copy. Each page is a view
-// module (views/), routed by the address's #/name/args; this file is the frame around them.
+// state.js's write and lib/api.js's commit, which sends only what changed; while the page is open it
+// hears of other devices' changes as they are made (lib/live.js). Each page is a view module
+// (views/), routed by the address's #/name/args; this file is the frame around them.
 
 import { anyLayer, closeLayers, layerKey, typingIn } from './components.js'
 import { closeEditor, editorDirty, openEditor } from './editor.js'
-import { LockedOut, problemText, SignedOut } from './lib/api.js'
-import { api, hooks, openEditor as openViaHook, READ_ONLY, S, setCopy, theme, today, VERSION } from './state.js'
+import { LockedOut, SignedOut } from './lib/api.js'
+import { removesRow } from './lib/changes.js'
+import { PROBLEMS } from './lib/doc.js'
+import { api, hooks, listener, openEditor as openViaHook, READ_ONLY, S, setCopy, theme, today, VERSION } from './state.js'
 import { h, icon, toast } from './ui.js'
 import * as accounts from './views/accounts.js'
 import * as analysis from './views/analysis.js'
@@ -51,10 +54,12 @@ const root = document.getElementById('app')
 
 hooks.render = render
 hooks.signedOut = () => {
+  listener.stop()
   closeEditor()
   closeLayers()
   signInView()
 }
+hooks.heard = heard
 hooks.openEditor = openEditor
 
 // ---- start, sign-in ---------------------------------------------------------------------------
@@ -70,6 +75,7 @@ async function start() {
     return gate("Can't reach the server", true)
   }
   setCopy(copy)
+  listener.start()
   if (!S.wallet) return gate('Nothing synced yet', true, true)
   render()
 }
@@ -107,6 +113,7 @@ function signInView() {
 }
 
 async function signOutNow() {
+  listener.stop()
   closeEditor()
   closeLayers()
   await api.signOut()
@@ -237,28 +244,69 @@ document.addEventListener('drop', ev => {
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => render())
 
 // ---- keeping up with the phone ----------------------------------------------------------------
+//
+// What other devices change comes to the copy as it is made (state.js's listener), and the page is
+// drawn again on it, keeping what the owner is doing: the editor keeps its form (a save sends only
+// the fields changed in it, so a change made elsewhere to the others stands), a scrolled page its
+// place, picked bills those still there, and a field the keyboard is in its words. A bill open in
+// the editor that was deleted elsewhere is closed, saying so. While a button is held (a drag), words
+// are being composed, or the keyboard is in a field the page can't put back as it was, the drawing
+// waits until that is over.
 
-let refreshing = false
-async function refresh() {
-  if (refreshing || !S.copy || S.editor || S.saving || anyLayer() || document.hidden) return
-  refreshing = true
-  try {
-    const copy = await api.state()
-    if (copy.version !== S.copy.version || copy.tag !== S.copy.tag) {
-      setCopy(copy)
-      if (!S.editor && !anyLayer() && S.wallet) render()
-    }
-  } catch (e) {
-    if (e instanceof SignedOut) hooks.signedOut()
-    else console.warn(problemText(e))
-  } finally {
-    refreshing = false
+let heldDown = false
+let composing = false
+let owed = false
+
+function heard(changes, { draw = true } = {}) {
+  const e = S.editor
+  if (e?.existing && !S.wallet?.billById.has(e.existing.id) && (changes === null || removesRow(changes, 'bills', e.existing.id))) {
+    closeEditor()
+    toast(PROBLEMS.gone)
   }
+  if (draw) redraw()
 }
 
-addEventListener('focus', () => refresh())
-document.addEventListener('visibilitychange', () => refresh())
-setInterval(refresh, 60_000)
+/** A field the keyboard is in that a drawing would empty: one the views don't put back (data-focus, Home's search). */
+function fieldAtRisk() {
+  const el = document.activeElement
+  return !!el && root.contains(el) && typingIn(el) && !el.dataset?.focus && !el.classList.contains('search-input')
+}
+
+function redraw() {
+  if (heldDown || composing || fieldAtRisk()) {
+    owed = true
+    return
+  }
+  owed = false
+  if (S.wallet) render()
+}
+
+// Once the button, the words or the field are let go: after the click they make has been taken.
+const settle = () => setTimeout(() => {
+  if (owed) redraw()
+})
+const letGo = () => {
+  if (!heldDown) return
+  heldDown = false
+  settle()
+}
+document.addEventListener('pointerdown', () => (heldDown = true), true)
+for (const type of ['pointerup', 'pointercancel']) document.addEventListener(type, letGo, true)
+// A button let go outside the window sends no pointerup here: the next move with none held says so.
+document.addEventListener('pointermove', ev => {
+  if (heldDown && ev.buttons === 0) letGo()
+}, true)
+addEventListener('blur', letGo)
+document.addEventListener('compositionstart', () => (composing = true), true)
+document.addEventListener('compositionend', () => {
+  composing = false
+  settle()
+}, true)
+document.addEventListener('focusout', settle, true)
+
+// Hidden, the page doesn't ask; shown or back online, it asks at once and catches up.
+document.addEventListener('visibilitychange', () => listener.nudge())
+addEventListener('online', () => listener.nudge())
 
 // A day turning over while the page is open moves Today with it.
 let shownDay = today()
