@@ -32,15 +32,55 @@ export function parseMonth(text) {
   return monthOfYear(+m[1], +m[2])
 }
 
-/** The settings that place a month: Start of Month, On weekends, the month it belongs to, the week's first day. */
+/**
+ * The settings that place a month: Start of Month, On weekends, the month it belongs to, the week's
+ * first day, and the month a financial year starts in.
+ */
 export function periodRules(settings = {}) {
   return {
     startDay: settings.startDay ?? 1,
     weekend: settings.weekendRule ?? 0, // 0 no change, 1 the Friday before, 2 the Monday after
     belonging: settings.belonging ?? 0, // 0 the month it starts in, 1 the month after
-    firstDayOfWeek: settings.firstDayOfWeek ?? 1
+    firstDayOfWeek: settings.firstDayOfWeek ?? 1,
+    fyStartMonth: fyStartMonth(settings)
   }
 }
+
+// ---- the financial year ---------------------------------------------------------------------------
+//
+// A financial year runs from the 1st of the synced setting fyStartMonth (1 to 12, July unless set)
+// to the day before the same date a year on, by the calendar: tax years don't move with Start of
+// Month. It is named by the year it starts in, {kind: 'fy', year}, and labelled "FY 2026–27", or
+// "FY 2026" when it is a calendar year.
+
+/** The first month of the financial year, from the synced settings: July unless set to 1 to 12. */
+export function fyStartMonth(settings = {}) {
+  const m = settings?.fyStartMonth
+  return Number.isInteger(m) && m >= 1 && m <= 12 ? m : 7
+}
+
+const fyFirst = rules => rules?.fyStartMonth ?? 7
+
+/** The year the financial year holding [day] starts in. */
+export function fyOf(day, rules) {
+  const { y, m } = ymd(day)
+  return m >= fyFirst(rules) ? y : y - 1
+}
+
+/** The first and last day of the financial year starting in [year]. */
+export function fyRange(year, rules) {
+  const first = fyFirst(rules)
+  return { start: dayOf(year, first, 1), end: dayOf(year + 1, first, 1) - 1 }
+}
+
+/** "FY 2026–27", or "FY 2026" for one that is a calendar year. */
+export function fyLabel(year, rules) {
+  if (fyFirst(rules) === 1) return `FY ${year}`
+  return `FY ${year}–${String((year + 1) % 100).padStart(2, '0')}`
+}
+
+/** The financial year holding [day], as a period. */
+export const fyHolding = (day, rules) => ({ kind: 'fy', year: fyOf(day, rules) })
 
 function anchor(ym, rules) {
   const date = dayOf(yearOf(ym), monthNumber(ym), Math.min(rules.startDay, monthLength(ym)))
@@ -145,8 +185,9 @@ export function parseIsoDay(text) {
 
 // ---- periods: a week, an accounting month, a year of them, or any span (domain/Periods.kt) ----
 //
-// {kind: 'week', day}, {kind: 'month', ym}, {kind: 'year', year} or {kind: 'custom', start, end}:
-// plain objects, so a period can be kept, compared and passed around as data.
+// {kind: 'week', day}, {kind: 'month', ym}, {kind: 'year', year}, {kind: 'fy', year} (a financial
+// year) or {kind: 'custom', start, end}: plain objects, so a period can be kept, compared and passed
+// around as data.
 
 export const MONTH_NAMES = MONTHS
 export const WEEKDAY_NAMES = WEEKDAYS
@@ -163,6 +204,7 @@ export function periodRange(p, rules) {
   if (p.kind === 'week') return weekRange(p.day, rules)
   if (p.kind === 'month') return monthRange(p.ym, rules)
   if (p.kind === 'year') return { start: monthRange(monthOfYear(p.year, 1), rules).start, end: monthRange(monthOfYear(p.year, 12), rules).end }
+  if (p.kind === 'fy') return fyRange(p.year, rules)
   return { start: p.start, end: p.end }
 }
 
@@ -187,6 +229,7 @@ export function periodLabel(p, rules, today) {
   }
   if (p.kind === 'month') return monthLabel(p.ym, today)
   if (p.kind === 'year') return String(p.year)
+  if (p.kind === 'fy') return fyLabel(p.year, rules)
   return spanText(p.start, p.end, today)
 }
 
@@ -194,7 +237,7 @@ export function periodLabel(p, rules, today) {
 export function shiftPeriod(p, steps) {
   if (p.kind === 'week') return { kind: 'week', day: p.day + 7 * steps }
   if (p.kind === 'month') return { kind: 'month', ym: p.ym + steps }
-  if (p.kind === 'year') return { kind: 'year', year: p.year + steps }
+  if (p.kind === 'year' || p.kind === 'fy') return { kind: p.kind, year: p.year + steps }
   const days = (p.end - p.start + 1) * steps
   return { kind: 'custom', start: p.start + days, end: p.end + days }
 }
@@ -203,6 +246,7 @@ export function shiftPeriod(p, steps) {
 export function periodOf(kind, day, rules) {
   if (kind === 'week') return { kind: 'week', day: weekRange(day, rules).start }
   if (kind === 'year') return { kind: 'year', year: yearOf(monthOf(day, rules)) }
+  if (kind === 'fy') return fyHolding(day, rules)
   return { kind: 'month', ym: monthOf(day, rules) }
 }
 
