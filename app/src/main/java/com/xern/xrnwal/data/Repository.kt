@@ -720,10 +720,7 @@ class Repository(
         db.withTransaction {
             val base = store.settings.value.baseCurrency
             val ledgers = dao.ledgersNow().associateBy { it.name.lowercase() }.toMutableMap()
-            // People too: a bill a person paid is exported under their name, and comes back to them
-            // rather than to a new account of that name. One of your accounts wins a name both have.
-            val accounts = dao.accountsNow().sortedByDescending { it.kind == AccountKind.PERSON }
-                .associateBy { it.name.trim().lowercase() }.toMutableMap()
+            val accounts = BillCsv.accountsByName(dao.accountsNow())
             val categories = dao.categoriesNow().toMutableList()
             val tags = dao.tagsNow().associateBy { it.name.lowercase() }.toMutableMap()
             val rates = dao.ratesNow().associateBy { it.code }.toMutableMap()

@@ -32,6 +32,14 @@ data class ImportResult(val rows: List<ImportRow>, val skipped: List<String>)
 
 /** Finds columns by name, so column order and small naming differences do not matter. */
 object BillCsv {
+    /**
+     * Where an import looks up the Account column, by lower-case name: your accounts and people (docs/next.md
+     * part 3), so a bill a person paid comes back to them rather than to a new account of their name. One of
+     * your own accounts wins a name both have.
+     */
+    fun accountsByName(all: List<Account>): MutableMap<String, Account> =
+        all.sortedByDescending { it.kind == AccountKind.PERSON }.associateBy { it.name.trim().lowercase() }.toMutableMap()
+
     val header = listOf(
         "Date", "Time", "Type", "Category", "Subcategory", "Amount", "Currency", "Rate",
         "Account", "To Account", "Fee", "Ledger", "Tags", "Note", "In Budget",
