@@ -8,7 +8,7 @@
 
 import { anyLayer, emptyNote, menu, pageHead, promptDialog, segmented, typingIn } from '../components.js'
 import {
-  buildGrid, changeOf, changeText, columnHolding, defaultSpec, extrasOf, firstBillDay, gridBills, gridFileName, gridRows, isMoney, measureOf, ROW_NAMES, rowKinds,
+  accountOrPerson, buildGrid, changeOf, changeText, columnHolding, defaultSpec, extrasOf, firstBillDay, gridBills, gridFileName, gridRows, isMoney, measureOf, ROW_NAMES, rowKinds,
   sameSpec, shadeOf, specOf, specText, stepColumn
 } from '../lib/analysis.js'
 import { duplicatePairs, keeperOf, pairKey, snapshotOf } from '../lib/bulk.js'
@@ -247,7 +247,7 @@ function rowLead(kind, ref) {
     return c ? glyph(c.icon, 20) : null
   }
   if (kind === 'account' || kind === 'person') {
-    const a = w.accountById.get(ref)
+    const a = accountOrPerson(w, ref)
     return a ? accountBubble(a, 22) : null
   }
   if (kind === 'ledger') {

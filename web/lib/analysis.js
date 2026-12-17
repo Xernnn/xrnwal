@@ -6,11 +6,16 @@
 // shared over categories and people by lib/allocation.js, so a split bill's parts land in their own
 // rows and a shared bill counts only what is yours. Pure: views/analysis.js draws it.
 
-import { allocationIndex, PERSON } from './allocation.js'
+import { allocationIndex } from './allocation.js'
 import { applyQuery, emptyQuery } from './filter.js'
 import { average } from './insights.js'
 import { Dec } from './money.js'
 import { dateText, fyHolding, fyLabel, isoDay, monthLabel, monthNumber, monthOf, monthRange, parseIsoDay, periodOf, periodRange, shiftPeriod, weekday, WEEKDAY_NAMES, yearOf, ymd } from './periods.js'
+
+/** An account by id, or a person by id: the wallet keeps people out of its accounts (copy version 4). */
+export function accountOrPerson(w, id) {
+  return w.accountById.get(id) ?? w.people.find(p => p.id === id) ?? null
+}
 import { billDay, EXPENSE, INCOME } from './wallet.js'
 
 /** What rows can be, with their names. Person and tax label only when the wallet has any (rowKinds). */
@@ -50,7 +55,7 @@ export function extrasOf(doc) {
 
 /** The row kinds this wallet offers: Person with any people, Tax label with any labels. */
 export function rowKinds(w, extras) {
-  return ROW_KINDS.filter(([kind]) => (kind === 'person' ? w.accounts.some(a => a.kind === PERSON) : kind === 'tax' ? extras.taxKinds.length > 0 : true))
+  return ROW_KINDS.filter(([kind]) => (kind === 'person' ? w.people.length > 0 : kind === 'tax' ? extras.taxKinds.length > 0 : true))
 }
 
 // ---- shops ------------------------------------------------------------------------------------------
@@ -170,7 +175,7 @@ export function rowsOfBill(w, extras, b, kind, shopsByKey = shopIndex(extras)) {
   }
   const own = a.ownBase
   if (kind === 'account') {
-    const acc = w.accountById.get(b.accountId)
+    const acc = accountOrPerson(w, b.accountId)
     if (acc) put(`acc:${acc.id}`, own, acc.name.trim(), acc.id)
     else put('none', own, 'No account')
   } else if (kind === 'ledger') {
@@ -182,7 +187,7 @@ export function rowsOfBill(w, extras, b, kind, shopsByKey = shopIndex(extras)) {
     for (const t of tags) put(`tag:${t.id}`, own, t.name, t.id)
     if (!tags.length) put('none', own, 'No tag')
   } else if (kind === 'person') {
-    const people = a.people.map(([id]) => w.accountById.get(id)).filter(Boolean)
+    const people = a.people.map(([id]) => accountOrPerson(w, id)).filter(Boolean)
     for (const p of people) put(`per:${p.id}`, own, p.name.trim(), p.id)
     if (!people.length) put('none', own, 'No one')
   } else if (kind === 'tax') {

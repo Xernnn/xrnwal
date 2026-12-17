@@ -383,6 +383,7 @@ test('a bill changed in a batch is the same as the bill editor saving that chang
 test('one edit changes them all, and one Undo takes it all back', () => {
   const doc = bulkDoc()
   doc.billParts = [{ billId: 6, categoryId: 1, amountCents: 3000 }, { billId: 6, categoryId: 2, amountCents: 260 }]
+  doc.version = 4 // a copy that holds parts is a version 4 copy
   const ids = [5, 6, 7, 9, 12]
   const now = at(TODAY, 15 * 60)
   for (const change of [{ addTags: [2], removeTags: [1] }, { ledgerId: 2 }, { shiftDays: -2 }, { delete: true }, { categoryId: 3 }, { accountId: 1 }]) {
@@ -411,9 +412,9 @@ test("Undo leaves a bill that took a deleted one's id since alone", () => {
   const ids = [13]
   const snapshot = snapshotOf(doc, ids)
   const done = applyEdit(doc, { kind: 'bills.bulk', ids, change: { delete: true } }, at(TODAY, 600)).doc
-  // Another device adds a bill, which takes the free id 13.
-  const added = applyEdit(done, { kind: 'add', form: { ...doc.bills[0], type: EXPENSE, categoryId: 3, amountCents: 999, note: 'New', tagIds: [], when: null }, at: at(TODAY, 700) }).doc
-  assert.equal(added.bills.at(-1).id, 13)
+  // Another device adds a bill under the freed id 13 (an older phone still counts ids up by one).
+  const added = copy(done)
+  added.bills.push({ ...doc.bills.find(b => b.id === 13), amountCents: 999, note: 'New' })
   const undone = applyEdit(added, { kind: 'bills.restore', snapshot, gone: ids }).doc
   assert.equal(undone.bills.find(b => b.id === 13).note, 'New')
 })
