@@ -264,6 +264,10 @@ for (const c of editCases(TODAY)) {
     const { doc: after } = applyEdit(before, c.edit, AT)
     assert.ok(!same(after, before), 'the edit changes the copy')
     const d = diff(before, after)
+    if (c.whole) {
+      assert.equal(d, null, 'only the whole copy can say it')
+      return
+    }
     assert.ok(d, 'changes can say it')
     assert.ok(d.changes.length > 0)
     for (const change of d.changes) {

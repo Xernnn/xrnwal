@@ -24,8 +24,9 @@ export function caseDoc(today) {
 }
 
 /**
- * [{name, kind, kinds, edit}] for the wallet caseDoc(today) gives, each one edit that changes it. A
- * kind may come more than once (a split bill, a person's share); [kinds] are every kind it does.
+ * [{name, kind, kinds, edit, whole}] for the wallet caseDoc(today) gives, each one edit that changes
+ * it. A kind may come more than once (a split bill, a person's share); [kinds] are every kind it does;
+ * [whole] marks an edit changes can't say, which goes as the whole copy.
  */
 export function editCases(today) {
   const doc = caseDoc(today)
@@ -34,6 +35,9 @@ export function editCases(today) {
   const bill = note => doc.bills.find(b => b.note === note)
   const person = name => doc.accounts.find(a => a.name === name).id
   const household = doc.categories.find(c => c.name === 'Household').id
+  const charity = doc.categories.find(c => c.name === 'Charity').id
+  const tax = doc.taxKinds.map(t => t.id)
+  const holding = name => doc.holdings.find(x => x.name === name).id
   const groceries = bill('Groceries')
   const dinner = bill('Dinner')
   const lunch = bill('Lunch with team')
@@ -116,9 +120,27 @@ export function editCases(today) {
     ['shop.delete', { kind: 'shop.delete', id: 1 }],
     ['person.save', { kind: 'person.save', name: 'Jo' }],
     ['person.archive', { kind: 'person.archive', id: person('Riley'), archived: true }],
-    ['person.delete', { kind: 'person.delete', id: person('Sam') }]
+    ['person.delete', { kind: 'person.delete', id: person('Sam') }],
+    ['taxKind.save', { kind: 'taxKind.save', name: 'Rental' }],
+    ['taxKind.reorder', { kind: 'taxKind.reorder', ids: [tax[2], tax[0], tax[1]] }],
+    // Its bills and category lose the label, which is left out of them: only the whole copy says that.
+    ['taxKind.delete', { kind: 'taxKind.delete', id: tax[2] }, { whole: true }],
+    ['category.tax', { kind: 'category.tax', id: 3, taxId: tax[0] }],
+    ['category.tax taken off', { kind: 'category.tax', id: charity, taxId: null }, { whole: true }],
+    ['subscription.decide', { kind: 'subscription.decide', subscription: { key: 'flat white', name: 'Flat white', categoryId: 2, cadence: 'WEEKLY' }, status: 0 }],
+    ['subscription.undecide', { kind: 'subscription.undecide', key: 'music' }],
+    ['subscription.recurring', { kind: 'subscription.recurring', subscription: { key: 'music', name: 'Music', categoryId: 9, cadence: 'MONTHLY' }, rule: { ...rule, categoryId: 9, amountCents: 1299, note: 'Music', startEpochDay: today + 5, repeatValue: 5, times: 0 } }],
+    ['holding.save', { kind: 'holding.save', holding: { name: 'Bank shares', kind: 0, symbol: 'cba.ax', currency: 'AUD', includeInTotal: true, note: '' } }],
+    ['a valued holding made with its value', { kind: 'holding.save', holding: { name: 'Boat', kind: 4, symbol: '', currency: 'AUD', includeInTotal: true, note: '' }, value: { epochDay: today, valueCents: 900000 } }],
+    ['holding.archive', { kind: 'holding.archive', id: holding('Watch'), archived: true }],
+    ['holding.reorder', { kind: 'holding.reorder', ids: [holding('Car'), holding('Index fund')] }],
+    ['holding.delete', { kind: 'holding.delete', id: holding('Index fund') }],
+    ['lot.save', { kind: 'lot.save', holdingId: holding('Index fund'), sale: false, epochDay: today - 1, units: '2.5', cents: 25000, accountId: 2, at: noon }],
+    ['lot.delete', { kind: 'lot.delete', id: doc.lots[0].id }],
+    ['valuation.save', { kind: 'valuation.save', holdingId: holding('Car'), epochDay: today, valueCents: 1500000 }],
+    ['valuation.delete', { kind: 'valuation.delete', holdingId: holding('Car'), epochDay: doc.valuations.find(v => v.holdingId === holding('Car')).epochDay }]
   ]
-  return cases.map(([name, edit]) => ({ name, kind: edit.kind, edit, kinds: kindsIn(edit) }))
+  return cases.map(([name, edit, { whole = false } = {}]) => ({ name, kind: edit.kind, edit, kinds: kindsIn(edit), whole }))
 }
 
 const kindsIn = edit => (edit.kind === 'batch' ? ['batch', ...edit.edits.flatMap(kindsIn)] : [edit.kind])

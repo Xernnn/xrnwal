@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
 import { commit, makeApi } from '../lib/api.js'
 import { applyChanges } from '../lib/changes.js'
-import { readOnlyReason } from '../lib/doc.js'
+import { applyEdit, readOnlyReason } from '../lib/doc.js'
 import { dayOf } from '../lib/periods.js'
 import { caseDoc, editCases } from './edit-cases.mjs'
 import { sampleDoc } from './sample.mjs'
@@ -54,6 +54,11 @@ for (const c of editCases(TODAY)) {
     if (c.kind === 'copy.restore') {
       assert.equal(sent.length, 0, 'going back to an earlier copy goes whole')
       assert.deepEqual(stored.data, c.edit.doc)
+      return
+    }
+    if (c.whole) {
+      assert.equal(sent.length, 0, 'what changes cannot say goes whole')
+      assert.deepEqual(stored.data, applyEdit(copy.doc, c.edit).doc)
       return
     }
     assert.equal(sent.length, 1)
