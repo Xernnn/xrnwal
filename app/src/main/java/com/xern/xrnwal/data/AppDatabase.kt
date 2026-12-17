@@ -56,42 +56,81 @@ interface AppDao {
     @Query("SELECT * FROM Draft") suspend fun draftsNow(): List<Draft>
     @Query("SELECT COUNT(*) FROM Ledger") suspend fun ledgerCount(): Int
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun put(value: Ledger): Long
-    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun put(value: Account): Long
-    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun put(value: Category): Long
-    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun put(value: Tag): Long
-    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun put(value: Bill): Long
-    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun put(value: Budget): Long
-    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun put(value: Recurring): Long
-    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun put(value: SavingsPlan): Long
-    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun put(value: SavingsDeposit): Long
-    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun put(value: Checklist): Long
-    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun put(value: ChecklistItem): Long
-    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun put(value: Reminder): Long
+    // Saving rows. A new one (id 0, as the editors make them) takes a new id from [Ids], never one
+    // Room counts up (docs/next.md, "New data"); one with an id keeps it, so edits, restores and the
+    // server's rows land on their own. The id is returned.
+
+    suspend fun put(value: Ledger): Long = Ids.orNew(value.id).also { insert(value.copy(id = it)) }
+    suspend fun put(value: Account): Long = Ids.orNew(value.id).also { insert(value.copy(id = it)) }
+    suspend fun put(value: Category): Long = Ids.orNew(value.id).also { insert(value.copy(id = it)) }
+    suspend fun put(value: Tag): Long = Ids.orNew(value.id).also { insert(value.copy(id = it)) }
+    suspend fun put(value: Bill): Long = Ids.orNew(value.id).also { insert(value.copy(id = it)) }
+    suspend fun put(value: Budget): Long = Ids.orNew(value.id).also { insert(value.copy(id = it)) }
+    suspend fun put(value: Recurring): Long = Ids.orNew(value.id).also { insert(value.copy(id = it)) }
+    suspend fun put(value: SavingsPlan): Long = Ids.orNew(value.id).also { insert(value.copy(id = it)) }
+    suspend fun put(value: SavingsDeposit): Long = Ids.orNew(value.id).also { insert(value.copy(id = it)) }
+    suspend fun put(value: Checklist): Long = Ids.orNew(value.id).also { insert(value.copy(id = it)) }
+    suspend fun put(value: ChecklistItem): Long = Ids.orNew(value.id).also { insert(value.copy(id = it)) }
+    suspend fun put(value: Reminder): Long = Ids.orNew(value.id).also { insert(value.copy(id = it)) }
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun put(value: CurrencyRate)
-    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun put(value: BalanceAdjustment): Long
-    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun put(value: BillTemplate): Long
-    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun put(value: Shop): Long
-    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun put(value: Draft): Long
+    suspend fun put(value: BalanceAdjustment): Long = Ids.orNew(value.id).also { insert(value.copy(id = it)) }
+    suspend fun put(value: BillTemplate): Long = Ids.orNew(value.id).also { insert(value.copy(id = it)) }
+    suspend fun put(value: Shop): Long = Ids.orNew(value.id).also { insert(value.copy(id = it)) }
+    suspend fun put(value: Draft): Long = Ids.orNew(value.id).also { insert(value.copy(id = it)) }
 
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putBillTags(values: List<BillTag>)
-    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putBills(values: List<Bill>)
-    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putCategories(values: List<Category>)
-    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putAccounts(values: List<Account>)
-    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putLedgers(values: List<Ledger>)
-    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putTags(values: List<Tag>)
+    suspend fun putBills(values: List<Bill>) = insertBills(values.map { it.copy(id = Ids.orNew(it.id)) })
+    suspend fun putCategories(values: List<Category>) = insertCategories(values.map { it.copy(id = Ids.orNew(it.id)) })
+    suspend fun putAccounts(values: List<Account>) = insertAccounts(values.map { it.copy(id = Ids.orNew(it.id)) })
+    suspend fun putLedgers(values: List<Ledger>) = insertLedgers(values.map { it.copy(id = Ids.orNew(it.id)) })
+    suspend fun putTags(values: List<Tag>) = insertTags(values.map { it.copy(id = Ids.orNew(it.id)) })
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putRates(values: List<CurrencyRate>)
-    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putBudgets(values: List<Budget>)
-    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putRecurring(values: List<Recurring>)
-    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putPlans(values: List<SavingsPlan>)
-    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putDeposits(values: List<SavingsDeposit>)
-    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putChecklists(values: List<Checklist>)
-    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putChecklistItems(values: List<ChecklistItem>)
-    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putReminders(values: List<Reminder>)
-    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putAdjustments(values: List<BalanceAdjustment>)
-    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putTemplates(values: List<BillTemplate>)
-    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putShops(values: List<Shop>)
-    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putDrafts(values: List<Draft>)
+    suspend fun putBudgets(values: List<Budget>) = insertBudgets(values.map { it.copy(id = Ids.orNew(it.id)) })
+    suspend fun putRecurring(values: List<Recurring>) = insertRecurring(values.map { it.copy(id = Ids.orNew(it.id)) })
+    suspend fun putPlans(values: List<SavingsPlan>) = insertPlans(values.map { it.copy(id = Ids.orNew(it.id)) })
+    suspend fun putDeposits(values: List<SavingsDeposit>) = insertDeposits(values.map { it.copy(id = Ids.orNew(it.id)) })
+    suspend fun putChecklists(values: List<Checklist>) = insertChecklists(values.map { it.copy(id = Ids.orNew(it.id)) })
+    suspend fun putChecklistItems(values: List<ChecklistItem>) = insertChecklistItems(values.map { it.copy(id = Ids.orNew(it.id)) })
+    suspend fun putReminders(values: List<Reminder>) = insertReminders(values.map { it.copy(id = Ids.orNew(it.id)) })
+    suspend fun putAdjustments(values: List<BalanceAdjustment>) = insertAdjustments(values.map { it.copy(id = Ids.orNew(it.id)) })
+    suspend fun putTemplates(values: List<BillTemplate>) = insertTemplates(values.map { it.copy(id = Ids.orNew(it.id)) })
+    suspend fun putShops(values: List<Shop>) = insertShops(values.map { it.copy(id = Ids.orNew(it.id)) })
+    suspend fun putDrafts(values: List<Draft>) = insertDrafts(values.map { it.copy(id = Ids.orNew(it.id)) })
+
+    // What the puts above write through. Called directly, a row of id 0 would take one Room counts up.
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insert(value: Ledger): Long
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insert(value: Account): Long
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insert(value: Category): Long
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insert(value: Tag): Long
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insert(value: Bill): Long
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insert(value: Budget): Long
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insert(value: Recurring): Long
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insert(value: SavingsPlan): Long
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insert(value: SavingsDeposit): Long
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insert(value: Checklist): Long
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insert(value: ChecklistItem): Long
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insert(value: Reminder): Long
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insert(value: BalanceAdjustment): Long
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insert(value: BillTemplate): Long
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insert(value: Shop): Long
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insert(value: Draft): Long
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertBills(values: List<Bill>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertCategories(values: List<Category>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertAccounts(values: List<Account>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertLedgers(values: List<Ledger>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertTags(values: List<Tag>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertBudgets(values: List<Budget>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertRecurring(values: List<Recurring>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertPlans(values: List<SavingsPlan>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertDeposits(values: List<SavingsDeposit>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertChecklists(values: List<Checklist>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertChecklistItems(values: List<ChecklistItem>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertReminders(values: List<Reminder>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertAdjustments(values: List<BalanceAdjustment>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertTemplates(values: List<BillTemplate>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertShops(values: List<Shop>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertDrafts(values: List<Draft>)
 
     @Delete suspend fun delete(value: Ledger)
     @Delete suspend fun delete(value: Account)
