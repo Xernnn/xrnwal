@@ -174,7 +174,7 @@ fun ReportsScreen() {
     }
 
     if (pick) {
-        PeriodDialog(period, allowCustom = true, onDismiss = { pick = false }) {
+        PeriodDialog(period, allowCustom = true, allowFinancialYear = true, onDismiss = { pick = false }) {
             pages.jumpTo(it)
             pick = false
         }
@@ -213,6 +213,8 @@ private fun ReportPage(period: Period, bills: List<Bill>, view: ReportView, with
     // Net assets over the same twelve months, as Accounts draws them, up to now at the latest.
     val netWorth = remember(s, months, rules, today) { s.netWorth(rules, today, through = months.last()) }
     val focus = when {
+        // A financial year opens on this month while it holds it.
+        period is Period.FinancialYear -> rules.monthOf(today).takeIf { it in months } ?: months.last()
         period !is Period.Year -> months.last()
         period.year == today.year -> rules.monthOf(today).let { if (it.year == period.year) it else months.last() }
         else -> months.last()
@@ -243,7 +245,7 @@ private fun ReportPage(period: Period, bills: List<Bill>, view: ReportView, with
                 LineChart(
                     points,
                     average.takeIf { total != 0L },
-                    monthly = period is Period.Year,
+                    monthly = period is Period.Year || period is Period.FinancialYear,
                     fit = !settings.trendScroll,
                     modifier = Modifier.padding(top = 12.dp),
                 )

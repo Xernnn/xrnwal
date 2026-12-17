@@ -341,13 +341,14 @@ private fun LoopWheel(values: List<Int>, selected: Int, label: (Int) -> String, 
 }
 
 /**
- * Week, Month, Year and optionally Custom. Used by Home, Budget and Reports.
+ * Week, Month, Year and optionally Financial year and Custom. Used by Home, Budget and Reports.
  */
 @Composable
 fun PeriodDialog(
     current: Period,
     allowCustom: Boolean = false,
     monthOnly: Boolean = false,
+    allowFinancialYear: Boolean = false,
     onDismiss: () -> Unit,
     onPick: (Period) -> Unit,
 ) {
@@ -356,18 +357,21 @@ fun PeriodDialog(
     val rules = settings.periodRules
     val tabs = buildList {
         add("Week"); add("Month"); add("Year")
+        if (allowFinancialYear) add("Financial year")
         if (allowCustom) add("Custom")
     }
-    var tab by remember {
-        mutableIntStateOf(
+    var tabName by remember {
+        mutableStateOf(
             when (current) {
-                is Period.Week -> 0
-                is Period.Month -> 1
-                is Period.Year -> 2
-                is Period.Custom -> 3
+                is Period.Week -> "Week"
+                is Period.Month -> "Month"
+                is Period.Year -> "Year"
+                is Period.FinancialYear -> "Financial year"
+                is Period.Custom -> "Custom"
             },
         )
     }
+    val tab = tabs.indexOf(tabName).coerceAtLeast(0)
     val years = rememberEndlessPages(
         when (current) {
             is Period.Month -> current.month.year
@@ -384,13 +388,14 @@ fun PeriodDialog(
     val snapshot = snap()
     val months = remember(snapshot.bills, rules) { snapshot.bills.mapTo(HashSet()) { rules.monthOf(it.date) } }
     val firstYear = remember(snapshot.bills) { snapshot.bills.minOfOrNull { it.date.year } ?: today.year }
+    val firstFy = remember(snapshot.bills, rules) { snapshot.bills.minOfOrNull { it.date }?.let { rules.fyOf(it) } ?: rules.fyOf(today) }
 
     TopSheet(onDismiss) {
-        if (!monthOnly) UnderlineTabs(tabs, tab, onSelect = { tab = it })
+        if (!monthOnly) UnderlineTabs(tabs, tab, onSelect = { tabName = tabs[it] })
         Spacer(Modifier.height(10.dp))
-        when (tab) {
-            0 -> WeekList(week, today, rules) { onPick(Period.Week(it)) }
-            1 -> {
+        when (tabs[tab]) {
+            "Week" -> WeekList(week, today, rules) { onPick(Period.Week(it)) }
+            "Month" -> {
                 ArrowHeader(years.current.toString(), { years.turn(-1) }, { years.turn(1) })
                 Spacer(Modifier.height(10.dp))
                 EndlessPager(years) { year ->
@@ -412,7 +417,7 @@ fun PeriodDialog(
                     }
                 }
             }
-            2 -> Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            "Year" -> Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 (firstYear..today.year).toList().reversed().chunked(3).forEach { row ->
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         row.forEach { value ->
@@ -428,6 +433,7 @@ fun PeriodDialog(
                     }
                 }
             }
+            "Financial year" -> FinancialYearGrid(current, firstFy, today, rules, onPick)
             else -> {
                 ListRow("From", start.format(FULL_DATE)) { pickStart = true }
                 ListRow("To", end.format(FULL_DATE)) { pickEnd = true }
@@ -439,7 +445,7 @@ fun PeriodDialog(
         }
         Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             val readable = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurface)
-            if (tab == 1) {
+            if (tabs[tab] == "Month") {
                 TextButton({ onPick(Period.Month(rules.monthOf(today))) }, colors = readable) { Text("This month") }
             }
             Spacer(Modifier.weight(1f))
@@ -448,6 +454,28 @@ fun PeriodDialog(
     }
     if (pickStart) DateDialog("From", start, onDismiss = { pickStart = false }) { start = it; pickStart = false }
     if (pickEnd) DateDialog("To", end, onDismiss = { pickEnd = false }) { end = it; pickEnd = false }
+}
+
+/** Financial years from the one holding the first bill to this one, newest first, two to a row. */
+@Composable
+private fun FinancialYearGrid(current: Period, firstFy: Int, today: LocalDate, rules: PeriodRules, onPick: (Period) -> Unit) {
+    val now = rules.fyOf(today)
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        (minOf(firstFy, now)..now).toList().reversed().chunked(2).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                row.forEach { year ->
+                    PeriodCell(
+                        rules.fyLabel(year),
+                        selected = current is Period.FinancialYear && current.year == year,
+                        now = year == now,
+                        quiet = false,
+                        modifier = Modifier.weight(1f),
+                    ) { onPick(Period.FinancialYear(year)) }
+                }
+                repeat(2 - row.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
+    }
 }
 
 /** Drops from just under the title that opened it, so the eye doesn't have to travel. */

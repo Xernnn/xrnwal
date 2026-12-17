@@ -468,6 +468,10 @@ object Stats {
         if (period is Period.Year) {
             return if (today in range) ChronoUnit.MONTHS.between(YearMonth.of(period.year, 1), rules.monthOf(today)) + 1 else 12
         }
+        // A financial year counts its calendar months begun by today, as a year does its accounting ones.
+        if (period is Period.FinancialYear) {
+            return if (today in range) ChronoUnit.MONTHS.between(rules.fyMonths(period.year).first(), YearMonth.from(today)) + 1 else 12
+        }
         val end = if (today in range) today else range.endInclusive
         return ChronoUnit.DAYS.between(range.start, end) + 1
     }
@@ -489,6 +493,13 @@ object Stats {
                     byMonth[month].orEmpty().sumOf { it.baseCents },
                     rules.monthRange(YearMonth.of(period.year, month)).start,
                 )
+            }
+        }
+        // A financial year: its twelve calendar months from the first, which cover it exactly.
+        if (period is Period.FinancialYear) {
+            val byMonth = matching.groupBy { YearMonth.from(it.date) }
+            return rules.fyMonths(period.year).map { month ->
+                Point(month.month.getDisplayName(TextStyle.SHORT, Locale.ENGLISH), byMonth[month].orEmpty().sumOf { it.baseCents }, month.atDay(1))
             }
         }
         val byDay = matching.groupBy { it.date }

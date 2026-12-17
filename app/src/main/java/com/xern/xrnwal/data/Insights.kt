@@ -27,7 +27,12 @@ object Insights {
 
     /** The twelve accounting months a period's month charts cover: a year's own, else those up to the period's last month. */
     fun window(period: Period, range: DateRange, rules: PeriodRules): List<YearMonth> {
-        val last = if (period is Period.Year) YearMonth.of(period.year, 12) else rules.monthOf(range.endInclusive)
+        val last = when (period) {
+            is Period.Year -> YearMonth.of(period.year, 12)
+            // A financial year's own twelve, ending at its last month.
+            is Period.FinancialYear -> rules.fyMonths(period.year).last()
+            else -> rules.monthOf(range.endInclusive)
+        }
         return (11 downTo 0).map { last.minusMonths(it.toLong()) }
     }
 

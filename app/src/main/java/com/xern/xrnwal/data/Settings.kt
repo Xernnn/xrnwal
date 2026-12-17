@@ -116,6 +116,7 @@ data class Settings(
             weekend = WeekendRule.entries[weekendRule],
             belonging = Belonging.entries[belonging],
             firstDayOfWeek = DayOfWeek.of(firstDayOfWeek),
+            fyStartMonth = fyStartMonth,
         )
 
     val locked: Boolean get() = pinHash != null || patternHash != null || biometric
