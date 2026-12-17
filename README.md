@@ -156,32 +156,40 @@ other and keeps the app's data. That key isn't in the repo and must never be add
 ## Laptop page
 
 The sync server also serves a page for the laptop, at the server's address ending in `/xrnwal/`, and
-in the xrnhub window as Wallet. It reads the copy the phone syncs and shows the same figures:
+in the xrnhub window as Wallet. It reads the copy the phone syncs, shows the same figures and changes
+it as the phone would. Since 0.2.0 it does everything the phone app does, except what only a phone
+can do:
 
-- **Home:** the accounting month's bills by day with the day totals, Expenses, Income, Balance and
-  the budget ring, for the ledger the phone last showed or every ledger, and search.
-- **Accounts:** each balance, with corrections, transfers, fees and foreign currencies, net assets,
-  the eye, and each account's history.
-- **Reports:** the month's expenses and income by category, ranked, with their shares.
-- **Budget:** budget, spent, remaining and per day, rollover, and the category budgets.
-- **Bills:** add, edit and delete expenses, income and transfers, with the phone's categories and
-  icons, account, fee, tags, note, date and time, currency and keypad sums. Enter saves, Escape
-  closes, `n` opens a new bill, and the number keys type into the keypad. A bill's photo opens
-  from it.
+- **Home:** a week, month or year, with Expenses, Income, Balance, the budget card, the open
+  checklists, the bills by day and Upcoming; search and the Filter.
+- **Calendar:** the accounting month's grid with each day's figures and its bills.
+- **Bills:** the phone's add and edit page in full: templates, categories, the account card, tags,
+  photos (from a file, dropped or pasted), notes, date and time with the day's other times, the
+  currency, the keypad, transfers with swap and fee, and Add again today.
+- **Reports:** the trend line, category rankings, Spending pace, Daily spending, Income and
+  expenses, Categories by month, Net Assets and the ten largest bills, for a week, month, year or
+  any span, filtered by tags, ledgers and accounts.
+- **Accounts:** net assets over time; accounts made, changed, archived, corrected and reordered.
+- **Budget:** the monthly and category budgets and Rollover, all editable.
+- **Mine:** savings plans, recurring bills, ledgers, categories, tags, checklists, reminders,
+  shops, currencies and rates, the exchange rate, export and import (the phone's CSV), earlier
+  copies, Start of Month, Balance Carryover, and every preference and colour.
 
-A save changes only the bill edited and writes the whole copy as the phone does, never over a newer
-one: when the phone wrote first, the page does the same edit to the phone's copy instead. The phone
-then takes the page's copy without asking. Undo puts a deleted bill back. A copy from a newer app is
-shown but not written. The page signs in with the sync login (a cookie the other home-server pages
-share) or, in the xrnhub window, with the window's device login. Version 0.1.0.
+On a laptop it adds keys for nearly everything (`n` a new bill, Ctrl+Enter save and next, arrows
+through periods, days and charts, Enter and Escape in every dialog), right-click menus where the
+phone has a long press, and drag to reorder.
 
-It can't yet add photos, edit budgets, accounts, categories or recurring rules, or show weeks,
-years, the calendar or the trend charts; those stay on the phone.
+Every change writes the whole copy as the phone does, never over a newer one: when the phone wrote
+first, the page does the same change to the phone's copy instead. The phone then takes the page's
+copy without asking. A copy from a newer app is shown but not written. The page signs in with the
+sync login (a cookie the other home-server pages share) or, in the xrnhub window, with the window's
+device login. It never records a recurring bill by itself; the phone does that. Version 0.1.0.
 
 ```sh
 node --test web/test/*.test.mjs        # the page's figures and edits, and its writes to a real server
-node --test web/e2e/page.e2e.mjs       # the page in headless Chromium against the real server
+node --test web/e2e/*.e2e.mjs          # every page in headless Chromium against the real server
 node web/e2e/shots.mjs <folder>        # screenshots, dark and light, from a made-up wallet
+                                       # (and shots-<area>.mjs for each part of the page)
 ```
 
 The browser suite and the screenshots use Playwright's headless shell from `~/.cache/ms-playwright`,
