@@ -212,6 +212,29 @@ Tested with made-up wallets only:
 Not yet tried: the real phone taking a copy the page wrote (the server tests and the page's tests
 cover what the phone checks), and the page in the xrnhub window itself.
 
+## Laptop page 0.2.0 (2026-12-17)
+
+The page now does what the phone does, apart from what only a phone can (feature spec, "Only on
+the phone"). Tested with made-up wallets only:
+
+- Every edit the page can make, read against the phone's own code and run on a copy: what it changes,
+  what it deletes along with it, and that the phone's restore takes the result. Three differences
+  found that way are fixed, each with a test that fails on the old page: a new account, category,
+  tag or rule took the id of a deleted one that plans, rules, templates or shops still named; a
+  foreign bill without what it put into its account stayed without it after a note edit; and going
+  back to an earlier copy took one with a rule, plan, template or reminder the phone refuses.
+- 236 tests of the page's code (`web/test/`), including the CSV import against the phone's own
+  parsing, rebasing to another currency, the budget pace and rollover, and the calendar's months.
+- 72 runs in headless Chromium (`web/e2e/`), mouse and keyboard: Home with its periods, search,
+  Filter and Calendar; adding, editing, copying and deleting bills, with templates, photos and
+  transfers; Reports with each chart and the filter; Accounts and corrections; Budget, Recurring and
+  Savings; ledgers, categories, tags and checklists with drag and keyboard reordering; currencies,
+  reminders, shops, the CSV import and export and earlier copies; and a link to one bill.
+- Screenshots of every page, dark and light, at the xrnhub window's size and narrow.
+
+Not yet tried: the page in the xrnhub window against the real server, and the phone taking a copy
+the 0.2.0 page wrote.
+
 ## Still open
 
 - Paging against the build before it, on an emulator with both fully compiled: opening a bill and going
