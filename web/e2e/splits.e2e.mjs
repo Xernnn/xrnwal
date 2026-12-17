@@ -8,6 +8,8 @@
 
 import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
+import { exportBills, exportQuery } from '../lib/csv.js'
+import { totals, Wallet } from '../lib/wallet.js'
 import { nextDoc } from '../test/sample.mjs'
 import { LOGIN, USER, startServer } from '../test/support.mjs'
 import { launch } from './cdp.mjs'
@@ -187,6 +189,18 @@ test('a bill shared with two people evenly, one share typed, and one a person pa
   await open('#/accounts', 'document.querySelector("[data-group=People]")')
   assert.equal(await balanceText(SAM), '$50Owes you')
   assert.equal(await balanceText(RILEY), '$7You owe')
+
+  // Export's figures count your own part, as Reports does: the bills whole, less what people owe of them.
+  await open('#/export', 'document.querySelector("[data-save]")')
+  const w = new Wallet(stored())
+  const bills = exportBills(w, exportQuery(w, today))
+  assert.ok(bills.some(b => b.id === shared.id))
+  const whole = bills.filter(b => b.type === 0).reduce((sum, b) => sum + Math.round(b.amountCents * b.rate), 0)
+  const ids = new Set(bills.map(b => b.id))
+  const owed = stored().billShares.filter(x => ids.has(x.billId)).reduce((sum, x) => sum + x.amountCents, 0)
+  assert.ok(owed >= 5000)
+  assert.equal(totals(bills).expense, whole - owed)
+  assert.equal(await one('.data-value.expense'), w.money(totals(bills).expense))
 })
 
 test("Settle on a person's page opens the transfer that evens it, and saving it settles them", async () => {

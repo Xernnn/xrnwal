@@ -10,7 +10,7 @@ import { problemText } from '../lib/api.js'
 import { AlreadyStored, alreadyIn, exportBills, exportQuery, fingerprint, missingRates, readBills, storedFingerprint, template, writeBills } from '../lib/csv.js'
 import { isoDay } from '../lib/periods.js'
 import { copyProblem, whenText } from '../lib/settings.js'
-import { billCount, EXPENSE, INCOME, TRANSFER, Wallet } from '../lib/wallet.js'
+import { billCount, EXPENSE, INCOME, totals, TRANSFER, Wallet } from '../lib/wallet.js'
 import { api, readOnlyNow, render, S, today, uiOf, write } from '../state.js'
 import { h, icon, toast } from '../ui.js'
 import { addRateFor } from './currencies.js'
@@ -118,11 +118,8 @@ function exportView() {
   const foot = h('div', { class: 'data-foot' }, h('span', { class: 'data-count', 'data-count': String(bills.length), text: billCount(bills.length) }),
     button('Save to a file', save, { disabled: !bills.length, attrs: { 'data-save': '', title: 'Save to a file (Ctrl+S)' } }))
   const changed = state.query !== null && JSON.stringify(q) !== JSON.stringify(exportQuery(w, t))
-  const totals = bills.reduce((s, b) => {
-    if (b.type === EXPENSE) s.expense += Math.round(b.amountCents * b.rate)
-    else if (b.type === INCOME) s.income += Math.round(b.amountCents * b.rate)
-    return s
-  }, { expense: 0, income: 0 })
+  // Your own part of each, as Reports counts them; the file has each bill whole.
+  const sums = totals(bills)
   const newestFirst = [...bills].reverse().map(b => ({
     day: isoDay(Math.floor((b.atMillis + b.offsetSeconds * 1000) / 86_400_000)),
     what: b.type === TRANSFER ? `${w.accountOrPerson(b.accountId)?.name.trim() ?? '–'} → ${w.accountOrPerson(b.toAccountId)?.name.trim() ?? '–'}` : w.categoryLabel(b.categoryId),
@@ -132,7 +129,7 @@ function exportView() {
   }))
   const side = sideCard(null,
     h('div', { class: 'data-figures' },
-      figure('Bills', String(bills.length)), figure('Expenses', w.money(totals.expense), 'expense'), figure('Income', w.money(totals.income), 'income')),
+      figure('Bills', String(bills.length)), figure('Expenses', w.money(sums.expense), 'expense'), figure('Income', w.money(sums.income), 'income')),
     bills.length ? billTable(w, newestFirst) : null)
   return settingsPage('export', {
     title: 'Export Data',
