@@ -183,7 +183,7 @@ Every change writes the whole copy as the phone does, never over a newer one: wh
 first, the page does the same change to the phone's copy instead. The phone then takes the page's
 copy without asking. A copy from a newer app is shown but not written. The page signs in with the
 sync login (a cookie the other home-server pages share) or, in the xrnhub window, with the window's
-device login. It never records a recurring bill by itself; the phone does that. Version 0.1.0.
+device login. It never records a recurring bill by itself; the phone does that. Version 0.2.0.
 
 ```sh
 node --test web/test/*.test.mjs        # the page's figures and edits, and its writes to a real server
