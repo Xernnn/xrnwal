@@ -106,7 +106,7 @@
         "note": "Gym",
         "startEpochDay": 20777,
         "repeatKind": "MONTHLY",
-        "repeatValue": 1,
+        "repeatValue": 20,
         "minuteOfDay": 480,
         "times": 12
       },
@@ -121,7 +121,7 @@
         "note": "Phone plan",
         "startEpochDay": 20777,
         "repeatKind": "MONTHLY",
-        "repeatValue": 1,
+        "repeatValue": 20,
         "minuteOfDay": 480,
         "times": 12
       }
