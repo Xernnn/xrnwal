@@ -5,10 +5,10 @@
 // synchronization shows the server's copy this page works on and the copies it keeps, any of which
 // the wallet can go back to: the copy it replaces is kept with the others, so that can be undone.
 
-import { confirmDialog, datePicker, listGroup, listRow, menu, sheet } from '../components.js'
+import { chooseDialog, confirmDialog, datePicker, listGroup, listRow, menu, sheet } from '../components.js'
 import { problemText } from '../lib/api.js'
 import { AlreadyStored, alreadyIn, exportBills, exportQuery, fingerprint, missingRates, readBills, storedFingerprint, template, writeBills } from '../lib/csv.js'
-import { isoDay } from '../lib/periods.js'
+import { fyLabel, fyOf, fyRange, isoDay } from '../lib/periods.js'
 import { copyProblem, whenText } from '../lib/settings.js'
 import { billCount, EXPENSE, INCOME, TRANSFER, Wallet } from '../lib/wallet.js'
 import { api, readOnlyNow, render, S, today, uiOf, write } from '../state.js'
@@ -101,7 +101,19 @@ function exportView() {
   const categories = w.categories.filter(c => c.parentId === null || c.parentId === undefined).map((c, i) => [c, i])
     .sort((a, b) => a[0].type - b[0].type || a[1] - b[1]).map(([c]) => [c.id, c.name])
   const tags = w.tags.map(x => [x.id, x.name])
+  // A financial year picked whole sets Start time and End time to it (tax-subs).
+  const fyNow = fyOf(t, w.rules)
+  const fyShown = [fyNow, fyNow - 1].concat(Array.from({ length: 11 }, (_, i) => fyNow - 2 - i)).find(y => {
+    const r = fyRange(y, w.rules)
+    return r.start === q.start && r.end === q.end
+  }) ?? null
+  const pickFy = async () => {
+    const years = Array.from({ length: 13 }, (_, i) => fyNow + 1 - i)
+    const y = await chooseDialog({ title: 'Financial year', selected: fyShown ?? undefined, options: years.map(v => ({ value: v, label: fyLabel(v, w.rules) })) })
+    if (y !== undefined) set(fyRange(y, w.rules))
+  }
   const rows = listGroup(null, [
+    listRow({ title: 'Financial year', value: fyShown === null ? '' : fyLabel(fyShown, w.rules), onClick: pickFy, attrs: { 'data-row': 'fy' } }),
     listRow({ title: 'Start time', value: q.start === null ? '' : isoDay(q.start), onClick: date('start'), attrs: { 'data-row': 'start' } }),
     listRow({ title: 'End time', value: q.end === null ? '' : isoDay(q.end), onClick: date('end'), attrs: { 'data-row': 'end' } }),
     listRow({ title: 'Ledgers', value: label(q.ledgers, new Map(ledgers)), onClick: choose('Ledgers', 'ledgers', ledgers), attrs: { 'data-row': 'ledgers' } }),
