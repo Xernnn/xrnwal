@@ -318,6 +318,11 @@ Step 1 comes first because everything after it adds rows the old way of syncing 
 whole copies, and because the new tables must reach every device before any page uses them. Within
 each step the server is deployed first, then the page, then the phone, as now.
 
+All eight steps were built together and ship as one release: phone 2.0.0, laptop page 0.3.0 and the
+server together, then xrnhub. A phone from before 2.0.0 can't read a version 4 copy, so the phone is
+updated straight after the server, before the page is opened (the page writes the day's rates when it
+opens, which makes the copy version 4).
+
 xrnloop's ticks read only `at` and `repeating` from `/api/v1/money/transactions`, so they keep working;
 a settle-up transfer counts as an entry, as any transfer does today.
 

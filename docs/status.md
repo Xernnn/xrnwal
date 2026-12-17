@@ -235,6 +235,29 @@ the phone"). Tested with made-up wallets only:
 Not yet tried: the page in the xrnhub window against the real server, and the phone taking a copy
 the 0.2.0 page wrote.
 
+## Phone 2.0.0 and laptop page 0.3.0 (2026-12-18)
+
+The eight changes of `docs/next.md`: copy version 4, syncing a change at a time and live, each day's
+exchange rate, split bills and people, the financial year and tax labels, subscriptions, holdings in
+net worth, and Analysis on the laptop. Tested with made-up wallets only:
+
+- 450 tests of the phone's code, among them the database moving from version 8 to 9, the triggers that
+  record each change, and both phones' syncing against the real server (25 cases and a random run of
+  two phones editing, deleting and going offline).
+- 565 tests of the page's code, among them every edit the page makes sent as changes and checked
+  against what the server stores, and 115 runs in headless Chromium, two pages at once for the live
+  sync.
+- 155 tests of the server, among them a random run of a phone sending changes beside an older one
+  putting whole copies.
+- The rules several apps must agree on are case files in `docs/cases/` (how a split or shared bill
+  counts, holdings' values, subscriptions and their totals, the tax pack), run by the phone, the page
+  and xrnhub alike.
+- Screenshots of every new screen, dark and light, on the page at the xrnhub window's size and narrow,
+  and the phone's as previews.
+
+Not yet tried: the real phone moving from 1.7.2 to 2.0.0 against the real server, the server fetching
+real rates and prices, and two real devices editing at once.
+
 ## Still open
 
 - Paging against the build before it, on an emulator with both fully compiled: opening a bill and going
