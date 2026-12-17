@@ -1,6 +1,8 @@
 package com.xern.xrnwal
 
+import android.app.Activity
 import android.app.Application
+import android.os.Bundle
 import com.xern.xrnwal.data.AppDatabase
 import com.xern.xrnwal.data.NoticeStore
 import com.xern.xrnwal.data.Repository
@@ -58,6 +60,26 @@ class WalletApp : Application() {
         scope.launch { sync.unlessSyncing { repository.sweepPhotos() } }
         RecurringWorker.schedule(this)
         sync.start()
+        // The sync listens for other devices' changes while a page of the app is on screen.
+        registerActivityLifecycleCallbacks(
+            object : ActivityLifecycleCallbacks {
+                private var started = 0
+
+                override fun onActivityStarted(activity: Activity) {
+                    if (started++ == 0) sync.setInFront(true)
+                }
+
+                override fun onActivityStopped(activity: Activity) {
+                    if (--started == 0) sync.setInFront(false)
+                }
+
+                override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
+                override fun onActivityResumed(activity: Activity) = Unit
+                override fun onActivityPaused(activity: Activity) = Unit
+                override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
+                override fun onActivityDestroyed(activity: Activity) = Unit
+            },
+        )
         scope.launch {
             // Settings count as well as data, so a newly set app lock hides the figures straight away.
             combine(repository.snapshot, repository.store.settings) { _, _ -> }

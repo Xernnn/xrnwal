@@ -157,7 +157,7 @@ fun MineScreen() {
         ConfirmDialog(
             "Delete all data?",
             "Every bill, account, ledger, budget and plan on this phone will be removed. " +
-                if (connected) "The server's copy stays, and Data synchronization asks which of the two to keep." else "This cannot be undone.",
+                if (connected) "The server's copy stays, and comes back at the next sync." else "This cannot be undone.",
             onDismiss = { deleteAll = false },
         ) {
             deleteAll = false

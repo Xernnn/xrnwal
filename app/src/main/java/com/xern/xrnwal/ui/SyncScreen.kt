@@ -3,13 +3,10 @@ package com.xern.xrnwal.ui
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -17,18 +14,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.xern.xrnwal.WalletApp
 import com.xern.xrnwal.data.EarlierCopy
 import com.xern.xrnwal.data.ServerFailure
 import com.xern.xrnwal.data.SyncManager
-import com.xern.xrnwal.data.SyncOutcome
 import com.xern.xrnwal.data.SyncStatus
 import kotlinx.coroutines.launch
 import java.net.URI
@@ -59,7 +53,6 @@ fun HomeServerSection() {
     val sync = syncManager()
     val status by sync.status.collectAsStateWithLifecycle()
     if (status.connected) ConnectedPanel(sync, status) else ConnectPanel(sync)
-    status.conflict?.let { ConflictDialog(sync, it) }
 }
 
 @Composable
@@ -180,28 +173,6 @@ private fun SignInAgain(sync: SyncManager, device: Boolean) {
     }
 }
 
-/** Both choices are safe: the side not chosen is filed on the server, under Earlier copies. */
-@Composable
-private fun ConflictDialog(sync: SyncManager, conflict: SyncOutcome.Conflict) {
-    DialogCard(onDismiss = sync::dismissConflict) {
-        Text(
-            "This phone and the server differ",
-            Modifier.fillMaxWidth(),
-            textAlign = TextAlign.Center,
-            style = MaterialTheme.typography.titleMedium,
-        )
-        Spacer(Modifier.height(10.dp))
-        Muted("The server's copy is from ${whenText(conflict.updated)}.")
-        Spacer(Modifier.height(16.dp))
-        PrimaryButton("Use the server's copy", Modifier.fillMaxWidth()) { sync.resolve(useServer = true) }
-        Spacer(Modifier.height(8.dp))
-        GhostButton("Use this phone's copy", Modifier.fillMaxWidth()) { sync.resolve(useServer = false) }
-        TextButton(sync::dismissConflict, Modifier.align(Alignment.CenterHorizontally)) {
-            Text("Not now", color = MaterialTheme.colorScheme.onSurface)
-        }
-    }
-}
-
 @Composable
 fun EarlierCopiesScreen() {
     val sync = syncManager()
@@ -237,7 +208,7 @@ fun EarlierCopiesScreen() {
     chosen?.let { copy ->
         ConfirmDialog(
             "Go back to this copy?",
-            "This phone will match the copy from ${whenText(copy.updated)}. What it holds now goes to the server first, so you can come back to it.",
+            "This phone and the server will match the copy from ${whenText(copy.updated)}. What they hold now stays under Earlier copies.",
             confirm = "Go back",
             onDismiss = { chosen = null },
         ) {
@@ -245,8 +216,8 @@ fun EarlierCopiesScreen() {
             scope.launch {
                 sync.restoreEarlier(copy.id)
                 val status = sync.status.value
-                val done = status.error == null && status.conflict == null
-                Toast.makeText(context, if (done) "Copy restored" else status.error ?: "Sort out the sync first", Toast.LENGTH_LONG).show()
+                val done = status.error == null
+                Toast.makeText(context, if (done) "Copy restored" else status.error, Toast.LENGTH_LONG).show()
                 if (done) nav.leavePage()
             }
         }

@@ -125,12 +125,12 @@ class HomeServerTest {
     fun `a device login goes as a bearer token, a password as before`() {
         // The server takes xrndev_ logins since 27 Nov; the phone only ever sent the shared sync password.
         val token = "xrndev_0a1b2c3d_" + "A".repeat(40) + "b-_"
-        val at = serve { answer("304 Not Modified", "ETag: \"1\"") }
-        HomeServer(ServerLogin(at.address, "", " $token\n"), "test phone").newerThan(1, "")
-        phone(at).newerThan(1, "")
+        val at = serve { answer("204 No Content", "ETag: \"1\"") }
+        HomeServer(ServerLogin(at.address, "", " $token\n"), "test phone").changesAfter(1, "", 0)
+        phone(at).changesAfter(1, "", 0)
         assertEquals(listOf("Bearer $token", "Basic b3duZXI6cHc="), at.uploads.map { it.headers["authorization"] })
         // Anything not shaped like one is a password, sent with the user name.
-        HomeServer(ServerLogin(at.address, "owner", "xrndev_short"), "test phone").newerThan(1, "")
+        HomeServer(ServerLogin(at.address, "owner", "xrndev_short"), "test phone").changesAfter(1, "", 0)
         assertEquals("Basic " + java.util.Base64.getEncoder().encodeToString("owner:xrndev_short".toByteArray()), at.uploads.last().headers["authorization"])
     }
 

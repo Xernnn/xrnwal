@@ -805,8 +805,11 @@ fun BackupScreen() {
     pendingRestore?.let { uri ->
         ConfirmDialog(
             "Restore this backup?",
-            "Everything on this phone will be replaced by the backup." +
-                if (connected) " The server's copy stays, and the next sync asks which of the two to keep." else "",
+            if (connected) {
+                "Everything on this phone and the server will be replaced by the backup. The server's copy stays under Earlier copies."
+            } else {
+                "Everything on this phone will be replaced by the backup."
+            },
             confirm = "Restore",
             onDismiss = { pendingRestore = null },
         ) {
@@ -816,8 +819,8 @@ fun BackupScreen() {
                     // Checked first, so a file refused leaves the sync as it was too, with no copy to choose.
                     val text = withContext(Dispatchers.IO) { context.contentResolver.openInputStream(uri)?.use { repo.readBackup(it) } }
                         ?: error("unreadable")
-                    // Not sent up as an edit: the server's copy can hold other phones' newer changes.
-                    sync.replaceHere { repo.restore(text) }
+                    // Goes over the server's copy whole, which the server files under Earlier copies.
+                    sync.restoreHere { repo.restore(text) }
                 }
                 val failure = outcome.exceptionOrNull()
                 Toast.makeText(
