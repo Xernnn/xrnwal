@@ -603,6 +603,40 @@ The log is a file a day, `changes/YYYY-MM-DD.jsonl` beside `history/`, a line pe
 (`{"v", "tag", "prev", "at", "by", "changes"}`), kept 30 days and at most 20,000 versions.
 Earlier copies, daily copies, photos and logins are as before.
 
+### Exchange rates and prices
+
+Once a day the server fetches every currency's rate against the US dollar, a file a day in
+`rates/` beside the users' folders, shared by them all: from the daily currency files of
+`@fawazahmed0/currency-api` on jsDelivr, its mirror on pages.dev if that fails, then
+`open.er-api.com` (today only). It fills past days from 2024-03-02, newest first, one every few
+seconds; a day no source has stays a gap. No source is asked more than once a second.
+
+- `GET /rates?day=2026-12-11&codes=USD,EUR&base=AUD`: 200 `{"day": "2026-12-11", "from":
+  "2026-12-10", "base": "AUD", "rates": {"USD": 1.5, "EUR": 1.666666667}}`. A rate is what one unit
+  of the code is worth in `base`, as the phone keeps rates, to 10 significant digits. `day` is today
+  (UTC) by default; `from` is the day the rates are from, the nearest earlier day kept when that
+  day has none. `codes` is every currency kept by default (500 at most); codes the day lacks are
+  left out. `base` is the wallet's `baseCurrency` by default (AUD without one). 404 `{"error"}`
+  when no rates in `base` are kept on or before `day`; 400 for a day, code or base that isn't one.
+- `GET /rates/series?code=EUR&from=2026-01-01&to=2026-12-17&base=AUD`: 200 `{"code", "base",
+  "from", "to", "rates": [{"day", "rate"}]}`, a point for each day kept in the span. `to` is today
+  by default, `from` a year before `to`, and the span 3,700 days at most.
+
+The same thread prices the wallets' holdings: those of kind 0 (shares and funds) or 1 (crypto)
+whose symbol is letters, digits and `. - ^ =`, 20 at most. A coin without a pair is priced in the
+holding's currency (`BTC` is asked as `BTC-AUD`). The closing prices come from Yahoo Finance's
+chart data, and for shares it has none for, Stooq's (US, `.DE`, `.T` and `.HK` symbols only).
+
+- Once a day, and within a minute of a change to holdings or lots, for a symbol whose prices don't
+  go back to its first lot yet. A symbol's first prices go back to its holding's first lot (30 days
+  with no lots); after that the last 5 days are asked again, as a close can settle late.
+- They go into the copy as `prices` rows, `{"symbol", "epochDay", "price", "currency"}`, under the
+  symbol as the holding has it, in the currency the market quotes (pence are turned into pounds).
+  They are one change by `server`, logged and heard like any other.
+- A symbol no source knows is asked again the next day. An archived holding is filled once.
+- `GET /prices?symbol=VAS.AX&from=&to=`: 200 `{"symbol", "prices": [{"day", "epochDay", "price",
+  "currency"}]}` from the wallet's copy, the last year by default.
+
 ## Laptop page
 
 The sync server serves a page at its address ending in `/xrnwal/`, shown in the xrnhub window as

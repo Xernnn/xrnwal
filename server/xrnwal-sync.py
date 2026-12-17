@@ -24,6 +24,13 @@ Standard library only, plus `bcrypt` to read the htpasswd file the xrn sync serv
                               the changes after that version, as soon as there are any, waiting
                               up to 25 s: 200 {"version", "tag", "changes"}, 204 when none came,
                               410 when the log doesn't reach back to it
+    GET  /rates?day=&codes=&base=
+                              a day's exchange rates (the nearest earlier day's when it has none),
+                              as one unit of each in the base, the wallet's own by default
+    GET  /rates/series?code=&from=&to=&base=
+                              one currency's rate on each day kept between two days
+    GET  /prices?symbol=&from=&to=
+                              the closing prices the user's copy holds for a symbol
     GET  /versions            the earlier copies kept here, newest written first, as a JSON list
                               of {id, version, updated, by, bills}
     GET  /versions/<id>       one earlier copy
@@ -67,6 +74,12 @@ more than LOG_KEEP_VERSIONS versions: a device sends only its own changes, which
 the others' (by row, by field, the later change winning), and every device listening hears of a
 change as it is made. docs/feature-spec.md, "Sync", has the protocol.
 
+A thread fetches each day's exchange rates against the US dollar, a file a day in <data>/rates/
+shared by every user, filling past days from 2024-03-02; and once a day the closing prices of the
+shares, funds and coins each wallet holds, written into its copy as changes by "server". No
+source is asked more than once a second; --no-fetch turns it off.
+
+    python3 xrnwal-sync.py --data ~/xrnwal-sync/data --users ~/.config/xrn-sync/users
 """
 import argparse
 import base64
@@ -84,8 +97,10 @@ import sys
 import threading
 import time
 import urllib.parse
+import urllib.request
 import zlib
-from datetime import datetime, timezone
+from bisect import bisect_right
+from datetime import date, datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 MAX_BODY = 8 * 1024 * 1024
@@ -935,6 +950,8 @@ logs = {}  # user -> ChangeLog, under `lock`
 heads = {}  # user -> (state.json's stamp, {"version", "tag", "base"}), under `lock`
 listen_lock = threading.Lock()
 listeners = {}  # user -> Listeners
+prices_due_lock = threading.Lock()
+prices_due = set()  # users whose holdings changed since the daily job last looked
 
 
 class Refused(Exception):
@@ -1366,6 +1383,12 @@ def diff(old, new, at):
     return out
 
 
+def touches_holdings(changes):
+    """Whether changes name holdings or their lots, so the daily job looks for new symbols."""
+    return any(c.get("table") in ("holdings", "lots") or set(c.get("top", ())) & {"holdings", "lots"}
+               for c in changes)
+
+
 class ChangeLog:
     """What each version of one user's copy changed: changes/<day>.jsonl beside history/, a JSON line
     a version, {"v", "tag", "prev", "at", "by", "changes"}, prev being the tag of the copy it was
@@ -1621,6 +1644,8 @@ def apply_changes(user, base, tag, checked, device, copy_version=None):
                         "by": device, "changes": logged})
     if logged:
         wake(user)
+        if touches_holdings(logged):
+            want_prices(user)
         prune_photos(user)
     return {"version": doc["version"], "tag": doc.get("tag", ""), "applied": applied, "gone": gone,
             "others": flat(since)}
@@ -1661,6 +1686,507 @@ def wake(user):
     with found.ready:
         found.writes += 1
         found.ready.notify_all()
+
+
+def want_prices(user):
+    with prices_due_lock:
+        prices_due.add(user)
+
+
+# ---- each day's exchange rates and prices -----------------------------------------------------
+# One thread, once a day: the day's exchange rates against the US dollar, kept a small file a day
+# in <data>/rates/ for every user (rates aren't personal), with past days filled from RATES_FROM
+# a few at a time; and the closing prices of the symbols each wallet holds, written into that
+# wallet's copy as changes made by "server". No outside source is asked more than once a second,
+# and a symbol none of them knows is tried again the next day.
+
+DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
+# A symbol as Yahoo Finance writes it: VAS.AX, AAPL, BTC-AUD, ^GSPC, AUDUSD=X.
+SYMBOL = re.compile(r"[A-Za-z0-9.\-^=]{1,20}")
+RATES_FROM = "2024-03-02"  # the first day the daily currency files were published
+USER_AGENT = "xrnwal"  # all an outside source is told about who asks
+FETCH_GAP_S = 1.0  # between two requests to one source
+FETCH_TIMEOUT_S = 20
+FETCH_MAX = 4 * 1024 * 1024
+DAILY_IDLE_S = 60  # how often the job looks at the clock
+BACKFILL_EVERY_S = 5  # a past day's rates at most this often
+RATES_RETRY_S = 3600  # after every source failed for the day's rates
+SERIES_MAX_DAYS = 3700
+PRICE_DAYS_NEW = 30  # prices a holding with no lots starts with
+PRICE_FILL_SLACK = 7  # days without a price at the start of a holding's history that are fine (no trading)
+PRICE_REFETCH = 5  # each day the last few days are fetched again, as a close can still move
+PRICED_KINDS = (0, 1)  # holdings kinds the server prices: shares and funds, crypto
+CRYPTO = 1
+# Currencies a source quotes in hundredths: the price is kept in the currency itself.
+MINOR_UNITS = {"GBp": "GBP", "GBX": "GBP", "ZAc": "ZAR", "ILA": "ILS"}
+# Stooq's names for markets Yahoo writes with a suffix; a symbol without one is American.
+STOOQ_MARKETS = {"": ("us", "USD"), "DE": ("de", "EUR"), "T": ("jp", "JPY"), "HK": ("hk", "HKD")}
+
+rates_lock = threading.Lock()
+rate_files = {}  # day -> (stamp, {code: units per US dollar}), the newest read
+rate_list = (None, [])  # (the folder's stamp, the days kept, sorted)
+rate_columns = {}  # code -> (the folder's stamp, {day: units per US dollar}), for /rates/series
+RATE_COLUMNS = 64
+
+
+def cdn_url(day):
+    return f"https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@{day}/v1/currencies/usd.json"
+
+
+def pages_url(day):
+    return f"https://{day}.currency-api.pages.dev/v1/currencies/usd.json"
+
+
+ER_URL = "https://open.er-api.com/v6/latest/USD"
+
+
+def yahoo_url(symbol, start, end):
+    return (f"https://query1.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(symbol, safe='')}"
+            f"?interval=1d&period1={start}&period2={end}")
+
+
+def stooq_url(symbol, start, end):
+    return f"https://stooq.com/q/d/l/?s={urllib.parse.quote(symbol, safe='.')}&i=d&d1={start}&d2={end}"
+
+
+def http_fetch(url):
+    """An outside source's answer, or an exception. Only the User-Agent says who asks."""
+    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "application/json, text/csv"})
+    with urllib.request.urlopen(req, timeout=FETCH_TIMEOUT_S) as r:
+        body = r.read(FETCH_MAX + 1)
+    if len(body) > FETCH_MAX:
+        raise ValueError("answer too large")
+    return body
+
+
+def positive(value):
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and 0 < value < float("inf")
+
+
+def usd_rates(found):
+    """{CODE: units per US dollar}, three-letter codes with a usable number only."""
+    if not isinstance(found, dict):
+        raise ValueError("no rates")
+    rates = {k.upper(): float(v) for k, v in found.items()
+             if isinstance(k, str) and RATE_CODE.fullmatch(k) and positive(v)}
+    if len(rates) < 10 or rates.get("USD") != 1.0:
+        raise ValueError("too few rates")
+    return dict(sorted(rates.items()))
+
+
+def parse_currency_api(body):
+    """(day, rates) from a daily file of the currency-api package: {"date", "usd": {"aud": 1.53, ...}}."""
+    found = json.loads(body)
+    day = found.get("date") if isinstance(found, dict) else None
+    if not valid_day(day):
+        raise ValueError("no date")
+    return day, usd_rates(found.get("usd"))
+
+
+def parse_er_api(body):
+    """(day, rates) from open.er-api.com's latest rates against the dollar, the phone's old source."""
+    found = json.loads(body)
+    if not isinstance(found, dict) or found.get("result") != "success" or found.get("base_code") != "USD" \
+            or not positive(found.get("time_last_update_unix")):
+        raise ValueError("not an answer")
+    return utc_day(found["time_last_update_unix"]), usd_rates(found.get("rates"))
+
+
+def rates_folder(data=None):
+    return os.path.join(data or args.data, "rates")
+
+
+def rate_days(data=None):
+    """The days with rates kept, oldest first."""
+    global rate_list
+    folder = rates_folder(data)
+    try:
+        st = os.stat(folder)
+        stamp = (folder, st.st_ino, st.st_mtime_ns)
+    except OSError:
+        return []
+    with rates_lock:
+        if rate_list[0] == stamp:
+            return rate_list[1]
+    days = sorted(n[:-5] for n in os.listdir(folder) if n.endswith(".json") and DAY.fullmatch(n[:-5]))
+    with rates_lock:
+        rate_list = (stamp, days)
+    return days
+
+
+def read_rates(day, data=None, keep=True):
+    """{CODE: units per US dollar} on [day], as its file has them, or None."""
+    path = os.path.join(rates_folder(data), f"{day}.json")
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    stamp = (path, st.st_ino, st.st_mtime_ns, st.st_size)
+    with rates_lock:
+        hit = rate_files.get(day)
+        if hit and hit[0] == stamp:
+            return hit[1]
+    found = read_doc(path)
+    usd = found.get("usd") if isinstance(found, dict) else None
+    if not isinstance(usd, dict):
+        return None
+    usd = {k: v for k, v in usd.items() if positive(v)}
+    if keep:
+        with rates_lock:
+            rate_files[day] = (stamp, usd)
+            while len(rate_files) > 64:
+                del rate_files[next(iter(rate_files))]
+    return usd
+
+
+def rate_column(code, data=None):
+    """{day: units of [code] per US dollar} on every day kept. Read from the files once and kept
+    until a day's file is written, so a year's series reads two columns, not 365 files each time."""
+    days = rate_days(data)
+    with rates_lock:
+        stamp = rate_list[0]
+        hit = rate_columns.get(code)
+        if hit and hit[0] == stamp:
+            return hit[1]
+    column = {}
+    for day in days:
+        usd = read_rates(day, data, keep=False) or {}
+        if code in usd:
+            column[day] = usd[code]
+    with rates_lock:
+        rate_columns.pop(code, None)
+        rate_columns[code] = (stamp, column)
+        while len(rate_columns) > RATE_COLUMNS:
+            del rate_columns[next(iter(rate_columns))]
+    return column
+
+
+def rates_on(day, data=None):
+    """(the day the rates are of, its rates): [day]'s, or the nearest earlier day's. None before the first."""
+    days = rate_days(data)
+    at = bisect_right(days, day)
+    while at > 0:
+        found = read_rates(days[at - 1], data)
+        if found:
+            return days[at - 1], found
+        at -= 1
+    return None
+
+
+def rate_in(usd, code, base):
+    """One unit of [code] in [base], as the phone's CurrencyRate has it, or None."""
+    if code not in usd or base not in usd:
+        return None
+    return 1.0 if code == base else float(f"{usd[base] / usd[code]:.10g}")
+
+
+def keep_rates(data, day, source, rates):
+    """Writes a day's file. A day the phone's old source filled is taken over by the daily files,
+    never the other way."""
+    path = os.path.join(rates_folder(data), f"{day}.json")
+    held = read_doc(path)
+    if source == "er-api" and isinstance(held, dict) and held.get("source", "er-api") != "er-api":
+        return
+    write_json(path, {"date": day, "source": source, "usd": rates})
+
+
+def price_symbol(holding):
+    """(the symbol Yahoo Finance knows it by, whether it is a share), or None for a holding the
+    server doesn't price. A coin alone (BTC) is priced in the holding's currency (BTC-AUD)."""
+    if not isinstance(holding, dict) or holding.get("kind") not in PRICED_KINDS or isinstance(holding.get("kind"), bool):
+        return None
+    symbol = holding.get("symbol")
+    if not isinstance(symbol, str) or not SYMBOL.fullmatch(symbol):
+        return None
+    asked = symbol.upper()
+    if holding["kind"] == CRYPTO and "-" not in asked:
+        currency = holding.get("currency")
+        asked += "-" + (currency.upper() if isinstance(currency, str) and RATE_CODE.fullmatch(currency) else "USD")
+    return asked, holding["kind"] != CRYPTO
+
+
+def priced_holdings(data, today):
+    """{symbol as the holding has it: [asked symbol, share, first day wanted, archived only]} for one copy."""
+    lots = data.get("lots") if isinstance(data.get("lots"), list) else []
+    first = {}
+    for lot in lots:
+        if isinstance(lot, dict) and is_key_value(lot.get("holdingId")) and type(lot.get("epochDay")) is int:
+            first[lot["holdingId"]] = min(first.get(lot["holdingId"], lot["epochDay"]), lot["epochDay"])
+    wants = {}
+    holdings = data.get("holdings") if isinstance(data.get("holdings"), list) else []
+    for holding in holdings:
+        found = price_symbol(holding)
+        if not found:
+            continue
+        start = min(first.get(holding.get("id"), today - PRICE_DAYS_NEW), today)
+        archived = holding.get("archived") is True
+        held = wants.get(holding["symbol"])
+        if held:
+            held[2] = min(held[2], start)
+            held[3] = held[3] and archived
+        else:
+            wants[holding["symbol"]] = [found[0], found[1], start, archived]
+    return wants
+
+
+def parse_yahoo(body):
+    """{"currency", "days": {epoch day: close}} from Yahoo Finance's chart data, each day as the
+    exchange's own clock has it."""
+    found = json.loads(body)
+    result = ((found.get("chart") or {}).get("result") or [None])[0] if isinstance(found, dict) else None
+    if not isinstance(result, dict):
+        raise ValueError("no chart")
+    meta = result.get("meta") or {}
+    currency, offset = meta.get("currency"), meta.get("gmtoffset", 0)
+    divide = 1
+    if currency in MINOR_UNITS:
+        currency, divide = MINOR_UNITS[currency], 100
+    if not isinstance(currency, str) or not RATE_CODE.fullmatch(currency) or type(offset) is not int:
+        raise ValueError("no currency")
+    quote = (((result.get("indicators") or {}).get("quote") or [{}])[0] or {}).get("close") or []
+    days = {}
+    for t, close in zip(result.get("timestamp") or [], quote):
+        if positive(t) and positive(close):
+            days[(int(t) + offset) // 86400] = float(f"{close / divide:.8g}")
+    if not days:
+        raise ValueError("no prices")
+    return {"currency": currency.upper(), "days": days}
+
+
+def stooq_symbol(asked):
+    """(Stooq's name for a share, its currency), or None for a market Stooq isn't asked for."""
+    if any(c in asked for c in "^=-"):
+        return None
+    name, _, market = asked.rpartition(".") if "." in asked else (asked, "", "")
+    found = STOOQ_MARKETS.get(market)
+    return (f"{name.lower()}.{found[0]}", found[1]) if found and name else None
+
+
+def parse_stooq(body, currency):
+    """{"currency", "days"} from Stooq's daily CSV: Date,Open,High,Low,Close,Volume."""
+    lines = body.decode("utf-8", "replace").strip().splitlines()
+    head = [c.strip().lower() for c in lines[0].split(",")] if lines else []
+    if "date" not in head or "close" not in head:
+        raise ValueError("not a price list")
+    at, close = head.index("date"), head.index("close")
+    days = {}
+    for line in lines[1:]:
+        cells = line.split(",")
+        try:
+            day = date.fromisoformat(cells[at].strip()).toordinal() - EPOCH_ORDINAL
+            price = float(cells[close])
+        except (ValueError, IndexError):
+            continue
+        if positive(price):
+            days[day] = float(f"{price:.8g}")
+    if not days:
+        raise ValueError("no prices")
+    return {"currency": currency, "days": days}
+
+
+EPOCH_ORDINAL = date(1970, 1, 1).toordinal()
+
+
+def valid_day(text):
+    """A YYYY-MM-DD day as a date, or None."""
+    if not isinstance(text, str) or not DAY.fullmatch(text):
+        return None
+    try:
+        return date.fromisoformat(text)
+    except ValueError:
+        return None
+
+
+def epoch_day(day):
+    return date.fromisoformat(day).toordinal() - EPOCH_ORDINAL
+
+
+def day_of(epoch):
+    return date.fromordinal(epoch + EPOCH_ORDINAL).isoformat()
+
+
+def user_names(data):
+    folder = os.path.join(data, "users")
+    names = sorted(os.listdir(folder)) if os.path.isdir(folder) else []
+    return [n for n in names if USER_NAME.fullmatch(n) and os.path.isfile(os.path.join(folder, n, "state.json"))]
+
+
+class Daily:
+    """The daily job. step() is one look at the clock, run every DAILY_IDLE_S (BACKFILL_EVERY_S
+    while past days are left to fill) by start(); stop() ends it. [fetch] (url -> bytes, or an
+    exception), [clock] (unix seconds) and [sleep] are the outside world, for tests to stand in for."""
+
+    def __init__(self, data, fetch=http_fetch, clock=time.time, sleep=None):
+        self.data, self.fetch, self.clock = data, fetch, clock
+        self.stopping = threading.Event()
+        self.sleep = sleep or self.stopping.wait
+        self.last = {}  # source -> clock() of its last request
+        self.tried = set()  # past days asked for since start, found or not
+        self.rates_retry = 0
+        self.thread = None
+        self.state_path = os.path.join(data, "daily.json")
+        found = read_doc(self.state_path)
+        self.state = found if isinstance(found, dict) else {}
+        if not isinstance(self.state.get("failed"), dict):
+            self.state["failed"] = {}
+
+    def start(self):
+        self.thread = threading.Thread(target=self.run, name="xrnwal-daily", daemon=True)
+        self.thread.start()
+        return self
+
+    def stop(self):
+        self.stopping.set()
+        if self.thread:
+            self.thread.join(FETCH_TIMEOUT_S + 5)
+
+    def run(self):
+        while not self.stopping.is_set():
+            try:
+                busy = self.step()
+            except Exception as e:  # noqa: BLE001: the job carries on tomorrow, whatever went wrong
+                sys.stderr.write(f"daily job: {e!r}\n")
+                busy = False
+            self.stopping.wait(BACKFILL_EVERY_S if busy else DAILY_IDLE_S)
+
+    def save(self):
+        write_json(self.state_path, self.state)
+
+    def get(self, source, url):
+        """[url]'s answer, no sooner than FETCH_GAP_S after the last request to [source]."""
+        last = self.last.get(source)
+        if last is not None:
+            gap = FETCH_GAP_S - (self.clock() - last)
+            if 0 < gap <= FETCH_GAP_S:
+                self.sleep(gap)
+        if self.stopping.is_set():
+            raise OSError("stopping")
+        self.last[source] = self.clock()
+        return self.fetch(url)
+
+    def step(self):
+        """Today's rates and prices once each, and one past day's rates. True while past days are left."""
+        now = self.clock()
+        today = utc_day(now)
+        # Each marked done before it runs: one that fails part way waits for its next turn, rather
+        # than asking the sources again at every look.
+        if self.state.get("ratesDay") != today and now >= self.rates_retry:
+            self.rates_retry = now + RATES_RETRY_S
+            if self.latest_rates():
+                self.state["ratesDay"] = today
+                self.save()
+        with prices_due_lock:
+            due = set(prices_due)
+            prices_due.clear()
+        if self.state.get("pricesDay") != today:
+            self.state["pricesDay"] = today
+            self.save()
+            self.prices(today)
+        elif due:
+            self.prices(today, users=sorted(due), fill_only=True)
+        return self.past_rates(today)
+
+    def latest_rates(self):
+        for source, url, parse in (("cdn", cdn_url("latest"), parse_currency_api),
+                                   ("pages", pages_url("latest"), parse_currency_api),
+                                   ("er-api", ER_URL, parse_er_api)):
+            try:
+                day, rates = parse(self.get(source, url))
+            except Exception as e:  # noqa: BLE001: any failure tries the next source
+                sys.stderr.write(f"today's rates from {source}: {type(e).__name__}\n")
+                continue
+            keep_rates(self.data, day, source, rates)
+            return True
+        return False
+
+    def past_rates(self, today):
+        """Fills one past day without rates, the newest first; one no source has stays a gap."""
+        have = set(rate_days(self.data))
+        day = date.fromisoformat(today) - timedelta(days=1)
+        first = date.fromisoformat(RATES_FROM)
+        while day >= first and (day.isoformat() in have or day.isoformat() in self.tried):
+            day -= timedelta(days=1)
+        if day < first:
+            return False
+        wanted = day.isoformat()
+        self.tried.add(wanted)
+        for source, url in (("cdn", cdn_url(wanted)), ("pages", pages_url(wanted))):
+            try:
+                found, rates = parse_currency_api(self.get(source, url))
+            except Exception:  # noqa: BLE001: the other source, then a gap
+                continue
+            keep_rates(self.data, found if found <= wanted else wanted, source, rates)
+            break
+        return True
+
+    def prices(self, today, users=None, fill_only=False):
+        """Each wallet's priced holdings' closing prices, from the first lot's day (or the last few
+        days, once that is filled) to today, written into its copy. With [fill_only], only symbols
+        whose history isn't filled yet: for holdings added today."""
+        today_epoch = epoch_day(today)
+        plans = {}  # asked symbol -> {"share", "from", "wants": [(user, symbol, from)]}
+        known = {}  # user -> {symbol: {epoch day: (price, currency)}}
+        for user in users if users is not None else user_names(self.data):
+            with lock:
+                data = read_state(user).get("data")
+            if not isinstance(data, dict):
+                continue
+            held = {}
+            for row in data.get("prices") if isinstance(data.get("prices"), list) else []:
+                if isinstance(row, dict) and isinstance(row.get("symbol"), str) and type(row.get("epochDay")) is int:
+                    held.setdefault(row["symbol"], {})[row["epochDay"]] = (row.get("price"), row.get("currency"))
+            known[user] = held
+            for symbol, (asked, share, start, archived) in priced_holdings(data, today_epoch).items():
+                have = held.get(symbol)
+                filled = bool(have) and min(have) <= start + PRICE_FILL_SLACK
+                if filled and (archived or fill_only):
+                    continue
+                begin = max(start, max(have) - PRICE_REFETCH) if filled else start
+                plan = plans.setdefault(asked, {"share": share, "from": begin, "wants": []})
+                plan["from"] = min(plan["from"], begin)
+                plan["wants"].append((user, symbol, begin))
+        failed = self.state["failed"]
+        for asked in [a for a, d in failed.items() if d != today]:
+            del failed[asked]
+        writes = {}  # user -> [checked changes]
+        for asked, plan in sorted(plans.items()):
+            if self.stopping.is_set():
+                return
+            if failed.get(asked) == today:
+                continue
+            found = self.price_history(asked, plan["share"], plan["from"], today_epoch)
+            if found is None:
+                failed[asked] = today
+                self.save()
+                continue
+            at = now_ms()
+            for user, symbol, begin in plan["wants"]:
+                held = known[user].get(symbol, {})
+                for day, price in sorted(found["days"].items()):
+                    if begin <= day <= today_epoch and held.get(day) != (price, found["currency"]):
+                        row = {"symbol": symbol, "epochDay": day, "price": price, "currency": found["currency"]}
+                        writes.setdefault(user, []).append(("set", "prices", (symbol, day), row, True, at))
+        for user, changes in writes.items():
+            try:
+                apply_changes(user, None, None, changes, "server")
+            except Refused as e:
+                sys.stderr.write(f"{user}: prices not written: {e.reason}\n")
+
+    def price_history(self, asked, share, start, today):
+        """{"currency", "days"} for [asked] from [start] to [today], from Yahoo Finance, or Stooq for a
+        share Yahoo didn't answer for; None when neither did."""
+        try:
+            return parse_yahoo(self.get("yahoo", yahoo_url(asked, (start - 1) * 86400, (today + 1) * 86400)))
+        except Exception as e:  # noqa: BLE001: the next source, or tomorrow
+            sys.stderr.write(f"prices of {asked} from yahoo: {type(e).__name__}\n")
+        stooq = stooq_symbol(asked) if share else None
+        if stooq:
+            try:
+                return parse_stooq(self.get("stooq", stooq_url(stooq[0], day_of(start).replace("-", ""),
+                                                               day_of(today).replace("-", ""))), stooq[1])
+            except Exception as e:  # noqa: BLE001: tomorrow, then
+                sys.stderr.write(f"prices of {asked} from stooq: {type(e).__name__}\n")
+        return None
 
 
 # The request line and X-Forwarded-For come from the caller. Written to the log as they are, a
@@ -1847,7 +2373,7 @@ class Handler(BaseHTTPRequestHandler):
         path = self.route()
         if path == "/health":
             return self.send(200, "ok")
-        known = path in ("/state", "/photos", "/versions", "/changes")
+        known = path in ("/state", "/photos", "/versions", "/changes", "/rates", "/rates/series", "/prices")
         if not known and not path.startswith(("/photos/", "/versions/", "/api/")):
             return self.static(path)
         if path.startswith("/api/"):
@@ -1857,6 +2383,10 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path == "/changes":
             return self.get_changes(user)
+        if path in ("/rates", "/rates/series"):
+            return self.get_rates(user, path)
+        if path == "/prices":
+            return self.get_prices(user)
         if path == "/photos":
             folder = user_dir(user, "photos")
             names = sorted(n for n in os.listdir(folder) if PHOTO_NAME.fullmatch(n)) if os.path.isdir(folder) else []
@@ -1946,6 +2476,8 @@ class Handler(BaseHTTPRequestHandler):
             logged = log_whole_copy(user, cur, doc, doc["by"])
         self.send(200, '{"ok":true}', "application/json", doc_headers(doc))
         wake(user)
+        if touches_holdings(logged):
+            want_prices(user)
         prune_photos(user)
 
     def get_changes(self, user):
@@ -1981,6 +2513,77 @@ class Handler(BaseHTTPRequestHandler):
         if kind == "none":
             return self.send(204, headers=headers)
         self.send_json(200, {"version": cur["version"], "tag": cur["tag"], "changes": changes}, headers)
+
+    def span(self, q, default_days):
+        """The [from, to] days a request asks for, as dates (to: today, from: default_days before
+        it), or None once a 400 has been answered."""
+        to = valid_day(q.get("to") or utc_day(clock()))
+        start = valid_day(q.get("from")) if q.get("from") else to and to - timedelta(days=default_days)
+        if not to or not start or start > to or (to - start).days > SERIES_MAX_DAYS:
+            self.send(400, f"from and to must be days (YYYY-MM-DD), in order, at most {SERIES_MAX_DAYS} apart")
+            return None
+        return start, to
+
+    def get_rates(self, user, path):
+        """A day's exchange rates, or one currency's over a span of days, as one unit of each in the
+        base currency (the wallet's own unless base says another)."""
+        q = self.query()
+        base = q.get("base")
+        if base and not RATE_CODE.fullmatch(base):
+            return self.send(400, "base must be a currency code")
+        if not base:
+            with lock:
+                base = head(user)["base"]
+        base = base.upper()
+        if path == "/rates/series":
+            code = q.get("code", "")
+            if not RATE_CODE.fullmatch(code):
+                return self.send(400, "code must be a currency code")
+            span = self.span(q, 365)
+            if not span:
+                return
+            start, to = (d.isoformat() for d in span)
+            code = code.upper()
+            ones, bases = rate_column(code), rate_column(base)
+            points = []
+            for day in rate_days():
+                if start <= day <= to and day in ones and day in bases:
+                    rate = rate_in({code: ones[day], base: bases[day]}, code, base)
+                    points.append({"day": day, "rate": rate})
+            return self.send_json(200, {"code": code, "base": base, "from": start, "to": to, "rates": points})
+        day = valid_day(q.get("day") or utc_day(clock()))
+        codes = [c.strip().upper() for c in q.get("codes", "").split(",") if c.strip()]
+        if not day or len(codes) > 500 or not all(RATE_CODE.fullmatch(c) for c in codes):
+            return self.send(400, "day must be YYYY-MM-DD and codes currency codes, comma separated")
+        found = rates_on(day.isoformat())
+        if not found or base not in found[1]:
+            return self.send_json(404, {"error": f"no rates for {base} kept on or before that day"})
+        rates = {}
+        for code in codes or found[1]:
+            rate = rate_in(found[1], code, base)
+            if rate is not None:
+                rates[code] = rate
+        self.send_json(200, {"day": day.isoformat(), "from": found[0], "base": base, "rates": rates})
+
+    def get_prices(self, user):
+        """The closing prices this wallet's copy holds for one symbol, over a span of days."""
+        q = self.query()
+        symbol = q.get("symbol", "")
+        if not SYMBOL.fullmatch(symbol):
+            return self.send(400, "symbol must be a symbol such as VAS.AX or BTC-AUD")
+        span = self.span(q, 365)
+        if not span:
+            return
+        start, to = (d.toordinal() - EPOCH_ORDINAL for d in span)
+        with lock:
+            data = read_state(user).get("data")
+        rows = (data or {}).get("prices") if isinstance(data, dict) else None
+        found = sorted((r for r in rows if isinstance(r, dict) and r.get("symbol") == symbol
+                        and type(r.get("epochDay")) is int and start <= r["epochDay"] <= to)
+                       if isinstance(rows, list) else (), key=lambda r: r["epochDay"])
+        self.send_json(200, {"symbol": symbol, "prices": [
+            {"day": day_of(r["epochDay"]), "epochDay": r["epochDay"], "price": r.get("price"),
+             "currency": r.get("currency")} for r in found]})
 
     def post_changes(self, user):
         length = self.length(MAX_BODY)
@@ -2127,12 +2730,16 @@ def main(argv=None):
     p.add_argument("--users", required=True, help="htpasswd file with bcrypt hashes")
     p.add_argument("--web", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "web"),
                    help="the laptop page's folder")
+    p.add_argument("--no-fetch", action="store_true",
+                   help="fetch no exchange rates or prices from outside sources")
     args = p.parse_args(argv)
     args.data = os.path.expanduser(args.data)
     args.users = os.path.expanduser(args.users)
     args.web = os.path.abspath(os.path.expanduser(args.web))
     session_key = load_session_key()
     srv = Server((args.host, args.port), Handler)
+    if not args.no_fetch:
+        Daily(args.data).start()
     sys.stderr.write(f"xrnwal-sync on http://{args.host}:{args.port}, data in {args.data}\n")
     srv.serve_forever()
 

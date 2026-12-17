@@ -23,8 +23,10 @@ import time
 import unittest
 import unittest.mock
 import urllib.error
+import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
+from datetime import date, timedelta
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 spec = importlib.util.spec_from_file_location("xrnwal_sync", os.path.join(HERE, "xrnwal-sync.py"))
@@ -113,6 +115,10 @@ class ServerCase(unittest.TestCase):
         srv.auth_cache.clear()
         srv.logs.clear()
         srv.heads.clear()
+        srv.prices_due.clear()
+        srv.rate_files.clear()
+        srv.rate_list = (None, [])
+        srv.rate_columns.clear()
         srv.clock = time.time
         self.addCleanup(setattr, srv, "clock", time.time)
         self.httpd = srv.Server(("127.0.0.1", 0), srv.Handler)
@@ -2046,6 +2052,531 @@ class SimDevice:
             elif "table" in change:
                 record(now, change["table"], tuple_key(change), change["set"])
         self.version, self.tag, self.pending = int(headers["ETag"].strip('"')), headers["X-Tag"], []
+
+# Made-up rates against the dollar, in the currency files' shape: lower-case codes, a few that aren't
+# currencies, and one with no usable number.
+USD_FILE = {"$myro": 7.1, "1inch": 1.8, "aud": 1.5, "btc": 0.0000125, "eur": 0.9, "jpy": 150.0, "usd": 1, "vnd": 25000.0,
+            "gbp": 0.8, "nzd": 1.6, "cad": 1.35, "chf": 0.88, "sgd": 1.3, "hkd": 7.8, "zero": 0, "thb": -1}
+
+
+def currency_file(day, scale=1.0):
+    return json.dumps({"date": day, "usd": {k: (v * scale if k not in ("usd", "$myro") else v) for k, v in USD_FILE.items()}}).encode()
+
+
+def er_file(when, scale=1.0):
+    return json.dumps({"result": "success", "base_code": "USD", "time_last_update_unix": when,
+                       "rates": {k.upper(): v * scale for k, v in USD_FILE.items() if len(k) == 3 and k != "usd"} | {"USD": 1}}).encode()
+
+
+def chart(currency, closes, offset=36000):
+    """Yahoo Finance's chart data for {epoch day: close}, each at 10:00 on the exchange's clock, with a
+    row of no close as it sends for a day still trading."""
+    days = sorted(closes)
+    stamps = [d * 86400 - offset + 36000 for d in days] + [days[-1] * 86400 - offset + 40000]
+    values = [closes[d] for d in days] + [None]
+    return json.dumps({"chart": {"result": [{"meta": {"currency": currency, "symbol": "X", "gmtoffset": offset},
+                                             "timestamp": stamps, "indicators": {"quote": [{"close": values}]}}],
+                                 "error": None}}).encode()
+
+
+class World:
+    """The outside world the daily job sees: a clock, a sleep that moves it, and the sources' answers."""
+
+    def __init__(self, day, hour=6):
+        self.now = datetime_of(day) - 12 * 3600 + hour * 3600
+        self.pages = {}  # url -> answer
+        self.markets = {}  # Yahoo symbol -> (currency, {epoch day: close})
+        self.stooq = {}  # Stooq symbol -> CSV
+        self.asked = []  # (when, url)
+
+    def clock(self):
+        return self.now
+
+    def sleep(self, seconds):
+        self.now += seconds
+
+    def fetch(self, url):
+        self.asked.append((self.now, url))
+        if url.startswith("https://query1.finance.yahoo.com/v8/finance/chart/"):
+            path, _, query = url.partition("?")
+            symbol = urllib.parse.unquote(path.rsplit("/", 1)[1])
+            q = dict(urllib.parse.parse_qsl(query))
+            if symbol not in self.markets:
+                raise urllib.error.HTTPError(url, 404, "Not Found", {}, None)
+            currency, closes = self.markets[symbol]
+            first, last = int(q["period1"]) // 86400, int(q["period2"]) // 86400
+            return chart(currency, {d: p for d, p in closes.items() if first <= d <= last})
+        if url.startswith("https://stooq.com/"):
+            q = dict(urllib.parse.parse_qsl(url.partition("?")[2]))
+            if q.get("s") in self.stooq:
+                return self.stooq[q["s"]]
+            return b"<!DOCTYPE html><html><body>This site requires JavaScript</body></html>"
+        found = self.pages.get(url)
+        if found is None:
+            raise OSError("no answer")
+        return found
+
+    def urls(self, start=""):
+        return [u for _, u in self.asked if u.startswith(start)]
+
+
+def epoch(day):
+    return srv.epoch_day(day)
+
+
+class DailyTest(ServerCase):
+    """The daily job: each day's exchange rates and the holdings' prices, and what serves them."""
+
+    def setUp(self):
+        super().setUp()
+        self.world = World("2026-12-17")
+        srv.clock = self.world.clock
+
+    def job(self):
+        return srv.Daily(self.data, fetch=self.world.fetch, clock=self.world.clock, sleep=self.world.sleep)
+
+    def rates_file(self, day):
+        with open(os.path.join(self.data, "rates", f"{day}.json")) as f:
+            return json.load(f)
+
+    def test_the_days_rates_come_from_the_daily_currency_files(self):
+        self.world.pages[srv.cdn_url("latest")] = currency_file("2026-12-16")
+        job = self.job()
+        with unittest.mock.patch.object(srv, "RATES_FROM", "2026-12-16"):
+            job.step()
+            kept = self.rates_file("2026-12-16")
+            self.assertEqual(("2026-12-16", "cdn"), (kept["date"], kept["source"]))
+            # Three-letter codes with a usable number, as currency codes.
+            self.assertEqual({"AUD": 1.5, "BTC": 0.0000125, "CAD": 1.35, "CHF": 0.88, "EUR": 0.9, "GBP": 0.8, "HKD": 7.8,
+                              "JPY": 150.0, "NZD": 1.6, "SGD": 1.3, "USD": 1.0, "VND": 25000.0}, kept["usd"])
+            # Once a day: the next looks ask nothing more.
+            self.world.now += 3600
+            job.step()
+            self.assertEqual([srv.cdn_url("latest")], self.world.urls())
+            self.world.now += 86400
+            job.step()
+            self.assertEqual(2, self.world.urls().count(srv.cdn_url("latest")))
+
+    def test_the_other_host_then_the_phones_old_source_stand_in(self):
+        job = self.job()
+        self.world.pages[srv.pages_url("latest")] = currency_file("2026-12-16")
+        with unittest.mock.patch.object(srv, "RATES_FROM", "2026-12-17"), \
+                unittest.mock.patch("sys.stderr", new_callable=io.StringIO):
+            job.step()
+            self.assertEqual("pages", self.rates_file("2026-12-16")["source"])
+            del self.world.pages[srv.pages_url("latest")]
+            self.world.pages[srv.ER_URL] = er_file(datetime_of("2026-12-18") - 3600 * 11, scale=2)
+            self.world.now += 86400
+            job.step()
+            self.assertEqual(("er-api", 3.0), (self.rates_file("2026-12-18")["source"], self.rates_file("2026-12-18")["usd"]["AUD"]))
+            # A day the old source filled is taken over by the daily files, never the other way.
+            self.world.pages[srv.cdn_url("latest")] = currency_file("2026-12-18")
+            self.world.now += 86400
+            job.step()
+            self.assertEqual(("cdn", 1.5), (self.rates_file("2026-12-18")["source"], self.rates_file("2026-12-18")["usd"]["AUD"]))
+            srv.keep_rates(self.data, "2026-12-18", "er-api", {"USD": 1.0, "AUD": 9.0})
+            self.assertEqual("cdn", self.rates_file("2026-12-18")["source"])
+
+    def test_with_every_source_down_the_rates_are_asked_again_an_hour_later(self):
+        job = self.job()
+        with unittest.mock.patch.object(srv, "RATES_FROM", "2026-12-17"), \
+                unittest.mock.patch("sys.stderr", new_callable=io.StringIO):
+            job.step()
+            self.assertEqual([srv.cdn_url("latest"), srv.pages_url("latest"), srv.ER_URL], self.world.urls())
+            self.world.now += 1800
+            job.step()
+            self.assertEqual(3, len(self.world.urls()))
+            self.world.now += 1900
+            self.world.pages[srv.cdn_url("latest")] = currency_file("2026-12-16")
+            job.step()
+            self.assertEqual(4, len(self.world.urls()))
+            self.assertTrue(os.path.exists(os.path.join(self.data, "rates", "2026-12-16.json")))
+
+    def test_past_days_are_filled_a_day_at_a_time_newest_first_and_a_gap_stays_a_gap(self):
+        for day in ("2026-12-16", "2026-12-14", "2026-12-12"):
+            self.world.pages[srv.cdn_url(day)] = currency_file(day)
+        self.world.pages[srv.pages_url("2026-12-15")] = currency_file("2026-12-15")
+        job = self.job()
+        with unittest.mock.patch.object(srv, "RATES_FROM", "2026-12-12"), \
+                unittest.mock.patch("sys.stderr", new_callable=io.StringIO):
+            more = [job.step() for _ in range(6)]
+        self.assertEqual([True] * 5 + [False], more)
+        past = [u for u in self.world.urls() if "latest" not in u and u != srv.ER_URL]
+        self.assertEqual([srv.cdn_url("2026-12-16"), srv.cdn_url("2026-12-15"), srv.pages_url("2026-12-15"),
+                          srv.cdn_url("2026-12-14"), srv.cdn_url("2026-12-13"), srv.pages_url("2026-12-13"),
+                          srv.cdn_url("2026-12-12")], past)
+        self.assertEqual(["2026-12-12", "2026-12-14", "2026-12-15", "2026-12-16"], srv.rate_days(self.data))
+
+    def test_no_source_is_asked_more_than_once_a_second(self):
+        for n in range(1, 9):
+            day = (date(2026, 12, 17) - timedelta(days=n)).isoformat()
+            self.world.pages[srv.cdn_url(day)] = currency_file(day)
+        job = self.job()
+        with unittest.mock.patch.object(srv, "RATES_FROM", "2026-12-01"), \
+                unittest.mock.patch("sys.stderr", new_callable=io.StringIO):
+            for _ in range(20):
+                job.step()
+        by_host = {}
+        for when, url in self.world.asked:
+            by_host.setdefault(urllib.parse.urlsplit(url).hostname.split(".", 1)[-1], []).append(when)
+        for host, times in by_host.items():
+            self.assertTrue(all(b - a >= srv.FETCH_GAP_S for a, b in zip(times, times[1:])), host)
+        self.assertGreater(len(by_host["jsdelivr.net"]), 10)
+
+    def test_the_job_runs_on_its_own_and_stops(self):
+        job = srv.Daily(self.data, fetch=self.world.fetch, clock=self.world.clock)
+        with unittest.mock.patch.object(srv, "RATES_FROM", "2026-12-17"), \
+                unittest.mock.patch("sys.stderr", new_callable=io.StringIO):
+            job.start()
+            for _ in range(200):
+                if self.world.asked:
+                    break
+                time.sleep(0.01)
+            began = time.monotonic()
+            job.stop()
+        self.assertFalse(job.thread.is_alive())
+        self.assertLess(time.monotonic() - began, 2)
+        self.assertIn(srv.cdn_url("latest"), self.world.urls())
+
+    def test_a_fault_in_one_look_doesnt_end_the_job(self):
+        job = srv.Daily(self.data, fetch=self.world.fetch, clock=self.world.clock)
+        looks = []
+
+        def step():
+            looks.append(1)
+            raise RuntimeError("made up")
+
+        job.step = step
+        with unittest.mock.patch.multiple(srv, DAILY_IDLE_S=0.01, BACKFILL_EVERY_S=0.01), \
+                unittest.mock.patch("sys.stderr", new_callable=io.StringIO) as log:
+            job.start()
+            for _ in range(200):
+                if len(looks) >= 3:
+                    break
+                time.sleep(0.01)
+            job.stop()
+        self.assertGreaterEqual(len(looks), 3)
+        self.assertIn("RuntimeError", log.getvalue())
+
+    def test_the_server_starts_the_job_unless_told_not_to(self):
+        started = []
+
+        class Fake:
+            def __init__(self, *a, **kw):
+                pass
+
+            def serve_forever(self):
+                pass
+
+        def job(data):
+            return type("Job", (), {"start": lambda _: started.append(data)})()
+
+        before = os.umask(0o022)
+        try:
+            with unittest.mock.patch.object(srv, "Server", Fake), unittest.mock.patch.object(srv, "Daily", job), \
+                    unittest.mock.patch("sys.stderr", new_callable=io.StringIO):
+                srv.main(["--data", self.data, "--users", srv.args.users, "--web", self.web, "--no-fetch"])
+                self.assertEqual([], started)
+                srv.main(["--data", self.data, "--users", srv.args.users, "--web", self.web])
+                self.assertEqual([self.data], started)
+        finally:
+            os.umask(before)
+            srv.args = type("Args", (), {"data": self.data, "users": os.path.join(self.tmp.name, "users"), "web": self.web})()
+
+    def keep(self, day, scale=1.0):
+        srv.keep_rates(self.data, day, "cdn", srv.parse_currency_api(currency_file(day, scale))[1])
+
+    def test_a_days_rates_are_one_unit_of_each_in_the_wallets_base_currency(self):
+        self.put(wallet(), '"0"')
+        self.keep("2026-12-10")
+        self.keep("2026-12-12", scale=1.1)
+        status, body, _ = self.call("GET", "/rates?day=2026-12-11&codes=USD,EUR,AUD,XYZ")
+        self.assertEqual(200, status)
+        self.assertEqual({"day": "2026-12-11", "from": "2026-12-10", "base": "AUD",
+                          "rates": {"USD": 1.5, "EUR": 1.666666667, "AUD": 1.0}}, json.loads(body))
+        status, body, _ = self.call("GET", "/rates?day=2026-12-12&base=usd&codes=vnd,AUD")
+        self.assertEqual({"day": "2026-12-12", "from": "2026-12-12", "base": "USD",
+                          "rates": {"VND": 3.636363636e-05, "AUD": 0.6060606061}}, json.loads(body))
+        # Every code without codes, today's (the nearest earlier) without a day.
+        status, body, _ = self.call("GET", "/rates")
+        found = json.loads(body)
+        self.assertEqual(("2026-12-17", "2026-12-12", 12), (found["day"], found["from"], len(found["rates"])))
+        # A wallet in another base gets its own.
+        doc = wallet()
+        doc["settings"] = json.dumps({"baseCurrency": "VND"})
+        self.put(doc, '"1"')
+        self.assertEqual({"USD": 25000.0}, json.loads(self.call("GET", "/rates?day=2026-12-10&codes=USD")[1])["rates"])
+
+    def test_rates_before_the_first_day_or_asked_wrong_are_refused(self):
+        self.keep("2026-12-10")
+        self.assertEqual(404, self.call("GET", "/rates?day=2026-12-09")[0])  # no copy: the phone's default, AUD
+        self.assertEqual(404, self.call("GET", "/rates?day=2026-12-10&base=XYZ")[0])
+        for query in ("day=2026-13-01", "day=yesterday", "codes=US", "codes=USD,../x", "base=dollars",
+                      "day=2026-12-10&codes=" + ",".join(["USD"] * 501)):
+            self.assertEqual(400, self.call("GET", f"/rates?{query}")[0], query)
+        for path in ("/rates", "/rates/series?code=USD", "/prices?symbol=VAS.AX"):
+            self.assertEqual(401, self.call("GET", path, password=None)[0], path)
+
+    def test_a_currency_over_a_span_of_days(self):
+        self.put(wallet(), '"0"')
+        for n, day in enumerate(("2026-01-10", "2026-06-01", "2026-12-01", "2026-12-15")):
+            self.keep(day, scale=1 + n / 10)
+        status, body, _ = self.call("GET", "/rates/series?code=EUR&from=2026-06-01&to=2026-12-14")
+        self.assertEqual({"code": "EUR", "base": "AUD", "from": "2026-06-01", "to": "2026-12-14",
+                          "rates": [{"day": "2026-06-01", "rate": 1.666666667}, {"day": "2026-12-01", "rate": 1.666666667}]},
+                         json.loads(body))
+        # The last year by default; in another base.
+        found = json.loads(self.call("GET", "/rates/series?code=aud&base=USD")[1])
+        self.assertEqual(("2025-12-17", "2026-12-17"), (found["from"], found["to"]))
+        self.assertEqual([("2026-01-10", 0.6666666667), ("2026-06-01", 0.6060606061), ("2026-12-01", 0.5555555556),
+                          ("2026-12-15", 0.5128205128)], [(p["day"], p["rate"]) for p in found["rates"]])
+        for query in ("", "?code=EU", "?code=EUR&from=2026-12-02&to=2026-12-01", "?code=EUR&from=2000-01-01&to=2026-12-01"):
+            self.assertEqual(400, self.call("GET", "/rates/series" + query)[0], query)
+
+    def test_a_series_reads_the_days_files_once_until_another_day_is_kept(self):
+        # Read file by file, a year's series of each currency on the Currencies page read 365
+        # files a currency, each time it was asked.
+        self.put(wallet(), '"0"')
+        for n in range(30):
+            self.keep((date(2026, 11, 1) + timedelta(days=n)).isoformat())
+        reads = []
+        real = srv.read_doc
+
+        def counted(path):
+            reads.append(path)
+            return real(path)
+
+        with unittest.mock.patch.object(srv, "read_doc", counted):
+            first = json.loads(self.call("GET", "/rates/series?code=EUR")[1])
+            self.assertEqual(60, len(reads))  # the EUR column and the AUD one
+            for code in ("EUR", "USD"):
+                self.call("GET", f"/rates/series?code={code}")
+            self.assertEqual(90, len(reads))
+            self.keep("2026-12-01", scale=2)
+            again = json.loads(self.call("GET", "/rates/series?code=EUR")[1])
+        self.assertEqual((30, 31, 1.666666667), (len(first["rates"]), len(again["rates"]), again["rates"][-1]["rate"]))
+
+    def holdings_wallet(self):
+        doc = wallet()
+        doc["version"] = 4
+        doc["holdings"] = [
+            {"id": 1, "name": "Index fund", "kind": 0, "symbol": "VAS.AX", "currency": "AUD", "includeInTotal": True,
+             "archived": False, "sort": 0, "note": ""},
+            {"id": 2, "name": "Coins", "kind": 1, "symbol": "BTC", "currency": "AUD", "includeInTotal": True,
+             "archived": False, "sort": 1, "note": ""},
+            {"id": 3, "name": "Flat", "kind": 3, "symbol": "", "currency": "AUD", "includeInTotal": True,
+             "archived": False, "sort": 2, "note": ""},
+            {"id": 4, "name": "Typo", "kind": 0, "symbol": "VAS AX; rm", "currency": "AUD", "includeInTotal": True,
+             "archived": False, "sort": 3, "note": ""},
+        ]
+        doc["lots"] = [{"id": 1, "holdingId": 1, "epochDay": epoch("2026-12-07"), "units": 10.0, "cents": 100000, "billId": None},
+                       {"id": 2, "holdingId": 1, "epochDay": epoch("2026-12-10"), "units": 5.0, "cents": 51000, "billId": None}]
+        doc["prices"] = []
+        return doc
+
+    def market(self):
+        today = epoch("2026-12-17")
+        self.world.markets["VAS.AX"] = ("AUD", {d: 100 + (d - today) / 10 for d in range(today - 400, today + 1)
+                                                if (d + 4) % 7 not in (6, 0)})  # no Saturdays or Sundays
+        self.world.markets["BTC-AUD"] = ("AUD", {d: 70000.0 + d - today for d in range(today - 400, today + 1)})
+
+    def prices_in(self, user="owner"):
+        doc = json.loads(self.call("GET", "/state", user=user)[1])
+        return {(r["symbol"], srv.day_of(r["epochDay"])): (r["price"], r["currency"]) for r in doc.get("prices", [])}
+
+    def test_each_wallets_holdings_get_their_closing_prices_in_its_copy(self):
+        self.put(self.holdings_wallet(), '"0"')
+        self.market()
+        job = self.job()
+        with unittest.mock.patch.object(srv, "RATES_FROM", "2026-12-17"), \
+                unittest.mock.patch("sys.stderr", new_callable=io.StringIO):
+            with ThreadPoolExecutor(1) as pool:
+                heard = pool.submit(self.call, "GET", "/changes?after=1&wait=10")
+                time.sleep(0.2)
+                job.step()
+                status, body, _ = heard.result()
+        prices = self.prices_in()
+        # The fund from its first lot's day, the trading days only; the coin, every day of the last 30.
+        self.assertEqual(["2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11", "2026-12-14",
+                          "2026-12-15", "2026-12-16", "2026-12-17"], sorted(d for s, d in prices if s == "VAS.AX"))
+        self.assertEqual((99.0, "AUD"), prices[("VAS.AX", "2026-12-07")])
+        self.assertEqual(31, len([d for s, d in prices if s == "BTC"]))
+        self.assertEqual((70000.0, "AUD"), prices[("BTC", "2026-12-17")])
+        # Rows in the phone's order, a change the devices listening hear of, made by "server".
+        doc = self.copy_doc()
+        self.assertEqual(sorted((r["symbol"], r["epochDay"]) for r in doc["prices"]),
+                         [(r["symbol"], r["epochDay"]) for r in doc["prices"]])
+        self.assertEqual({"symbol": "VAS.AX", "epochDay": epoch("2026-12-07"), "price": 99.0, "currency": "AUD"},
+                         next(r for r in doc["prices"] if r["symbol"] == "VAS.AX"))
+        self.assertEqual(200, status)
+        self.assertEqual({"server"}, {c["by"] for c in json.loads(body)["changes"]})
+        # Asked of Yahoo Finance only, once a symbol, and nothing for the flat or the typo.
+        yahoo = self.world.urls("https://query1.finance.yahoo.com/")
+        self.assertEqual(["BTC-AUD", "VAS.AX"], [urllib.parse.unquote(u.split("/chart/")[1].split("?")[0]) for u in yahoo])
+        self.assertIn(f"period1={(epoch('2026-12-07') - 1) * 86400}", yahoo[1])
+        self.assertEqual([], self.world.urls("https://stooq.com/"))
+
+    def copy_doc(self, user="owner"):
+        return json.loads(self.call("GET", "/state", user=user)[1])
+
+    def test_the_next_day_only_the_last_few_days_are_asked_again(self):
+        self.put(self.holdings_wallet(), '"0"')
+        self.market()
+        job = self.job()
+        with unittest.mock.patch.object(srv, "RATES_FROM", "2026-12-17"), \
+                unittest.mock.patch("sys.stderr", new_callable=io.StringIO):
+            job.step()
+            version = int(self.call("GET", "/state")[2]["ETag"].strip('"'))
+            self.world.asked.clear()
+            self.world.now += 86400
+            today = epoch("2026-12-18")
+            self.world.markets["VAS.AX"][1][today] = 101.5
+            self.world.markets["VAS.AX"][1][today - 1] = 100.25  # yesterday's close, settled after the look
+            self.world.markets["BTC-AUD"][1][today] = 70500.0
+            job.step()
+        yahoo = self.world.urls("https://query1.finance.yahoo.com/v8/finance/chart/VAS.AX")
+        self.assertEqual(1, len(yahoo))
+        self.assertIn(f"period1={(epoch('2026-12-17') - srv.PRICE_REFETCH - 1) * 86400}", yahoo[0])
+        prices = self.prices_in()
+        self.assertEqual(((101.5, "AUD"), (100.25, "AUD")), (prices[("VAS.AX", "2026-12-18")], prices[("VAS.AX", "2026-12-17")]))
+        _, heard, _ = self.call("GET", f"/changes?after={version}")
+        changed = [(c["id"]["symbol"], srv.day_of(c["id"]["epochDay"])) for c in json.loads(heard)["changes"]]
+        self.assertEqual({("VAS.AX", "2026-12-17"), ("VAS.AX", "2026-12-18"), ("BTC", "2026-12-18")}, set(changed))
+
+    def test_a_symbol_no_source_knows_is_asked_again_the_next_day_not_before(self):
+        doc = self.holdings_wallet()
+        doc["holdings"][0]["symbol"] = "NOPE.AX"
+        doc["holdings"][1]["symbol"] = "AAPL"
+        doc["holdings"][1]["kind"] = 0
+        self.put(doc, '"0"')
+        job = self.job()
+        with unittest.mock.patch.object(srv, "RATES_FROM", "2026-12-17"), \
+                unittest.mock.patch("sys.stderr", new_callable=io.StringIO):
+            job.step()
+            # A share Yahoo didn't answer for is asked of Stooq, which today answers scripts with a page.
+            self.assertEqual(["https://stooq.com/q/d/l/?s=aapl.us&i=d&d1=20261117&d2=20261217"], self.world.urls("https://stooq.com/"))
+            prices = ("https://query1.finance.yahoo.com/", "https://stooq.com/")
+            asked = len([u for u in self.world.urls() if u.startswith(prices)])
+            # Holdings changed the same day: still not asked again, also after a restart.
+            srv.want_prices("owner")
+            job.step()
+            self.job().step()
+            self.assertEqual(asked, len([u for u in self.world.urls() if u.startswith(prices)]))
+            self.world.now += 86400
+            job.step()
+        self.assertEqual(2, len(self.world.urls("https://query1.finance.yahoo.com/v8/finance/chart/NOPE.AX")))
+        self.assertEqual({}, self.prices_in())
+
+    def test_a_run_that_fails_part_way_waits_for_the_next_day(self):
+        # Marked done only after it ran, a run that broke was run again at every look, a minute
+        # apart, asking Yahoo for every symbol each time.
+        self.put(self.holdings_wallet(), '"0"')
+        self.market()
+        job = self.job()
+        with unittest.mock.patch.object(srv, "RATES_FROM", "2026-12-17"), \
+                unittest.mock.patch.object(srv, "apply_changes", side_effect=OSError("disk full")):
+            with self.assertRaises(OSError):
+                job.step()
+            asked = len(self.world.urls("https://query1.finance.yahoo.com/"))
+            self.world.now += 60
+            job.step()
+        self.assertEqual(asked, len(self.world.urls("https://query1.finance.yahoo.com/")))
+
+    def test_stooq_stands_in_for_a_share_yahoo_doesnt_answer_for(self):
+        doc = self.holdings_wallet()
+        doc["holdings"] = [dict(doc["holdings"][0], symbol="AAPL", currency="USD")]
+        self.put(doc, '"0"')
+        self.world.stooq["aapl.us"] = (b"Date,Open,High,Low,Close,Volume\n2026-12-15,1,1,1,190.5,10\n"
+                                       b"2026-12-16,1,1,1,191.25,10\nnot,a,row\n2026-12-17,1,1,1,,10\n")
+        with unittest.mock.patch.object(srv, "RATES_FROM", "2026-12-17"), \
+                unittest.mock.patch("sys.stderr", new_callable=io.StringIO):
+            self.job().step()
+        self.assertEqual({("AAPL", "2026-12-15"): (190.5, "USD"), ("AAPL", "2026-12-16"): (191.25, "USD")}, self.prices_in())
+
+    def test_a_holding_added_today_gets_its_prices_today_without_asking_for_the_rest_again(self):
+        self.put(self.holdings_wallet(), '"0"')
+        self.market()
+        self.world.markets["ETH-AUD"] = ("AUD", {epoch("2026-12-17"): 4000.0})
+        job = self.job()
+        with unittest.mock.patch.object(srv, "RATES_FROM", "2026-12-17"), \
+                unittest.mock.patch("sys.stderr", new_callable=io.StringIO):
+            job.step()
+            self.world.asked.clear()
+            version = int(self.call("GET", "/state")[2]["ETag"].strip('"'))
+            status, _, _ = self.call("POST", "/changes", {"base": version, "changes": [
+                {"table": "holdings", "id": 9, "new": True, "set": {"name": "Ether", "kind": 1, "symbol": "ETH",
+                                                                     "currency": "AUD", "archived": False}}]})
+            self.assertEqual(200, status)
+            self.world.now += 60
+            job.step()
+        self.assertEqual(["ETH-AUD"], [urllib.parse.unquote(u.split("/chart/")[1].split("?")[0])
+                                       for u in self.world.urls("https://query1.finance.yahoo.com/")])
+        self.assertEqual((4000.0, "AUD"), self.prices_in()[("ETH", "2026-12-17")])
+
+    def test_an_archived_holding_is_filled_once_and_then_left(self):
+        doc = self.holdings_wallet()
+        doc["holdings"] = [dict(doc["holdings"][0], archived=True)]
+        self.put(doc, '"0"')
+        self.market()
+        job = self.job()
+        with unittest.mock.patch.object(srv, "RATES_FROM", "2026-12-17"), \
+                unittest.mock.patch("sys.stderr", new_callable=io.StringIO):
+            job.step()
+            self.world.now += 86400
+            job.step()
+        self.assertEqual(1, len(self.world.urls("https://query1.finance.yahoo.com/")))
+        self.assertIn(("VAS.AX", "2026-12-07"), self.prices_in())
+
+    def test_prices_in_hundredths_are_kept_in_the_currency_itself(self):
+        found = srv.parse_yahoo(chart("GBp", {20000: 1234.5}, offset=0))
+        self.assertEqual({"currency": "GBP", "days": {20000: 12.345}}, found)
+        found = srv.parse_yahoo(chart("AUD", {20000: 109.95999908447266}))
+        self.assertEqual({20000: 109.96}, found["days"])
+        for bad in (b'{"chart":{"result":null,"error":{"code":"Not Found"}}}', b"[]", b"<html>",
+                    chart("A$", {20000: 1.0}), json.dumps({"chart": {"result": [{"meta": {"currency": "AUD"},
+                                                                                "timestamp": [1], "indicators": {"quote": [{"close": [None]}]}}]}}).encode()):
+            with self.assertRaises((ValueError, KeyError, TypeError, AttributeError, IndexError)):
+                srv.parse_yahoo(bad)
+
+    def test_the_rate_answers_are_read_as_their_sources_write_them(self):
+        self.assertEqual("2024-03-02", srv.parse_currency_api(currency_file("2024-03-02"))[0])
+        day, rates = srv.parse_er_api(er_file(datetime_of("2026-12-17") - 3600 * 11))
+        self.assertEqual(("2026-12-17", 1.5, 1.0), (day, rates["AUD"], rates["USD"]))
+        for bad in (b"{}", b'{"date": "2024-03-02", "usd": {"aud": 1.5}}', b'{"date": "soon", "usd": {}}',
+                    currency_file("2024-13-45"),
+                    json.dumps({"date": "2024-03-02", "usd": {k: 2 for k in USD_FILE}}).encode()):
+            with self.assertRaises(ValueError):
+                srv.parse_currency_api(bad)
+        with self.assertRaises(ValueError):
+            srv.parse_er_api(b'{"result": "error", "error-type": "quota-reached"}')
+
+    def test_only_symbols_written_as_symbols_are_asked_for(self):
+        for symbol, kind, currency, asked in (("VAS.AX", 0, "AUD", ("VAS.AX", True)), ("btc", 1, "aud", ("BTC-AUD", False)),
+                                              ("BTC-USD", 1, "AUD", ("BTC-USD", False)), ("ETH", 1, None, ("ETH-USD", False)),
+                                              ("^GSPC", 0, "USD", ("^GSPC", True)), ("AUDUSD=X", 0, "USD", ("AUDUSD=X", True)),
+                                              ("VAS AX", 0, "AUD", None), ("../../x", 0, "AUD", None), ("A" * 21, 0, "AUD", None),
+                                              ("VAS.AX", 3, "AUD", None), ("VAS.AX", True, "AUD", None), ("", 0, "AUD", None),
+                                              (None, 0, "AUD", None)):
+            self.assertEqual(asked, srv.price_symbol({"kind": kind, "symbol": symbol, "currency": currency}), symbol)
+        self.assertIsNone(srv.stooq_symbol("VAS.AX"))  # a market Stooq isn't asked for
+        self.assertIsNone(srv.stooq_symbol("BRK-B"))
+        self.assertEqual(("sap.de", "EUR"), srv.stooq_symbol("SAP.DE"))
+        self.assertEqual(("aapl.us", "USD"), srv.stooq_symbol("AAPL"))
+
+    def test_a_quick_look_at_the_prices_the_copy_holds(self):
+        self.put(self.holdings_wallet(), '"0"')
+        self.market()
+        with unittest.mock.patch.object(srv, "RATES_FROM", "2026-12-17"), \
+                unittest.mock.patch("sys.stderr", new_callable=io.StringIO):
+            self.job().step()
+        status, body, _ = self.call("GET", "/prices?symbol=VAS.AX&from=2026-12-14&to=2026-12-15")
+        self.assertEqual({"symbol": "VAS.AX", "prices": [
+            {"day": "2026-12-14", "epochDay": epoch("2026-12-14"), "price": 99.7, "currency": "AUD"},
+            {"day": "2026-12-15", "epochDay": epoch("2026-12-15"), "price": 99.8, "currency": "AUD"}]}, json.loads(body))
+        self.assertEqual(9, len(json.loads(self.call("GET", "/prices?symbol=VAS.AX")[1])["prices"]))
+        self.assertEqual([], json.loads(self.call("GET", "/prices?symbol=VAS.AX", user="other")[1])["prices"])
+        for query in ("", "?symbol=VAS%20AX", "?symbol=VAS.AX&from=2026-12-15&to=2026-12-14"):
+            self.assertEqual(400, self.call("GET", "/prices" + query)[0], query)
 
 if __name__ == "__main__":
     unittest.main()
