@@ -263,12 +263,14 @@ test('labels are made, renamed, put in order and deleted, two of one name refuse
   assert.deepEqual(taxKindsOf(doc).map(t => t.id), [...ids].reverse())
   // Deleting Donations takes it off its bills and Charity.
   const donations = doc.taxKinds.find(t => t.name === 'Donations')
-  assert.ok(doc.bills.some(b => b.taxId === donations.id))
+  const had = doc.bills.filter(b => b.taxId === donations.id).map(b => b.id)
+  assert.ok(had.length)
   doc = run(doc, { kind: 'taxKind.delete', id: donations.id }).doc
   assert.ok(!doc.taxKinds.some(t => t.id === donations.id))
-  assert.ok(!doc.bills.some(b => 'taxId' in b && b.taxId === donations.id))
-  assert.ok(!doc.categories.some(c => 'taxId' in c && c.taxId === donations.id))
-  assert.ok(!doc.bills.some(b => b.taxId === null))
+  // Taken off as null, which reads as none: a change can't take a field out of a row.
+  for (const id of had) assert.equal(doc.bills.find(b => b.id === id).taxId, null)
+  assert.equal(doc.categories.find(c => c.name === 'Charity').taxId, null)
+  assert.ok(!doc.bills.some(b => b.taxId === donations.id) && !doc.categories.some(c => c.taxId === donations.id))
 })
 
 test('a category gives its label to its new bills, and to its subcategories\' new bills', () => {
@@ -293,7 +295,8 @@ test('a category gives its label to its new bills, and to its subcategories\' ne
   doc = run(doc, { kind: 'category.tax', id: 900, taxId: work.id }).doc
   assert.equal(categoryTax(doc, 900), work.id)
   doc = run(doc, { kind: 'category.tax', id: charity.id, taxId: null }).doc
-  assert.ok(!('taxId' in doc.categories.find(c => c.id === charity.id)))
+  assert.equal(doc.categories.find(c => c.id === charity.id).taxId, null)
+  assert.equal(categoryTax(doc, charity.id), null)
   assert.throws(() => run(doc, { kind: 'category.tax', id: 900, taxId: 123 }), EditProblem)
   // A transfer never takes one.
   const t = run(doc, { kind: 'add', form: { type: 2, accountId: 2, toAccountId: 3, amountCents: 100, currency: 'AUD', note: '', ledgerId: 1, taxId: work.id, tagIds: [] } })
@@ -309,7 +312,8 @@ test('a bill\'s label is changed and taken off by an update; one deleted meanwhi
   doc = run(doc, { kind: 'update', id: bill.id, changed: { taxId: study.id } }).doc
   assert.equal(doc.bills.find(b => b.id === bill.id).taxId, study.id)
   doc = run(doc, { kind: 'update', id: bill.id, changed: { taxId: null } }).doc
-  assert.ok(!('taxId' in doc.bills.find(b => b.id === bill.id)))
+  assert.equal(doc.bills.find(b => b.id === bill.id).taxId, null)
+  assert.equal(new Wallet(doc).billById.get(bill.id).taxId, null)
   // Changing the note leaves the label alone; changing the category too (only new bills follow one).
   const charity = doc.categories.find(c => c.name === 'Charity')
   doc = run(doc, { kind: 'update', id: bill.id, changed: { taxId: work.id } }).doc
@@ -318,8 +322,8 @@ test('a bill\'s label is changed and taken off by an update; one deleted meanwhi
   // A label deleted after the editor opened isn't put back.
   const gone = run(doc, { kind: 'taxKind.delete', id: study.id }).doc
   const r = run(gone, { kind: 'update', id: bill.id, changed: { taxId: study.id } }).doc
-  assert.ok(!('taxId' in r.bills.find(b => b.id === bill.id)))
+  assert.equal(r.bills.find(b => b.id === bill.id).taxId, null)
   // Made a transfer, it has none.
   const moved = run(doc, { kind: 'update', id: bill.id, changed: { type: 2, toAccountId: 3 } }).doc
-  assert.ok(!('taxId' in moved.bills.find(b => b.id === bill.id)))
+  assert.equal(moved.bills.find(b => b.id === bill.id).taxId, null)
 })

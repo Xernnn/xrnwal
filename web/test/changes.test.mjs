@@ -253,6 +253,26 @@ test('removesRow says whether changes took a row away or replaced its table', ()
 
 // ---- every edit the page makes --------------------------------------------------------------------
 
+test('a tax label taken off goes as changes, null on its rows, not as the whole copy', () => {
+  const before = frozen(caseDoc(TODAY))
+  const donations = before.taxKinds.find(t => t.name === 'Donations').id
+  const labelled = ['bills', 'categories'].flatMap(table => before[table].filter(r => r.taxId === donations).map(r => [table, r.id]))
+  assert.ok(labelled.some(([t]) => t === 'bills') && labelled.some(([t]) => t === 'categories'))
+  const gone = diff(before, applyEdit(before, { kind: 'taxKind.delete', id: donations }, AT).doc)
+  assert.ok(gone, 'Delete goes as changes')
+  for (const [table, id] of labelled) assert.deepEqual(gone.changes.find(c => c.table === table && c.id === id)?.set, { taxId: null }, `${table} ${id}`)
+  assert.ok(gone.changes.some(c => c.table === 'taxKinds' && c.id === donations && c.delete))
+  const charity = before.categories.find(c => c.taxId === donations).id
+  const none = diff(before, applyEdit(before, { kind: 'category.tax', id: charity, taxId: null }, AT).doc)
+  assert.deepEqual(none?.changes.map(c => [c.table, c.id, c.set]), [['categories', charity, { taxId: null }]])
+  // A row that never had one keeps it left out: None there changes nothing.
+  const plain = before.categories.find(c => !('taxId' in c)).id
+  assert.equal(applyEdit(before, { kind: 'category.tax', id: plain, taxId: null }, AT).doc.categories.find(c => c.id === plain).taxId, undefined)
+  const course = before.bills.find(b => b.note === 'Online course')
+  const bill = diff(before, applyEdit(before, { kind: 'update', id: course.id, changed: { taxId: null } }, AT).doc)
+  assert.deepEqual(bill?.changes.map(c => [c.table, c.id, c.set]), [['bills', course.id, { taxId: null }]])
+})
+
 test('every kind of edit the page makes is in the cases', () => {
   const covered = new Set(editCases(TODAY).flatMap(c => c.kinds))
   assert.deepEqual([...BUILT_IN, ...registeredKinds()].filter(k => !covered.has(k)), [])

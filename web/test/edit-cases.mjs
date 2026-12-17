@@ -123,10 +123,11 @@ export function editCases(today) {
     ['person.delete', { kind: 'person.delete', id: person('Sam') }],
     ['taxKind.save', { kind: 'taxKind.save', name: 'Rental' }],
     ['taxKind.reorder', { kind: 'taxKind.reorder', ids: [tax[2], tax[0], tax[1]] }],
-    // Its bills and category lose the label, which is left out of them: only the whole copy says that.
-    ['taxKind.delete', { kind: 'taxKind.delete', id: tax[2] }, { whole: true }],
+    // Its bills and category lose the label, written null: changes say that.
+    ['taxKind.delete', { kind: 'taxKind.delete', id: tax[2] }],
     ['category.tax', { kind: 'category.tax', id: 3, taxId: tax[0] }],
-    ['category.tax taken off', { kind: 'category.tax', id: charity, taxId: null }, { whole: true }],
+    ['category.tax taken off', { kind: 'category.tax', id: charity, taxId: null }],
+    ["a bill's tax label taken off", { kind: 'update', id: bill('Online course').id, changed: { taxId: null } }],
     ['subscription.decide', { kind: 'subscription.decide', subscription: { key: 'flat white', name: 'Flat white', categoryId: 2, cadence: 'WEEKLY' }, status: 0 }],
     ['subscription.undecide', { kind: 'subscription.undecide', key: 'music' }],
     ['subscription.recurring', { kind: 'subscription.recurring', subscription: { key: 'music', name: 'Music', categoryId: 9, cadence: 'MONTHLY' }, rule: { ...rule, categoryId: 9, amountCents: 1299, note: 'Music', startEpochDay: today + 5, repeatValue: 5, times: 0 } }],

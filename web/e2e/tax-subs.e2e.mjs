@@ -262,7 +262,7 @@ test('a bill takes a label in the editor, a category gives one to its new bills,
   await menuItem('None')
   await page.press('Enter')
   await closed()
-  await storedWhen(d => !('taxId' in d.bills.find(b => b.id === dinner.id)), 'Dinner unlabelled')
+  await storedWhen(d => d.bills.find(b => b.id === dinner.id).taxId === null, 'Dinner unlabelled, its label null')
 
   // Household gives Study to its new bills.
   const household = doc.categories.find(c => c.name === 'Household')
