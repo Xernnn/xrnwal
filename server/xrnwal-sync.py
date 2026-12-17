@@ -711,8 +711,11 @@ def nested_within(value, limit):
 def write_json(path, doc):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     tmp = path + ".tmp"
+    # json.dumps, not json.dump: dump writes through the encoder written in Python, several times
+    # slower than dumps' for a big copy.
+    text = json.dumps(doc, ensure_ascii=False, separators=(",", ":"))
     with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(doc, f, ensure_ascii=False, separators=(",", ":"))
+        f.write(text)
         f.flush()
         os.fsync(f.fileno())
     os.replace(tmp, path)
