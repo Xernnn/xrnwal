@@ -164,6 +164,13 @@ test('the columns, the figure, the rows and the filters change the grid', async 
   await page.click('.an-measure .segment:nth-child(5)')
   await settle()
   assert.deepEqual(await shown(), written(expected({ rows: 'tax', cols: 'quarter', measure: 'average', query: { categories: [1] } })))
+  // The Filter's words, as it matches them.
+  await page.click('.an-search input')
+  await page.type('flat')
+  await settle()
+  assert.equal(await page.eval('document.activeElement.dataset.focus'), 'an-search', 'the field keeps the keyboard')
+  assert.deepEqual(await shown(), written(expected({ rows: 'tax', cols: 'quarter', measure: 'average', query: { categories: [1], text: 'flat' } })))
+  assert.notDeepEqual(await shown(), written(expected({ rows: 'tax', cols: 'quarter', measure: 'average', query: { categories: [1] } })))
   assert.deepEqual(page.errors, [])
 })
 
@@ -418,6 +425,7 @@ test('the grid and a cell\'s bills are saved as CSV', async () => {
   const c = want.g.columns.length - 1
   await page.click(`.an-grid td[data-r="${r}"][data-c="${c}"]`)
   await page.waitFor('document.querySelector(".an-bills")', 'the cell\'s bills')
+  await settle(200)
   await page.click('.an-bills-head .icon-button[aria-label="Save as CSV"]')
   const bills = await file()
   const w = wallet()

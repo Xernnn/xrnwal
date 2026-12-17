@@ -87,7 +87,7 @@ function analysisView(args) {
       h('div', { class: 'an-main' },
         wide ? null : viewChips(views, key),
         controls(g, grid),
-        filterPills(g.f),
+        h('div', { class: 'an-filters' }, filterPills(g.f), searchBox(g)),
         gridCard(g, grid, extras),
         cellBills(g, grid))))
 }
@@ -196,6 +196,34 @@ function controls(g, grid) {
       h('button', { class: 'switcher-label an-span-label', type: 'button', text: span, title: 'Today (T)', disabled: fixed, on: { click: () => { g.end = columnHolding(g.cols, t, S.wallet.rules); g.scroll = null; render() } } }),
       h('button', { class: 'icon-button', type: 'button', 'aria-label': 'Later', title: 'Later (→)', disabled: fixed, on: { click: () => step(1) } }, icon('next'))),
     segmented(MEASURE_TABS, g.measure, v => { g.measure = v; render() }, { label: 'Figure', className: 'an-measure' }))
+}
+
+/** The Filter's words, as its search matches them, at the end of the pills. */
+function searchBox(g) {
+  const set = text => {
+    g.f.query = { ...g.f.query, text }
+    g.cell = null
+    render()
+  }
+  const input = h('input', {
+    type: 'search',
+    class: 'an-search-input',
+    placeholder: 'Search',
+    'aria-label': 'Search',
+    'data-focus': 'an-search',
+    value: g.f.query.text,
+    on: {
+      input: e => set(e.target.value),
+      keydown: e => {
+        if (e.key === 'Escape' && input.value) {
+          e.preventDefault()
+          e.stopPropagation()
+          set('')
+        }
+      }
+    }
+  })
+  return h('label', { class: 'search an-search' }, h('span', { class: 'search-glass' }, icon('search')), input)
 }
 
 // ---- the grid ---------------------------------------------------------------------------------------

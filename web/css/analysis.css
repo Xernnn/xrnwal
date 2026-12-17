@@ -30,6 +30,12 @@
 .an-save { padding: 7px 14px; }
 .an-save:disabled { opacity: 0.5; }
 
+/* The Filter's pills and words. */
+.an-filters { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px 10px; margin-bottom: 14px; }
+.an-filters .filter-pills { margin: 0; flex: 1 1 auto; }
+.an-search { height: 34px; width: 220px; margin-left: auto; border: 1px solid var(--outline); }
+.an-search .icon { width: 18px; height: 18px; }
+
 /* The grid. */
 .an-card { padding: 6px 6px 8px; }
 .an-card-head { display: flex; align-items: center; gap: 12px; padding: 6px 6px 2px 12px; }
