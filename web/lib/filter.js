@@ -18,17 +18,18 @@ export const BILL_TYPES = [[EXPENSE, 'Expenses'], [INCOME, 'Income'], [TRANSFER,
 export const AMOUNT_PRESETS = [[0, 200], [200, 500], [500, 1000], [1000, 1500], [1500, 3000], [3000, 10000]]
 
 /** A query that keeps every bill (BillQuery()). */
-export const emptyQuery = () => ({ text: '', types: [], categories: [], ledgers: [], accounts: [], tags: [], minCents: null, maxCents: null, start: null, end: null })
+export const emptyQuery = () => ({ text: '', types: [], categories: [], ledgers: [], accounts: [], tags: [], minCents: null, maxCents: null, start: null, end: null, taxKinds: [] })
 
 /** Whether [q] narrows anything: the phone's `query != BillQuery()`, which offers Reset. */
 export function isEmptyQuery(q) {
   const e = emptyQuery()
-  return Object.keys(e).every(k => (Array.isArray(e[k]) ? q[k].length === 0 : q[k] === e[k]))
+  // A query kept before a list was added (a saved view's) lacks it: none chosen.
+  return Object.keys(e).every(k => (Array.isArray(e[k]) ? (q[k] ?? []).length === 0 : q[k] === e[k]))
 }
 
 /** How many of the filters (not the words) are set, for the narrow window's pills. */
 export function filtersSet(q) {
-  return ['types', 'categories', 'ledgers', 'accounts', 'tags'].filter(k => q[k].length).length +
+  return ['types', 'categories', 'ledgers', 'accounts', 'tags', 'taxKinds'].filter(k => (q[k] ?? []).length).length +
     (q.minCents !== null || q.maxCents !== null ? 1 : 0) + (q.start !== null || q.end !== null ? 1 : 0)
 }
 
@@ -61,12 +62,14 @@ export function applyQuery(w, q) {
   const ledgers = new Set(q.ledgers)
   const accounts = new Set(q.accounts)
   const tags = new Set(q.tags)
+  const taxKinds = new Set(q.taxKinds ?? []) // tax labels (docs/next.md part 4): a bill with one of them
   return w.bills.filter(b => {
     if (types.size && !types.has(b.type)) return false
     if (cats.size && !cats.has(b.categoryId)) return false
     if (ledgers.size && !ledgers.has(b.ledgerId)) return false
     if (accounts.size && !accounts.has(b.accountId) && !accounts.has(b.toAccountId)) return false
     if (tags.size && !w.tagIdsOf(b.id).some(t => tags.has(t))) return false
+    if (taxKinds.size && !taxKinds.has(b.taxId)) return false
     const cents = baseCents(b)
     if (q.minCents !== null && cents < q.minCents) return false
     if (q.maxCents !== null && cents > q.maxCents) return false
@@ -103,17 +106,17 @@ export function toggled(list, id) {
 
 // ---- the page's address ---------------------------------------------------------------------------
 
-const LISTS = { type: 'types', category: 'categories', ledger: 'ledgers', account: 'accounts', tag: 'tags' }
+const LISTS = { type: 'types', category: 'categories', ledger: 'ledgers', account: 'accounts', tag: 'tags', tax: 'taxKinds' }
 
 /**
- * #/filter/q=coffee/type=0/category=4/from=2026-11-01/to=2026-11-30: the query another page opens
+ * #/filter/q=coffee/type=0/category=4/tax=7/from=2026-11-01/to=2026-11-30: the query another page opens
  * the Filter with (the phone's filter?category=&start=&end=&type=). The words are percent-encoded;
  * a list may repeat its key. A category of 0 is none, as the phone's Reports sends for Uncategorised.
  */
 export function filterHash(q) {
   const parts = []
   if (q.text) parts.push(`q=${encodeURIComponent(q.text)}`)
-  for (const [key, list] of Object.entries(LISTS)) for (const id of q[list]) parts.push(`${key}=${id}`)
+  for (const [key, list] of Object.entries(LISTS)) for (const id of q[list] ?? []) parts.push(`${key}=${id}`)
   if (q.minCents !== null) parts.push(`min=${q.minCents}`)
   if (q.maxCents !== null) parts.push(`max=${q.maxCents}`)
   if (q.start !== null) parts.push(`from=${isoDay(q.start)}`)
