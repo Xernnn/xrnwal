@@ -263,8 +263,8 @@ function startOfMonthView() {
     h('div', { class: 'som-months' }, months.map((m, i) => h('div', { class: `som-range${i === 0 ? ' current' : ''}`, 'data-month': String(i) },
       h('span', { class: 'som-range-name', text: m.label }), h('span', { class: 'som-range-days', text: m.text })))),
     monthStrip(w, months[0]),
-    h('div', { class: 'som-range som-fy', 'data-fy': String(fy) }, h('span', { class: 'som-range-name', text: fyLabel(fy, w.rules) }),
-      h('span', { class: 'som-range-days', text: `${shortDay(fyDays.start)}, ${ymd(fyDays.start).y} - ${shortDay(fyDays.end)}, ${ymd(fyDays.end).y}` })))
+    h('div', { class: 'som-fy', 'data-fy': String(fy) }, h('span', { class: 'som-fy-name', text: fyLabel(fy, w.rules) }),
+      h('span', { class: 'som-fy-days', text: `${shortDay(fyDays.start)}, ${ymd(fyDays.start).y} - ${shortDay(fyDays.end)}, ${ymd(fyDays.end).y}` })))
   return settingsPage('start-of-month', { title: 'Start of Month', back: '#/mine' }, [list, fyList], side)
 }
 

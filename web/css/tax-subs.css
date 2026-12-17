@@ -13,6 +13,11 @@
 .tax-foot { display: flex; justify-content: flex-end; margin-top: 10px; }
 .cat-tax { margin-top: 12px; }
 
+/* ---- Start of Month: this financial year under the months ---- */
+.som-fy { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 9px 12px; }
+.som-fy-name { color: var(--muted); }
+.som-fy-days { white-space: nowrap; }
+
 /* ---- Tax pack ---- */
 .tax-save { display: inline-flex; align-items: center; gap: 8px; }
 .tax-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 340px); gap: 20px; align-items: start; }

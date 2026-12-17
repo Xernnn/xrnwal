@@ -190,7 +190,7 @@ test('Start of Month sets the month a financial year starts in, and Export picks
   await choose('January')
   await storedWhen(d => settingsOf(d).fyStartMonth === 1, 'January')
   const calendar = periodRules({ ...settingsOf(stored()) })
-  await page.waitFor(`document.querySelector(".som-fy .som-range-name")?.textContent === ${q(fyLabel(fyOf(today, calendar), calendar))}`, 'the calendar year')
+  await page.waitFor(`document.querySelector(".som-fy-name")?.textContent === ${q(fyLabel(fyOf(today, calendar), calendar))}`, 'the calendar year')
   await page.click('[data-row=fy-start]')
   await choose('July')
   await storedWhen(d => settingsOf(d).fyStartMonth === 7, 'July again')
