@@ -13,7 +13,8 @@ import kotlin.math.abs
  * cases: expenses with the same note (as a key), category and currency, each a week, a month or a year
  * after the one before give or take 3 days, at amounts within 10% of each other, at least three in a
  * row. Then what was decided about each ([Subscription]): Track, Not a subscription, and the recurring
- * rule "Make recurring" filled from it. Pure.
+ * rule "Make recurring" filled from it. What the tracked ones cost, Per month and Per year, goes by
+ * docs/cases/subscription-totals.json, xrnhub's Review's own rule ([totals]). Pure.
  */
 object SubscriptionFinder {
     /** Give or take this many days. */
@@ -45,7 +46,13 @@ object SubscriptionFinder {
         val key: String get() = found.key
     }
 
-    data class Listing(val list: List<Shown>, val perMonth: Long, val perYear: Long)
+    data class Listing(val list: List<Shown>)
+
+    /** What one tracked row costs: its newest bill's own part ([lastCents], null with none) and a year of it. */
+    data class Cost(val id: Long, val lastCents: Long?, val yearCents: Long)
+
+    /** What the tracked rows cost: each, a year of them all, and a month of that. */
+    data class Totals(val items: List<Cost>, val perYear: Long, val perMonth: Long)
 
     private val DIACRITICS = Regex("\\p{M}+")
     private val NOT_WORD = Regex("[^\\p{L}\\p{N}]+")
@@ -177,9 +184,8 @@ object SubscriptionFinder {
         decisions.filter { it.key == key }.minByOrNull { it.id }
 
     /**
-     * What the Subscriptions page shows of [found]: none marked Not a subscription, none that has stopped
-     * unless tracked; by next due day, then key; and the totals a month and a year of those that haven't
-     * stopped.
+     * What the Subscriptions page lists of [found]: none marked Not a subscription, none that has
+     * stopped unless tracked; by next due day, then key.
      */
     fun list(found: List<Found>, decisions: List<Subscription>): Listing {
         val shown = found.mapNotNull { f ->
@@ -188,8 +194,57 @@ object SubscriptionFinder {
             if (status == SubscriptionStatus.NOT_ONE || (f.ended && status != SubscriptionStatus.TRACKED)) return@mapNotNull null
             Shown(f, status, decision?.id, decision?.recurringId)
         }.sortedWith(compareBy({ it.found.nextDue }, { it.key }))
-        val live = shown.filter { !it.found.ended }
-        return Listing(shown, live.sumOf { it.found.monthlyBase }, live.sumOf { it.found.yearlyBase })
+        return Listing(shown)
+    }
+
+    /** Python's casefold for what a note holds: trimmed, lower case, with ß as ss, ς as σ and ſ as s. */
+    fun fold(text: String?): String =
+        (text ?: "").trim().lowercase(Locale.ROOT).replace("ß", "ss").replace('ς', 'σ').replace('ſ', 's')
+
+    /** A year of [cadence] as the hub reads it, in any case; 0 for one it doesn't name. */
+    private fun perYearOf(cadence: String): Long = when (fold(cadence)) {
+        "week", "weekly" -> 52
+        "month", "monthly" -> 12
+        "year", "yearly" -> 1
+        else -> 0
+    }
+
+    /** [cents] / 12 rounded half to even, as Python's round. */
+    fun twelfth(cents: Long): Long {
+        val low = Math.floorDiv(cents, 12L)
+        val rest = Math.floorMod(cents, 12L)
+        return if (rest > 6 || (rest == 6L && low % 2 != 0L)) low + 1 else low
+    }
+
+    /**
+     * Per year and Per month of the tracked rows of [decisions] (docs/cases/subscription-totals.json,
+     * the rule xrnhub's Review counts by): each row with status Track on its own, at its newest bill's
+     * own part ([by]) times a year of its cadence. Its bills: its recurring rule's when it has one,
+     * else those in its category (any, with none) whose note is its name or key, case-folded; every
+     * ledger's expenses, ahead of today too. Found ones not decided count not.
+     */
+    fun totals(decisions: List<Subscription>, bills: List<Bill>, by: Allocations): Totals {
+        val expenses = bills.filter { it.type == BillType.EXPENSE }
+        val items = decisions.filter { it.status == SubscriptionStatus.TRACKED }.map { sub ->
+            val names = setOf(fold(sub.name), fold(sub.key)) - ""
+            val rid = sub.recurringId
+            var lastDay: LocalDate? = null
+            var lastCents = 0L
+            for (bill in expenses) {
+                val mine = if (rid != null) bill.recurringId == rid else
+                    (sub.categoryId == null || bill.categoryId == sub.categoryId) && fold(bill.note) in names
+                if (!mine) continue
+                val cents = by.ownBase(bill)
+                if (lastDay == null || bill.date > lastDay || (bill.date == lastDay && cents > lastCents)) {
+                    lastDay = bill.date
+                    lastCents = cents
+                }
+            }
+            val perYear = perYearOf(sub.cadence)
+            Cost(sub.id, if (lastDay != null) lastCents else null, if (lastDay != null) lastCents * perYear else 0)
+        }
+        val perYear = items.sumOf { it.yearCents }
+        return Totals(items, perYear, twelfth(perYear))
     }
 
     /** The notice for a tracked one charged more than the time before, within the last week: its key, or null. */

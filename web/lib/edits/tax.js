@@ -3,8 +3,9 @@
 // the decisions about subscriptions (Repository.saveSubscription), with "Make recurring", which makes
 // the rule and links it in one step. See lib/edits.js for how a handler works.
 //
-// A label is left out of a bill or category while there is none, as the phone writes them
-// (Bill.taxId and Category.taxId are never written as null).
+// A label is left out of a new bill or category while there is none, as the phone writes them. One
+// taken off is written null, which every reader (the phone's Bill.taxId and Category.taxId too) reads
+// as none: a change can't take a field out of a row, so the edit still goes as changes.
 
 import { addProblems, EditProblem, handlerOf, insert, nameOf, nextSort, registerEdit, remove, reorder, rowOf, rows } from '../edits.js'
 import { MONTHLY, NOT_ONE, TRACKED, WEEKLY, YEARLY } from '../subscriptions.js'
@@ -12,10 +13,10 @@ import { weekday, ymd } from '../periods.js'
 
 addProblems({ taxName: 'A tax label of that name is there already' })
 
-/** Puts label [taxId] on [row], or takes it off for null. */
+/** Puts label [taxId] on [row], or takes it off for null: null where the row had the field, else none. */
 export function setTax(row, taxId) {
-  if (taxId === null || taxId === undefined) delete row.taxId
-  else row.taxId = taxId
+  if (taxId !== null && taxId !== undefined) row.taxId = taxId
+  else if (Object.hasOwn(row, 'taxId')) row.taxId = null
 }
 
 /** The label a new bill in [categoryId] takes: the category's own, else its parent's; null for none. */
@@ -45,7 +46,7 @@ registerEdit('taxKind.save', (doc, edit) => {
 /** {kind: 'taxKind.delete', id}: the label; its bills and categories lose it (TaxDao.detachBills, detachCategories). */
 registerEdit('taxKind.delete', (doc, edit) => {
   rowOf(rows(doc, 'taxKinds'), edit.id)
-  for (const key of ['bills', 'categories']) for (const r of rows(doc, key)) if (r.taxId === edit.id) delete r.taxId
+  for (const key of ['bills', 'categories']) for (const r of rows(doc, key)) if (r.taxId === edit.id) r.taxId = null
   remove(doc, 'taxKinds', edit.id)
   return edit.id
 })

@@ -28,6 +28,7 @@ import com.xern.xrnwal.data.ownAccounts
 import com.xern.xrnwal.data.personAccounts
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -119,6 +120,22 @@ class CopyVersion4Test {
         assertFalse("taxId" in (plain["categories"] as JsonArray)[0].jsonObject)
         val labelled = Json.parseToJsonElement(text(full())).jsonObject
         assertTrue("taxId" in labelled["bills"]!!.jsonArray[0].jsonObject)
+    }
+
+    @Test
+    fun aTaxLabelWrittenAsNullReadsAsNoneAndGoesOutLeftOut() {
+        // The laptop page writes a label taken off a bill or category as null: a change can't take a field out.
+        val labelled = Json.parseToJsonElement(text(full())).jsonObject
+        fun withTax(value: (JsonObject) -> JsonObject) = JsonObject(
+            labelled + listOf("bills", "categories").associateWith { key -> JsonArray(labelled[key]!!.jsonArray.map { value(it.jsonObject) }) },
+        ).toString()
+        val nulled = BackupReader.read(withTax { JsonObject(it + ("taxId" to JsonNull)) })
+        assertNull(nulled.bills.single().taxId)
+        assertNull(nulled.categories.single().taxId)
+        assertEquals(BackupReader.read(withTax { JsonObject(it - "taxId") }), nulled)
+        val out = Json.parseToJsonElement(text(nulled)).jsonObject
+        assertFalse("taxId" in out["bills"]!!.jsonArray[0].jsonObject)
+        assertFalse("taxId" in out["categories"]!!.jsonArray[0].jsonObject)
     }
 
     @Test

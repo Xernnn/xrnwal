@@ -7,13 +7,14 @@
 
 import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
+import { toBase } from '../lib/allocation.js'
 import { applyQuery, emptyQuery } from '../lib/filter.js'
 import { NO_FILTER, pointTitle, reportBills, trend } from '../lib/insights.js'
 import { fyLabel, fyOf, fyRange, isoDay, periodRange, periodRules } from '../lib/periods.js'
 import { NOT_ONE, subscriptionsOf, TRACKED } from '../lib/subscriptions.js'
 import { packCsv, packName, receiptNames, taxPack } from '../lib/tax.js'
 import { crc32 } from '../lib/zip.js'
-import { EXPENSE, Wallet } from '../lib/wallet.js'
+import { EXPENSE, INCOME, Wallet } from '../lib/wallet.js'
 import { nextDoc, receiptPng } from '../test/sample.mjs'
 import { LOGIN, USER, startServer } from '../test/support.mjs'
 import { launch } from './cdp.mjs'
@@ -261,7 +262,7 @@ test('a bill takes a label in the editor, a category gives one to its new bills,
   await menuItem('None')
   await page.press('Enter')
   await closed()
-  await storedWhen(d => !('taxId' in d.bills.find(b => b.id === dinner.id)), 'Dinner unlabelled')
+  await storedWhen(d => d.bills.find(b => b.id === dinner.id).taxId === null, 'Dinner unlabelled, its label null')
 
   // Household gives Study to its new bills.
   const household = doc.categories.find(c => c.name === 'Household')
@@ -301,6 +302,46 @@ test('a bill takes a label in the editor, a category gives one to its new bills,
   assert.deepEqual(page.errors, [])
 })
 
+test('a crowded chip row shortens the tax label, then shows only its icon, and never the account', async () => {
+  const course = stored().bills.find(b => b.note === 'Online course')
+  await open('#/filter/q=Online course', `document.querySelector('.filter-results .bill-row[data-bill="${course.id}"]')`)
+  await page.click(`.filter-results .bill-row[data-bill="${course.id}"]`)
+  await opened()
+  await page.waitFor('document.querySelector(".tax-chip.on .chip-text")', 'its label on the chip')
+  const state = () => page.eval(`(() => {
+    const row = document.querySelector('.editor .chips')
+    const account = row.querySelector('.account-chip .chip-text')
+    const chip = row.querySelector('.tax-chip')
+    const text = chip.querySelector('.chip-text')
+    const out = text.getBoundingClientRect().top >= chip.getBoundingClientRect().bottom
+    const lines = new Set([...row.querySelectorAll(':scope > button')].map(c => Math.round(c.getBoundingClientRect().top)))
+    return { overflow: row.scrollWidth > row.clientWidth, account: account.scrollWidth > account.clientWidth, lines: lines.size, tax: out ? 'icon' : text.scrollWidth > text.clientWidth ? 'short' : 'full' }
+  })()`)
+  const RANK = { full: 0, short: 1, icon: 2 }
+  const seen = []
+  try {
+    // The hub window's size, then a narrow window ever narrower, down to where one line still holds them.
+    for (const width of [1094, ...Array.from({ length: 63 }, (_, i) => 640 - i * 4)]) {
+      await page.call('Emulation.setDeviceMetricsOverride', { width, height: 862, deviceScaleFactor: 1, mobile: false })
+      await pause(20)
+      const s = await state()
+      assert.equal(s.account, false, `the account chip at ${width}`)
+      assert.equal(s.overflow, false, `no overflow at ${width}`)
+      if (s.lines > 1) break
+      if (width <= 640) {
+        if (seen.length) assert.ok(RANK[s.tax] >= RANK[seen[seen.length - 1]], `${s.tax} after ${seen[seen.length - 1]} at ${width}`)
+        if (seen[seen.length - 1] !== s.tax) seen.push(s.tax)
+      }
+    }
+  } finally {
+    await page.call('Emulation.setDeviceMetricsOverride', { width: 1094, height: 862, deviceScaleFactor: 1, mobile: false })
+  }
+  assert.deepEqual(seen, ['full', 'short', 'icon'])
+  assert.equal(await page.eval('document.querySelector(".tax-chip").title'), `Tax label: ${await one('.tax-chip .chip-text')}`)
+  await page.press('Escape')
+  await closed()
+})
+
 test('the tax pack adds up each label, and Save pack downloads its CSV and receipts byte for byte', async () => {
   const doc = stored()
   const w = new Wallet(doc)
@@ -316,6 +357,10 @@ test('the tax pack adds up each label, and Save pack downloads its CSV and recei
   assert.equal(await one('[data-figure=count]'), String(pack.count))
   assert.equal(await one('[data-figure=missing]'), String(pack.missing))
   for (const l of pack.labels) assert.equal(await one(`[data-total="${l.kind.id}"]`), w.money(l.total))
+  // A labelled income shows its + amount and stays out of its label's total.
+  const incomes = pack.labels.flatMap(l => l.bills).filter(x => x.bill.type === INCOME)
+  assert.ok(incomes.length > 0 && pack.labels.every(l => l.total >= 0))
+  for (const { bill } of incomes) assert.equal(await one(`.tax-bill[data-bill="${bill.id}"] .row-amount`), w.signed(toBase(bill.amountCents, bill.rate ?? 1)))
   assert.deepEqual(await page.eval('[...document.querySelectorAll(".tax-group .section-title")].map(e => e.textContent)'), pack.labels.map(l => l.kind.name))
   assert.equal(await page.eval('document.querySelectorAll(".tax-receipt:not(.has)").length'), pack.missing)
 
