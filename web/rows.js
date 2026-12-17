@@ -10,7 +10,7 @@ import { billOf as rowBill } from './lib/wallet.js'
 import { browserOffset, dayHeader, localDay, localMinutes, timeText } from './lib/periods.js'
 import { argb, billCount, billDay, billMinutes, EXPENSE, INCOME, PERSON, TRANSFER, totals } from './lib/wallet.js'
 import { isPicked, pick } from './select.js'
-import { arrows, openEditor, recorded, S, today, write } from './state.js'
+import { arrows, openEditor, recorded, S, shownLedger, today, write } from './state.js'
 import { bubble, h, icon, toast } from './ui.js'
 
 const LOGOS = [
@@ -191,7 +191,7 @@ export function billMenu(bill, at) {
 
 /** Copies a bill to now, with Undo. */
 export async function againToday(id) {
-  const made = await write({ kind: 'bill.again', id, at: Date.now() })
+  const made = await write({ kind: 'bill.again', id, at: Date.now(), shown: shownLedger() })
   if (made === null) return
   const bill = S.wallet.billById.get(made)
   if (bill) recorded(bill)

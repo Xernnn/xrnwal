@@ -3,7 +3,7 @@
 // same edit (lib/holdings.js, lotBillFields). See lib/edits.js for how a handler works.
 
 import { billRow } from '../bills.js'
-import { addProblems, byId, EditProblem, freshId, nameOf, nextSort, registerEdit, remove, removeWhere, reorder, rowOf, rows, safeCents, settingsOf } from '../edits.js'
+import { addProblems, byId, EditProblem, freshId, nameOf, nextSort, registerEdit, remove, removeWhere, reorder, rowOf, rows, safeCents } from '../edits.js'
 import { cleanSymbol, lotBillFields, parseUnits, priced, unitsText, validSymbol } from '../holdings.js'
 import { browserMillis, browserOffset, localDay, localMinutes } from '../periods.js'
 import { ALL_LEDGERS, billOf } from '../wallet.js'
@@ -96,23 +96,24 @@ registerEdit('holding.delete', (doc, edit) => {
 
 // ---- lots (LotEditScreen; Repository.saveLot and deleteLot) ----
 
-/** The ledger a lot's new bill goes in: the one Home shows, else the first; one in use (BillEditScreen's start). */
-function ledgerFor(doc, wallet) {
-  const active = settingsOf(doc).activeLedger
-  if (active !== undefined && active !== ALL_LEDGERS && wallet.ledgerInUse(active)) return active
-  const first = wallet.ledgersInUse[0]?.id
-  if (first === undefined) throw new EditProblem('ledger')
-  return first
+/**
+ * The ledger a lot's new bill goes in, as a new bill starts (docs/default-ledger.md): [shown], the
+ * ledger Home shows, while it is one in use, else the default ledger.
+ */
+function ledgerFor(wallet, shown) {
+  const id = wallet.newBillLedger(shown ?? ALL_LEDGERS)
+  if (!wallet.ledgerInUse(id)) throw new EditProblem('ledger')
+  return id
 }
 
 /**
- * {kind: 'lot.save', id?, holdingId, sale, epochDay, units, cents, accountId, at, rate?}: units bought (or
+ * {kind: 'lot.save', id?, holdingId, sale, epochDay, units, cents, accountId, at, rate?, shown?}: units bought (or
  * sold, with [sale]) on [epochDay], [units] the text typed (above 0, at most 10 places) and [cents]
  * what they cost or made, in the holding's currency (0 or more). With [accountId], the money moves
  * through that account in the same step: a transfer out of it to no account for a purchase, into it
  * from none for a sale, kept in step with the lot (its amount, day, account and side) and named by the
  * lot's billId. With none, or nothing paid, the lot's bill, if it had one, goes. A new bill is dated at
- * [at]'s time of day.
+ * [at]'s time of day, in the ledger Home shows ([shown]) or else the default ledger.
  */
 registerEdit('lot.save', (doc, edit, ctx) => {
   const holding = rowOf(rows(doc, 'holdings'), edit.holdingId)
@@ -141,7 +142,7 @@ registerEdit('lot.save', (doc, edit, ctx) => {
   let billId = null
   // [rate]: the bill's rate as the page worked it out (the lot day's: web/rates.js lotRate), so a replay gives the same.
   const rate = typeof edit.rate === 'number' && Number.isFinite(edit.rate) && edit.rate > 0 ? edit.rate : null
-  const fields = accountId === null ? null : lotBillFields(wallet, lotFields, holding, accountId, ledgerFor(doc, wallet), 0, before, rate)
+  const fields = accountId === null ? null : lotBillFields(wallet, lotFields, holding, accountId, ledgerFor(wallet, edit.shown), 0, before, rate)
   if (fields) {
     if (before) {
       // The bill it had, moved to the lot's day at its own time of day when the day changed.

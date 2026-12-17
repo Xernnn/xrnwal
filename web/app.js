@@ -9,8 +9,9 @@ import { closeEditor, editorDirty, openEditor } from './editor.js'
 import { LockedOut, SignedOut } from './lib/api.js'
 import { removesRow } from './lib/changes.js'
 import { PROBLEMS } from './lib/doc.js'
+import { sectionOf } from './lib/picks.js'
 import { ensureHoldingRates, updateRates } from './rates.js'
-import { api, hooks, listener, openEditor as openViaHook, READ_ONLY, S, setCopy, theme, today, VERSION } from './state.js'
+import { api, hooks, listener, openEditor as openViaHook, pickTimer, picksBack, READ_ONLY, S, setCopy, theme, today, VERSION } from './state.js'
 import { h, icon, toast } from './ui.js'
 import * as accounts from './views/accounts.js'
 import * as analysis from './views/analysis.js'
@@ -155,6 +156,8 @@ function render() {
   if (!S.wallet) return
   const asked = billAsked()
   const r = route()
+  // Another section: Home's, Reports' and the Filter's ledger picks go back to the default ledger.
+  if (pickTimer.enter(sectionOf(r.name, r.args))) picksBack()
   const nav = ([id, label, hash]) => h('a', { class: `nav-item${r.def.nav === id ? ' on' : ''}`, href: hash, 'aria-label': label, title: label, 'aria-current': r.def.nav === id ? 'page' : null }, icon(id), h('span', { class: 'nav-label', text: label }))
   const side = h('nav', { class: 'side' },
     h('div', { class: 'side-tile' }, tile(40)),
@@ -313,8 +316,17 @@ document.addEventListener('compositionend', () => {
 }, true)
 document.addEventListener('focusout', settle, true)
 
-// Hidden, the page doesn't ask; shown or back online, it asks at once and catches up.
-document.addEventListener('visibilitychange', () => listener.nudge())
+// Hidden, the page doesn't ask; shown or back online, it asks at once and catches up. Shown after
+// more than a minute hidden, it is opened anew: the ledger picks go back to the default ledger.
+document.addEventListener('visibilitychange', () => {
+  listener.nudge()
+  if (document.hidden) {
+    pickTimer.hide()
+  } else if (pickTimer.show()) {
+    picksBack()
+    redraw()
+  }
+})
 addEventListener('online', () => listener.nudge())
 
 // A day turning over while the page is open moves Today with it.

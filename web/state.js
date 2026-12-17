@@ -7,7 +7,8 @@ import { applyChanges } from './lib/changes.js'
 import { EditProblem, hasUnsafeNumber, PROBLEMS, readOnlyReason } from './lib/doc.js'
 import { Listener } from './lib/live.js'
 import { today as todayHere } from './lib/periods.js'
-import { ALL_LEDGERS, argb, TRANSFER, Wallet } from './lib/wallet.js'
+import { PickTimer, shownLedger as shownFor } from './lib/picks.js'
+import { argb, TRANSFER, Wallet } from './lib/wallet.js'
 import { toast } from './ui.js'
 
 export const VERSION = '0.4.0'
@@ -220,15 +221,28 @@ export const arrows = settings => ({ expense: settings.arrowsReversed ? '↓' : 
 export const ledgerCover = ledger => (ledger ? LEDGER_COVERS[ledger.cover] ?? LEDGER_COVERS[0] : '📚')
 
 /**
- * The ledger Home shows: the one picked on this page, else the one the phone last showed. One archived
- * since is All ledgers, as one deleted is (docs/archived.md).
+ * The ledger Home shows: the one picked on this page for the moment, else the default ledger, as also
+ * when the one picked was archived or deleted since (docs/default-ledger.md).
  */
 export function shownLedger() {
-  const w = S.wallet
-  const picked = S.ui.home?.ledger ?? null
-  if (picked !== null && (picked === ALL_LEDGERS || w.ledgerInUse(picked))) return picked
-  return w.homeLedger()
+  return shownFor(S.wallet, S.ui.home?.ledger ?? null)
 }
+
+// ---- the ledger picks going back --------------------------------------------------------------
+
+// Home's, Reports' and the Filter's ledger picks (lib/picks.js): each view says how its own goes back.
+const backs = []
+
+/** [back] puts a view's ledger pick back to the default ledger, when the picks go back. */
+export const onPicksBack = back => backs.push(back)
+
+/** Every ledger pick back to the default ledger: another section opened, or the page opened anew. */
+export function picksBack() {
+  for (const back of backs) back()
+}
+
+/** When the picks go back: app.js tells it each section drawn, and the page hidden and shown. */
+export const pickTimer = new PickTimer()
 
 /** Whether the page can't be written, with the reason shown when it can't. */
 export function readOnlyNow() {
