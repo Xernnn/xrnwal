@@ -35,10 +35,14 @@ private val commonlyUsed = listOf(
     Tile("🐷", "Savings Plan", "savings"),
     Tile("🔁", "Recurring Transactions", "recurring"),
     Tile("📅", "Calendar", "calendar"),
+    Tile("📈", "Holdings", "holdings"),
     Tile("📘", "My Ledgers", "ledgers"),
     Tile("🗂️", "Category", "categories"),
     Tile("🏷️", "Tags", "tags"),
     Tile("✅", "Checklist", "checklists"),
+    Tile("🧾", "Tax labels", "taxlabels"),
+    Tile("📦", "Tax pack", "taxpack"),
+    Tile("🎫", "Subscriptions", "subscriptions"),
 )
 
 private val assistive = listOf(
@@ -73,7 +77,7 @@ fun MineScreen() {
     val repo = LocalRepo.current
     val sync = syncManager()
     val scope = rememberCoroutineScope()
-    val totals = remember(s) { s.bills.totals() }
+    val totals = remember(s) { s.bills.totals(s.allocations) }
     val records = remember(s) { s.bills.count { it.type != BillType.TRANSFER } }
     var editName by remember { mutableStateOf(false) }
     var editAvatar by remember { mutableStateOf(false) }
@@ -157,7 +161,7 @@ fun MineScreen() {
         ConfirmDialog(
             "Delete all data?",
             "Every bill, account, ledger, budget and plan on this phone will be removed. " +
-                if (connected) "The server's copy stays, and Data synchronization asks which of the two to keep." else "This cannot be undone.",
+                if (connected) "The server's copy stays, and comes back at the next sync." else "This cannot be undone.",
             onDismiss = { deleteAll = false },
         ) {
             deleteAll = false

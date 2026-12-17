@@ -43,6 +43,9 @@ export function registerEdit(kind, handler) {
 
 export const handlerOf = kind => HANDLERS.get(kind) ?? null
 
+/** Every kind registered so far: for the tests that check each one (lib/changes.js's round trip). */
+export const registeredKinds = () => [...HANDLERS.keys()]
+
 // ---- helpers for handlers ---------------------------------------------------------------------
 
 /** [doc]'s list under [key], made when the copy has none (an older phone's copy may lack one). */
@@ -51,8 +54,46 @@ export function rows(doc, key) {
   return doc[key]
 }
 
-/** One past the largest id of [list]: for a row nothing else names (see freshId). */
-export const nextId = list => list.reduce((m, r) => Math.max(m, typeof r.id === 'number' ? r.id : 0), 0) + 1
+// ---- ids ----
+//
+// From copy version 4 a new row's id is the milliseconds since 2026-01-01 times 128 plus a random 0 to
+// 127, or one past the last id this page gave when that isn't above it (docs/next.md, "New data"; the
+// phone's data/Ids.kt). Two devices can add rows at once without asking the server, ids keep their
+// order in time, a century of them stays below 2^49, which a JavaScript number holds exactly, and
+// none is given twice. Ids from before stay as they are. As on the phone, none is made below 2^32,
+// far past any id the phone's old counter reached, even with a clock set before 2026.
+
+export const ID_EPOCH = Date.UTC(2026, 0, 1)
+export const ID_SPREAD = 128
+export const ID_FLOOR = 2 ** 32
+
+/** A maker of ids by the rule above, counting on from its own last one. [clock] and [random] are for tests. */
+export function idMaker(clock = Date.now, random = Math.random) {
+  let last = 0
+  const next = () => {
+    const made = Math.max((clock() - ID_EPOCH) * ID_SPREAD + Math.floor(random() * ID_SPREAD), ID_FLOOR)
+    last = made > last ? made : last + 1
+    return last
+  }
+  return {
+    next,
+    /** A new id past [top] as well, which every one made after it is then past too. */
+    past(top) {
+      const id = next()
+      if (id > top) return id
+      last = top + 1
+      return last
+    }
+  }
+}
+
+const ids = idMaker()
+
+/** A new id: what a row the page makes takes, unless its table needs one past its own (freshId, nextId). */
+export const newId = () => ids.next()
+
+/** A new id for a row of [list] (see freshId): a [newId], and past every id [list] holds. */
+export const nextId = list => ids.past(list.reduce((m, r) => (Number.isSafeInteger(r.id) && r.id > m ? r.id : m), 0))
 
 const named = (list, ...keys) => (Array.isArray(list) ? list : []).flatMap(r => keys.map(k => r?.[k]))
 const namedInText = (list, key) => (Array.isArray(list) ? list : []).flatMap(r => String(r?.[key] ?? '').split(',').map(t => Number(t.trim())))
@@ -64,20 +105,26 @@ const namedInText = (list, key) => (Array.isArray(list) ? list : []).flatMap(r =
  * still named anywhere, or what named the old row would come back to life on it.
  */
 const NAMED = {
-  accounts: d => [...named(d.bills, 'accountId', 'toAccountId'), ...named(d.adjustments, 'accountId'), ...named(d.recurring, 'accountId', 'toAccountId'),
+  accounts: d => [...named(d.bills, 'accountId', 'toAccountId'), ...named(d.adjustments, 'accountId'), ...named(d.recurring, 'accountId', 'toAccountId'), ...named(d.billShares, 'accountId'),
     ...named(d.plans, 'accountId', 'fromAccountId'), ...named(d.deposits, 'fromAccountId'), ...named(d.templates, 'accountId', 'toAccountId'),
     ...named(d.shops, 'otherAccountId'), settingsOf(d).lastAccountId],
   categories: d => [...named(d.categories, 'parentId'), ...named(d.bills, 'categoryId'), ...named(d.recurring, 'categoryId'), ...named(d.templates, 'categoryId'),
-    ...named(d.budgets, 'categoryId'), ...namedInText(d.shops, 'recent')],
+    ...named(d.budgets, 'categoryId'), ...namedInText(d.shops, 'recent'), ...named(d.billParts, 'categoryId'), ...named(d.subscriptions, 'categoryId')],
   tags: d => [...named(d.billTags, 'tagId'), ...namedInText(d.recurring, 'tagIds'), ...namedInText(d.templates, 'tagIds'), ...namedInText(d.shops, 'tagIds')],
-  recurring: d => named(d.bills, 'recurringId'),
+  recurring: d => [...named(d.bills, 'recurringId'), ...named(d.subscriptions, 'recurringId')],
   ledgers: d => [...named(d.bills, 'ledgerId'), ...named(d.recurring, 'ledgerId'), settingsOf(d).homeLedger, settingsOf(d).activeLedger],
   plans: d => named(d.deposits, 'planId'),
   checklists: d => named(d.checklistItems, 'checklistId'),
-  bills: d => named(d.billTags, 'billId')
+  bills: d => [...named(d.billTags, 'billId'), ...named(d.billParts, 'billId'), ...named(d.billShares, 'billId'), ...named(d.lots, 'billId')],
+  holdings: d => [...named(d.lots, 'holdingId'), ...named(d.valuations, 'holdingId')],
+  taxKinds: d => [...named(d.bills, 'taxId'), ...named(d.categories, 'taxId')]
 }
 
-/** The id a new row of [doc]'s [key] takes: past every id the table holds and every id that names one of its rows. */
+/**
+ * The id a new row of [doc]'s [key] takes: a [newId], and past every id the table holds and every id
+ * that names one of its rows, as the phone's old counter was, so even an id from a clock running
+ * ahead is never met. Every [newId] after it is past them too.
+ */
 export function freshId(doc, key) {
   let top = 0
   const see = v => {
@@ -85,7 +132,12 @@ export function freshId(doc, key) {
   }
   for (const r of rows(doc, key)) see(r.id)
   for (const v of NAMED[key]?.(doc) ?? []) see(v)
-  return top + 1
+  return ids.past(top)
+}
+
+/** Takes the rows [gone] picks out of [doc]'s list [key], when it has one: a copy without the list stays without. */
+export function removeWhere(doc, key, gone) {
+  if (Array.isArray(doc[key])) doc[key] = doc[key].filter(r => !gone(r))
 }
 
 /** The row of [list] with [id], or EditProblem('gone'). */

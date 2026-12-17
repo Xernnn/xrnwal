@@ -2,16 +2,21 @@
 // (ExchangeScreen). The base currency, then each billing currency with what one unit is in the base:
 // added from the full list with its rate typed, its rate changed, removed unless something is kept in
 // it, and dragged into order. Changing the base rewrites every rate, bill and budget as the phone's
-// Rebased.of does. The phone's rate refresh asks an outside service, which the page may not reach,
-// so rates are typed here.
+// Rebased.of does. Rates come from the page's own server each day (docs/next.md part 2, rates.js):
+// Automatic turns that on or off, a rate typed is kept by hand (Manual) until given back, and each
+// currency has its own page with its rate over 30 days, a year or every day the server has.
 
-import { confirmDialog, listGroup, listRow, menu, sheet } from '../components.js'
+import { anyLayer, confirmDialog, emptyNote, listGroup, listRow, menu, segmented, sheet } from '../components.js'
+import { problemText } from '../lib/api.js'
 import { CURRENCIES, currencyName, currencySymbol, flag, moneyFormat } from '../lib/money.js'
-import { shortDay, timeText } from '../lib/periods.js'
+import { dateText, shortDay, timeText } from '../lib/periods.js'
+import { automatic, CHART_SPANS, chartRange, manualRates, seriesChange, withManual } from '../lib/rates.js'
 import { converted, currencyInUse, parseRate, rateInput, rateText } from '../lib/settings.js'
-import { readOnlyNow, S, uiOf, write } from '../state.js'
+import { book, updateRates } from '../rates.js'
+import { go, readOnlyNow, render, S, today, uiOf, write } from '../state.js'
 import { glyph, h, icon, toast } from '../ui.js'
-import { moved, onMenu, settingsPage, sideCard, sortable } from './settings.js'
+import { rateChart } from './rate-chart.js'
+import { moved, onMenu, settingsPage, sideCard, sortable, switchRow, valueRow } from './settings.js'
 
 const ALL = Object.keys(CURRENCIES)
 
@@ -75,9 +80,10 @@ export function currencyPicker({ title, codes = ALL, selected = null }) {
 
 /**
  * "1 USD in AUD": the rate typed, as the phone's InputDialog and its edit card take it (a comma is a
- * point). With [onRemove], the edit card's Remove too. Resolves the rate, or null.
+ * point). With [onRemove], the edit card's Remove too. [suggested], a promise of the server's rate
+ * today, fills the field once it comes if nothing was typed yet. Resolves the rate, or null.
  */
-function rateDialog(code, value = '', onRemove = null) {
+function rateDialog(code, value = '', onRemove = null, suggested = null) {
   return new Promise(resolve => {
     let answer = null
     const base = S.wallet.base
@@ -109,7 +115,32 @@ function rateDialog(code, value = '', onRemove = null) {
     })
     // The rate shown is selected to be typed over, unless typing has already begun.
     requestAnimationFrame(() => { if (input.value === value) input.select() })
+    suggested?.then(rate => {
+      if (rate === null || input.value !== value || !input.isConnected) return
+      input.value = rateInput(rate)
+      if (document.activeElement === input) input.select()
+    })
   })
+}
+
+/** The server's rate of [code] today in the base, or null without one. */
+async function serverRate(code) {
+  try {
+    return (await book.day(S.wallet.base, today(), [code]))?.rates?.[code] ?? null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * A new currency's rate: the server's when it is kept as offered, so it follows the server (rate.auto);
+ * one typed otherwise, kept by hand (rate.typed).
+ */
+async function askRate(code) {
+  const offered = serverRate(code)
+  const rate = await rateDialog(code, '', null, offered)
+  if (rate === null) return null
+  return write({ kind: rate === (await offered) ? 'rate.auto' : 'rate.typed', code, rate })
 }
 
 // ---- what the rows do ---------------------------------------------------------------------------
@@ -120,21 +151,44 @@ async function addCurrency() {
   const taken = new Set([w.base, ...w.rates.map(r => r.code)])
   const code = await currencyPicker({ title: 'Add currency', codes: ALL.filter(c => !taken.has(c)) })
   if (!code) return
-  const rate = await rateDialog(code)
-  if (rate !== null) write({ kind: 'rate.save', code, rate })
+  askRate(code)
 }
 
 /** A rate for [code] typed and kept, as adding a currency does once it is picked. */
 export async function addRateFor(code) {
   if (readOnlyNow()) return
-  const rate = await rateDialog(code)
-  if (rate !== null) write({ kind: 'rate.save', code, rate })
+  return askRate(code)
 }
 
+/** A rate typed over the one kept: from now on kept by hand, which the daily update leaves alone. */
 async function editRate(r) {
   if (readOnlyNow()) return
   const rate = await rateDialog(r.code, rateInput(r.rate), () => removeRate(r))
-  if (rate !== null && rate !== r.rate) write({ kind: 'rate.save', code: r.code, rate })
+  if (rate !== null && rate !== r.rate) write({ kind: 'rate.typed', code: r.code, rate })
+}
+
+/**
+ * [code] kept by hand ([on]), or following the server again, with today's rate from it at once when
+ * the server has one (rate.auto).
+ */
+async function setManual(code, on) {
+  if (readOnlyNow()) return
+  const w = S.wallet
+  if (on) return write({ kind: 'settings', changed: { ratesManual: withManual(w.settings.ratesManual, code, true) } })
+  const rate = await serverRate(code)
+  return write(rate === null ? { kind: 'rate.auto', code } : { kind: 'rate.auto', code, rate })
+}
+
+/** Rates updating by themselves, or not; switched on, today's come at once. */
+async function setAuto(on) {
+  if (readOnlyNow()) return
+  if ((await write({ kind: 'settings', changed: { ratesAuto: on } })) !== null && on) updateRates({ force: true })
+}
+
+/** The refresh button: today's rates now, but for those kept by hand. */
+async function refreshRates() {
+  if (readOnlyNow()) return
+  toast((await updateRates({ force: true })) ? 'Rates updated' : 'No rates from the server')
 }
 
 /** Taken away at once, as the phone's swipe does, with Undo putting it back where it was. */
@@ -146,6 +200,7 @@ async function removeRate(r) {
   }
   const order = w.rates.map(x => x.code)
   if (await write({ kind: 'rate.delete', code: r.code })) {
+    if (location.hash === `#/currency/${r.code}`) go('#/currencies')
     toast(`${r.code} removed`, {
       label: 'Undo',
       run: async () => {
@@ -181,11 +236,14 @@ async function pickBase() {
 }
 
 function rateMenu(r, at) {
-  const codes = S.wallet.rates.map(x => x.code)
+  const w = S.wallet
+  const codes = w.rates.map(x => x.code)
   const up = moved(codes, r.code, -1)
   const down = moved(codes, r.code, 1)
+  const manual = manualRates(w.settings).has(r.code)
   menu(at, [
     { label: 'Change rate', icon: 'edit', run: () => editRate(r) },
+    ...(w.settings.ratesAuto !== false ? [{ label: manual ? 'Automatic' : 'Manual', icon: manual ? 'history' : 'pin', run: () => setManual(r.code, !manual) }] : []),
     { label: 'Move up', icon: 'up', disabled: !up, run: () => reorder(up) },
     { label: 'Move down', icon: 'down', disabled: !down, run: () => reorder(down) },
     { label: 'Make base currency', icon: 'swap', run: () => changeBase(r.code) },
@@ -203,7 +261,7 @@ function rateRow(w, r) {
     type: 'button',
     'data-focus': `rate-${r.code}`,
     on: {
-      click: () => editRate(r),
+      click: () => go(`#/currency/${r.code}`),
       keydown: ev => {
         // Alt+Up and Alt+Down move it, as dragging does.
         if (ev.altKey && (ev.key === 'ArrowUp' || ev.key === 'ArrowDown')) {
@@ -214,6 +272,7 @@ function rateRow(w, r) {
       }
     }
   }, flagOf(r.code), h('span', { class: 'row-text' }, h('span', { class: 'row-label', text: `${r.code} ${currencySymbol(r.code)}` }), h('span', { class: 'row-sub', text: currencyName(r.code) })),
+  w.settings.ratesAuto !== false && !automatic(w.settings, r.code) ? h('span', { class: 'manual-mark', text: 'Manual' }) : null,
   h('span', { class: 'rate-value', text: `${rateText(r.rate)} ${w.base}` }))
   const row = h('div', { class: 'rate-row', 'data-key': r.code },
     h('span', { class: 'drag-handle', title: 'Drag to reorder' }, icon('drag', 'icon small')),
@@ -231,7 +290,7 @@ function currenciesView() {
     value: `${w.base} ${currencySymbol(w.base)}`,
     onClick: pickBase,
     attrs: { 'data-row': 'base' }
-  })])
+  }), switchRow('Automatic', w.settings.ratesAuto !== false, setAuto, { detail: updatedText(w) })])
   const list = h('div', { class: 'panel rate-list', role: 'list', 'aria-label': 'Billing currencies' }, w.rates.map(r => rateRow(w, r)))
   sortable(list, { onOrder: reorder })
   const billing = h('section', { class: 'list-group' }, h('h2', { class: 'section-title', text: 'Billing currencies' }),
@@ -281,23 +340,116 @@ function converter(w, compact = false) {
   return h('div', { class: `converter${compact ? ' compact' : ''}` }, rows)
 }
 
+/** "Updated Dec 17 08:12": when the copy's rates last came from the server, or null before they have. */
+function updatedText(w) {
+  const updated = Number(w.settings.ratesUpdatedAt) || 0
+  if (updated <= 0) return null
+  const d = new Date(updated)
+  const day = Math.floor((updated - d.getTimezoneOffset() * 60000) / 86400000)
+  return `Updated ${shortDay(day)} ${timeText(d.getHours() * 60 + d.getMinutes())}`
+}
+
 function exchangeView() {
   const w = S.wallet
-  const updated = Number(w.settings.ratesUpdatedAt) || 0
-  let stamp = null
-  if (updated > 0) {
-    const d = new Date(updated)
-    const day = Math.floor((updated - d.getTimezoneOffset() * 60000) / 86400000)
-    stamp = h('p', { class: 'muted small exchange-stamp', text: `Updated ${shortDay(day)} ${timeText(d.getHours() * 60 + d.getMinutes())}` })
-  }
+  const text = updatedText(w)
+  const stamp = text ? h('p', { class: 'muted small exchange-stamp', text }) : null
   return settingsPage('exchange', {
     title: 'Exchange Rate',
     back: '#/mine',
-    actions: [h('a', { class: 'icon-button', href: '#/currencies', 'aria-label': 'Currencies', title: 'Currencies' }, icon('edit'))]
+    actions: [
+      h('button', { class: 'icon-button', type: 'button', 'aria-label': 'Refresh rates', title: 'Refresh rates', 'data-refresh': '', on: { click: refreshRates } }, icon('history')),
+      h('a', { class: 'icon-button', href: '#/currencies', 'aria-label': 'Currencies', title: 'Currencies' }, icon('edit'))
+    ]
   }, [converter(w), stamp])
+}
+
+// ---- a currency's page --------------------------------------------------------------------------
+
+/** The rate of [code] in [w]'s base over the span chosen, loaded once a day per span and drawn again when it comes. */
+function seriesFor(w, code, span) {
+  const state = uiOf('currency', () => ({ span: 'year', pinned: null, series: new Map() }))
+  const t = today()
+  const key = `${w.base}|${code}|${span}|${t}`
+  let found = state.series.get(key)
+  if (!found) {
+    found = { status: 'loading', points: [] }
+    state.series.set(key, found)
+    const { from, to } = chartRange(span, t)
+    book.series(w.base, code, from, to).then(points => {
+      state.series.set(key, { status: 'ok', points })
+    }, err => {
+      state.series.set(key, { status: 'failed', points: [], text: problemText(err) })
+    }).then(() => {
+      if (location.hash === `#/currency/${code}` && !S.editor && !anyLayer()) render()
+    })
+  }
+  return found
+}
+
+/** "+2.9%", "−0.4%", "0.0%": a change to one decimal, and which way it went once rounded. */
+function percentOf(fraction) {
+  const pct = Math.round(fraction * 1000) / 10
+  return { text: `${pct > 0 ? '+' : pct < 0 ? '−' : ''}${Math.abs(pct).toFixed(1)}%`, way: pct > 0 ? ' up' : pct < 0 ? ' down' : '' }
+}
+
+/** #/currency/USD: the rate today and over time, the rate kept, Manual, and the rest of the row's menu. */
+function currencyView([code]) {
+  const w = S.wallet
+  const row = w.rates.find(r => r.code === code)
+  if (!row || code === w.base) return settingsPage('currency', { title: code ?? 'Currency', back: '#/currencies' }, [emptyNote('Not a billing currency')])
+  const state = uiOf('currency', () => ({ span: 'year', pinned: null, series: new Map() }))
+  if (state.code !== code) {
+    state.code = code
+    state.pinned = null
+  }
+  const found = seriesFor(w, code, state.span)
+  const points = found.points
+  const t = today()
+  const rateFigure = h('div', { class: 'rate-figure' })
+  const dayFigure = h('div', { class: 'rate-day muted' })
+  const show = i => {
+    const p = points[i] ?? null
+    rateFigure.textContent = p ? `${rateText(p.rate)} ${w.base}` : `${rateText(row.rate)} ${w.base}`
+    dayFigure.textContent = p ? dateText(p.day, t) : ''
+  }
+  const change = seriesChange(points)
+  const head = h('div', { class: 'panel currency-head' },
+    h('div', { class: 'currency-name' }, flagOf(code, 34), h('span', { class: 'row-text' }, h('span', { class: 'row-label', text: `1 ${code}` }), h('span', { class: 'row-sub', text: currencyName(code) }))),
+    h('div', { class: 'currency-figures' }, rateFigure, h('div', { class: 'rate-sub' }, dayFigure,
+      change === null ? null : h('span', { class: `rate-change${percentOf(change).way}`, text: percentOf(change).text, title: 'Change' }))))
+  const spans = segmented(CHART_SPANS, state.span, v => {
+    state.span = v
+    state.pinned = null
+    render()
+  }, { label: 'Span', className: 'rate-spans' })
+  let chart
+  if (found.status === 'loading') chart = h('div', { class: 'panel rate-chart-card loading' }, h('span', { class: 'spinner' }))
+  else if (found.status === 'failed') chart = emptyNote(found.text)
+  else if (!points.length) chart = emptyNote('None yet')
+  else {
+    chart = h('div', { class: 'panel rate-chart-card' }, rateChart({
+      points,
+      span: state.span,
+      pinned: () => state.pinned,
+      pin: i => { state.pinned = i },
+      show,
+      valueText: i => `${dateText(points[i].day, t)}: ${rateText(points[i].rate)} ${w.base}`
+    }))
+  }
+  show(points.length ? points.length - 1 : -1)
+  const auto = w.settings.ratesAuto !== false
+  const manual = manualRates(w.settings).has(code)
+  const kept = listGroup(null, [
+    valueRow('Rate', `${rateText(row.rate)} ${w.base}`, () => editRate(row), { attrs: { 'data-row': 'rate' } }),
+    auto ? switchRow('Manual', manual, v => setManual(code, v)) : null,
+    listRow({ title: 'Make base currency', onClick: () => { if (!readOnlyNow()) changeBase(code) }, attrs: { 'data-row': 'make-base' } }),
+    listRow({ title: 'Remove', danger: true, onClick: async () => { if (!readOnlyNow()) await removeRate(row) }, attrs: { 'data-row': 'remove' } })
+  ])
+  return settingsPage('currency', { title: code, back: '#/currencies' }, [head, spans, chart], kept)
 }
 
 export const routes = {
   'currencies': { nav: 'mine', title: 'Currencies and exchange rates', view: currenciesView },
+  'currency': { nav: 'mine', title: 'Currency', view: currencyView },
   'exchange': { nav: 'mine', title: 'Exchange Rate', view: exchangeView }
 }

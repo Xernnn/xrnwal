@@ -10,7 +10,7 @@ Your data lives on the phone. Only two things use the network: the sync, if you 
 the exchange-rate refresh, which sends the base currency code and runs only when you press the
 refresh button.
 
-Kotlin and Jetpack Compose, with Room for storage. Minimum Android 8.0. Version 1.7.2 (build 30).
+Kotlin and Jetpack Compose, with Room for storage. Minimum Android 8.0. Version 2.0.0 (build 31).
 Laid out and working like the money app it replaced, in its own code and with its own artwork; see
 [where it differs](#where-it-differs-from-money-manager). It was called xrnwallet
 (`com.xern.xrnwallet`) until 0.6.0; its backup files restore as they are.
@@ -82,8 +82,9 @@ with a job), and the widgets from the made-up month in `ui/WidgetPreviews.kt`, w
   next, and budgets per category, recurring bills that record themselves
   (and ask what to do about dates already past), and savings plans that are fixed, growing or open,
   each deposit moving money from the account it is paid from into the plan's.
-- **Currencies:** a base currency, others with their rates, and a converter. A bill keeps the rate it
-  was recorded at, so history doesn't move when rates change.
+- **Currencies:** a base currency, others with their rates, and a converter. Rates come each day from
+  your own sync server, unless you type one; each currency has its line over time. A bill takes the
+  rate of its own day and keeps it, so history doesn't move when rates change.
 - **Made to fit:** ledgers, categories and subcategories, tags, light and dark with colour accents,
   your own start of month, number formats, reminders that ring on the minute (their page says when
   notifications, Autostart or battery optimisation would stop one) and eight icon colours.
@@ -183,7 +184,7 @@ Every change writes the whole copy as the phone does, never over a newer one: wh
 first, the page does the same change to the phone's copy instead. The phone then takes the page's
 copy without asking. A copy from a newer app is shown but not written. The page signs in with the
 sync login (a cookie the other home-server pages share) or, in the xrnhub window, with the window's
-device login. It never records a recurring bill by itself; the phone does that. Version 0.2.0.
+device login. It never records a recurring bill by itself; the phone does that. Version 0.3.0.
 
 ```sh
 node --test web/test/*.test.mjs        # the page's figures and edits, and its writes to a real server
@@ -219,6 +220,17 @@ accident; `/versions` lists the earlier copies, every one of them even where a r
 share a number, and `/health` answers without a login. A copy
 that can't be read is moved aside, and the newest kept copy takes its place. Wrong passwords lock
 an address out for a while. Behind a proxy that passes the path on, it answers under `/xrnwal`.
+
+Devices can send just what they changed (`POST /changes`), which the server merges with the other
+devices' changes field by field, and listen for changes (`GET /changes?wait=25`), which reach every
+device listening as they are made. A log of what each version changed sits beside the earlier
+copies, a file a day, for 30 days. The protocol is in `docs/feature-spec.md`, "Sending changes".
+
+Once a day the server fetches every currency's exchange rate (`GET /rates`, `GET /rates/series`)
+and the closing prices of the shares, funds and coins in each wallet, which it writes into the
+wallet as changes of its own. These are the only requests it makes: the rate sources learn nothing
+about the wallets, and the price sources learn which symbols are held, not how many. Start it with
+`--no-fetch` to turn this off.
 
 `deploy.sh` runs the server tests and the laptop page's tests first and changes nothing if they
 fail; it installs the page (`web/`, without its tests) with the program. It runs the server as the

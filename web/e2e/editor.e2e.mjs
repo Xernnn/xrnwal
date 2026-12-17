@@ -11,7 +11,7 @@ import { after, before, test } from 'node:test'
 import { swapped } from '../lib/editor.js'
 import { TAG_COLORS } from '../lib/seed.js'
 import { billDay, billMinutes, Wallet } from '../lib/wallet.js'
-import { receiptPng, richDoc } from '../test/sample.mjs'
+import { isNewId, receiptPng, richDoc } from '../test/sample.mjs'
 import { LOGIN, USER, startServer } from '../test/support.mjs'
 import { launch } from './cdp.mjs'
 
@@ -23,6 +23,8 @@ const today = Math.floor((Date.now() + OFFSET * 1000) / 86400000)
 let server
 let browser
 let page
+// The template saved first, which the next test deletes and brings back.
+let template
 
 before(async () => {
   server = await startServer()
@@ -55,6 +57,7 @@ const value = expression => page.eval(expression)
 const toast = start => page.waitFor(`document.querySelector(".toast")?.textContent.startsWith(${JSON.stringify(start)})`, `the toast "${start}"`)
 async function until(check, what, timeout = 5000) {
   for (const end = Date.now() + timeout; !check(); await settle(50)) if (Date.now() > end) throw new Error(`timed out waiting for ${what}`)
+  await page.drawn()
 }
 async function newBill() {
   await page.press('n')
@@ -97,8 +100,10 @@ test('Save as template keeps the page once; the second time says so', async () =
   await toast('Template saved')
   const kept = stored().templates
   assert.equal(kept.length, before.length + 1)
-  assert.deepEqual(kept.at(-1), { id: 3, type: 0, categoryId: 5, accountId: 2, toAccountId: null, amountCents: 700, currency: 'AUD', feeCents: 0, note: '', inBudget: true, tagIds: '', sort: 2 })
-  await page.waitFor('document.querySelector(".template-chip[data-template=\\"3\\"]")', 'its chip')
+  template = kept.at(-1).id
+  assert.ok(isNewId(template))
+  assert.deepEqual(kept.at(-1), { id: template, type: 0, categoryId: 5, accountId: 2, toAccountId: null, amountCents: 700, currency: 'AUD', feeCents: 0, note: '', inBudget: true, tagIds: '', sort: 2 })
+  await page.waitFor(`document.querySelector('.template-chip[data-template="${template}"]')`, 'its chip')
   await page.click('.save-template')
   await toast('Already a template')
   assert.deepEqual(stored().templates, kept)
@@ -109,17 +114,17 @@ test('Save as template keeps the page once; the second time says so', async () =
 test('a template deleted from its menu goes, and Undo brings it back as it was', async () => {
   const before = stored().templates
   await newBill()
-  await page.click('.template-chip[data-template="3"]', { button: 'right' })
+  await page.click(`.template-chip[data-template="${template}"]`, { button: 'right' })
   await page.waitFor('document.querySelector(".menu-item")', 'the menu')
   await page.click('.menu-item')
   await toast('Template deleted')
   assert.deepEqual(stored().templates.map(t => t.id), [1, 2])
-  await page.waitFor('!document.querySelector(".template-chip[data-template=\\"3\\"]")', 'its chip gone')
+  await page.waitFor(`!document.querySelector('.template-chip[data-template="${template}"]')`, 'its chip gone')
   await page.click('.toast-action')
-  await page.waitFor('document.querySelector(".template-chip[data-template=\\"3\\"]")', 'its chip back')
+  await page.waitFor(`document.querySelector('.template-chip[data-template="${template}"]')`, 'its chip back')
   assert.deepEqual(stored().templates, before)
   // And the Delete key on a chip.
-  await page.eval('document.querySelector(".template-chip[data-template=\\"3\\"]").focus()')
+  await page.eval(`document.querySelector('.template-chip[data-template="${template}"]').focus()`)
   await page.press('Delete')
   await toast('Template deleted')
   assert.deepEqual(stored().templates.map(t => t.id), [1, 2])

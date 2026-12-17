@@ -1,7 +1,6 @@
 package com.xern.xrnwal
 
 import com.xern.xrnwal.data.HomeServer
-import com.xern.xrnwal.data.MarketRates
 import com.xern.xrnwal.data.PushResult
 import com.xern.xrnwal.data.ServerFailure
 import com.xern.xrnwal.data.ServerLogin
@@ -110,27 +109,15 @@ class HomeServerTest {
     }
 
     @Test
-    fun `the rate service is told nothing about the phone`() {
-        // Android's own User-Agent names the phone's model and system build.
-        val body = """{"result":"success","rates":{"AUD":1,"VND":17400}}"""
-        val at = serve {
-            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: ${body.length}\r\nConnection: close\r\n\r\n$body"
-        }
-        val rates = MarketRates.fetch("AUD", at.address + "/v6/latest/")
-        assertEquals(1.0 / 17400, rates?.get("VND") ?: 0.0, 1e-12)
-        assertEquals("xrnwal", at.uploads.single().headers["user-agent"])
-    }
-
-    @Test
     fun `a device login goes as a bearer token, a password as before`() {
         // The server takes xrndev_ logins since 27 Nov; the phone only ever sent the shared sync password.
         val token = "xrndev_0a1b2c3d_" + "A".repeat(40) + "b-_"
-        val at = serve { answer("304 Not Modified", "ETag: \"1\"") }
-        HomeServer(ServerLogin(at.address, "", " $token\n"), "test phone").newerThan(1, "")
-        phone(at).newerThan(1, "")
+        val at = serve { answer("204 No Content", "ETag: \"1\"") }
+        HomeServer(ServerLogin(at.address, "", " $token\n"), "test phone").changesAfter(1, "", 0)
+        phone(at).changesAfter(1, "", 0)
         assertEquals(listOf("Bearer $token", "Basic b3duZXI6cHc="), at.uploads.map { it.headers["authorization"] })
         // Anything not shaped like one is a password, sent with the user name.
-        HomeServer(ServerLogin(at.address, "owner", "xrndev_short"), "test phone").newerThan(1, "")
+        HomeServer(ServerLogin(at.address, "owner", "xrndev_short"), "test phone").changesAfter(1, "", 0)
         assertEquals("Basic " + java.util.Base64.getEncoder().encodeToString("owner:xrndev_short".toByteArray()), at.uploads.last().headers["authorization"])
     }
 

@@ -68,6 +68,16 @@ class MainActivity : FragmentActivity() {
     override fun onStart() {
         super.onStart()
         com.xern.xrnwal.domain.Dates.use24Hour = android.text.format.DateFormat.is24HourFormat(this)
+        // Today's exchange rates, once on each day the app is used (Repository.updateRates), after the
+        // sync that opening starts has had a moment to bring the other device's; and the days the
+        // holdings are valued at (Rates.ensureHoldings).
+        (application as WalletApp).let { app ->
+            app.scope.launch {
+                kotlinx.coroutines.delay(RATES_AFTER_MILLIS)
+                app.repository.updateRates()
+                app.repository.rates.ensureHoldings(app.repository.snapshot.value, java.time.LocalDate.now())
+            }
+        }
         if (stoppedAt != 0L && SystemClock.elapsedRealtime() - stoppedAt > RELOCK_AFTER_MILLIS) locked = true
     }
 
@@ -134,5 +144,6 @@ class MainActivity : FragmentActivity() {
     companion object {
         const val ACTION_ADD_BILL = "com.xern.xrnwal.ADD_BILL"
         private const val RELOCK_AFTER_MILLIS = 60_000L
+        private const val RATES_AFTER_MILLIS = 5_000L
     }
 }

@@ -30,6 +30,7 @@ import com.xern.xrnwal.data.Account
 import com.xern.xrnwal.data.AccountKind
 import com.xern.xrnwal.data.Seed
 import com.xern.xrnwal.data.netWorth
+import com.xern.xrnwal.data.worth
 import com.xern.xrnwal.domain.Calculator
 import com.xern.xrnwal.domain.Dates
 import com.xern.xrnwal.domain.Money
@@ -43,9 +44,10 @@ fun AccountsScreen() {
     val nav = LocalNav.current
     val repo = LocalRepo.current
     val hide = settings.hideAmounts
-    val summary = remember(s) { s.netAssets() }
     val rules = settings.periodRules
     val today = LocalDate.now()
+    // Net assets with the holdings in them, by kind (data/NetWorth.kt, docs/next.md part 6).
+    val summary = remember(s, today) { s.worth(today) }
     // Month by month, as the figure above counts; hidden with the amounts, since the line gives them away.
     val trend = remember(s, rules, today) { s.netWorth(rules, today) }
     fun shown(text: String) = if (hide) "****" else text
@@ -80,10 +82,14 @@ fun AccountsScreen() {
                     }
                 }
             }
-            if (!hide) NetWorthCard(trend, today)
+            if (!hide) WorthCard(trend, today)
             AccountGroup("Savings Account", s.accounts.filter { !it.archived && it.kind == AccountKind.SAVINGS }, hide)
             AccountGroup("Credit Account", s.accounts.filter { !it.archived && it.kind == AccountKind.CREDIT }, hide)
+            PeopleGroup(s.people.filter { !it.archived }, hide)
             AccountGroup("Archived", s.accounts.filter { it.archived }, hide)
+            // Archived people after archived accounts, each opening their own page.
+            s.people.filter { it.archived }.forEach { PersonRow(it, hide) }
+            HoldingsSection(hide)
         }
     }
 }
@@ -242,8 +248,16 @@ fun AccountEditScreen(id: Long) {
     var included by remember { mutableStateOf(existing?.includeInTotal ?: true) }
     var pickCurrency by remember { mutableStateOf(false) }
     var choosing by remember { mutableStateOf(existing == null) }
+    var addingPerson by remember { mutableStateOf(false) }
 
     if (choosing) {
+        if (addingPerson) {
+            AddPersonDialog(onDismiss = { addingPerson = false }) { added ->
+                addingPerson = false
+                nav.leavePage()
+                nav.navigate("person/$added")
+            }
+        }
         Page("Add account") {
             ScrollBody {
                 listOf(AccountKind.SAVINGS to "Savings Account", AccountKind.CREDIT to "Credit Account").forEach { (type, label) ->
@@ -271,6 +285,9 @@ fun AccountEditScreen(id: Long) {
                         }
                     }
                 }
+                // Someone you pay for or who pays for you (docs/next.md part 3): a name is all they need.
+                SectionTitle("People")
+                Panel { PersonOption { addingPerson = true } }
             }
         }
         return

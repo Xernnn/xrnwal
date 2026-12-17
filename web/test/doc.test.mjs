@@ -8,7 +8,7 @@ import { test } from 'node:test'
 import { applyEdit, changes, EditProblem, formOf, hasUnsafeNumber, readOnlyReason } from '../lib/doc.js'
 import { dayOf } from '../lib/periods.js'
 import { EXPENSE, INCOME, TRANSFER, Wallet } from '../lib/wallet.js'
-import { at, OFFSET, sampleDoc } from './sample.mjs'
+import { at, isNewId, OFFSET, sampleDoc } from './sample.mjs'
 
 const TODAY = dayOf(2026, 12, 16)
 const KEYS = ['id', 'ledgerId', 'type', 'categoryId', 'accountId', 'toAccountId', 'amountCents', 'currency', 'rate', 'feeCents', 'toAmountCents', 'note', 'photo', 'atMillis', 'inBudget', 'recurringId', 'offsetSeconds']
@@ -102,20 +102,22 @@ test("a foreign bill that never had what it put into the account gets it on any 
   assert.equal(billIn(update(doc, 11, { note: 'Bun cha' }), 11).toAmountCents, Math.round(2000 / 0.0000588))
 })
 
-test('a new bill gets the next id and every field the phone writes, in the phone order', () => {
+test('a new bill gets a new id and every field the phone writes, in the phone order', () => {
   const before = fresh()
   const form = { type: EXPENSE, categoryId: 2, accountId: 1, toAccountId: null, amountCents: 650, currency: 'AUD', feeCents: 0, note: ' Tea ', ledgerId: 1, inBudget: true, when: null, tagIds: [2, 1, 99] }
   const opened = at(TODAY, 10 * 60, TOKYO)
   const { doc, id } = applyEdit(before, { kind: 'add', form, at: opened })
-  assert.equal(id, 14)
-  const row = billIn(doc, 14)
+  assert.ok(isNewId(id))
+  const row = billIn(doc, id)
   assert.deepEqual(Object.keys(row), KEYS)
-  assert.deepEqual(row, { id: 14, ledgerId: 1, type: EXPENSE, categoryId: 2, accountId: 1, toAccountId: null, amountCents: 650, currency: 'AUD', rate: 1, feeCents: 0, toAmountCents: null, note: 'Tea', photo: null, atMillis: opened, inBudget: true, recurringId: null, offsetSeconds: TOKYO })
-  assert.deepEqual(doc.bills.map(b => b.id), [...before.bills.map(b => b.id), 14])
+  assert.deepEqual(row, { id, ledgerId: 1, type: EXPENSE, categoryId: 2, accountId: 1, toAccountId: null, amountCents: 650, currency: 'AUD', rate: 1, feeCents: 0, toAmountCents: null, note: 'Tea', photo: null, atMillis: opened, inBudget: true, recurringId: null, offsetSeconds: TOKYO })
+  assert.deepEqual(doc.bills.map(b => b.id), [...before.bills.map(b => b.id), id])
   // Its tags, the ones that are there, in the phone's order; tag 99 is no tag.
-  assert.deepEqual(doc.billTags.filter(t => t.billId === 14), [{ billId: 14, tagId: 1 }, { billId: 14, tagId: 2 }])
-  onlyBillsChanged(before, doc, [14], { tags: true })
-  assert.deepEqual(doc.billTags.filter(t => t.billId !== 14), before.billTags)
+  assert.deepEqual(doc.billTags.filter(t => t.billId === id), [{ billId: id, tagId: 1 }, { billId: id, tagId: 2 }])
+  onlyBillsChanged(before, doc, [id], { tags: true })
+  assert.deepEqual(doc.billTags.filter(t => t.billId !== id), before.billTags)
+  // The next one made is past it.
+  assert.ok(applyEdit(doc, { kind: 'add', form, at: opened }).id > id)
 })
 
 test('a new transfer into the dong wallet fixes what lands there', () => {
@@ -129,7 +131,8 @@ test('a new transfer into the dong wallet fixes what lands there', () => {
 
 test("a new income keeps no second account nor fee, whatever the form held", () => {
   const form = { type: INCOME, categoryId: 30, accountId: 2, toAccountId: 3, amountCents: 100, currency: 'AUD', feeCents: 50, note: '', ledgerId: 2, inBudget: true, when: null, tagIds: [] }
-  const row = billIn(applyEdit(fresh(), { kind: 'add', form, at: 1 }).doc, 14)
+  const { doc, id } = applyEdit(fresh(), { kind: 'add', form, at: 1 })
+  const row = billIn(doc, id)
   assert.deepEqual([row.toAccountId, row.feeCents, row.ledgerId], [null, 0, 2])
 })
 
@@ -190,7 +193,8 @@ test('an edit done again on a newer copy changes only what the owner changed', (
 test('a copy the page could spoil is read only', () => {
   const doc = fresh()
   assert.equal(readOnlyReason(doc, JSON.stringify(doc)), null)
-  assert.equal(readOnlyReason({ ...doc, version: 4 }, ''), 'newer')
+  assert.equal(readOnlyReason({ ...doc, version: 4 }, ''), null)
+  assert.equal(readOnlyReason({ ...doc, version: 5 }, ''), 'newer')
   assert.equal(readOnlyReason({ ...doc, settings: '{' }, ''), 'settings')
   assert.equal(readOnlyReason({ ...doc, settings: { a: 1 } }, ''), 'settings')
   assert.equal(readOnlyReason({ version: 3 }, ''), 'empty')

@@ -1,9 +1,10 @@
 // For the page's tests: the real sync server (server/xrnwal-sync.py) on a free port, with a made-up
-// login and an empty data folder that go when the test ends.
+// login and an empty data folder that go when the test ends. It fetches no exchange rates or prices
+// (--no-fetch): a test that wants rates writes made-up ones into its folder (rates()).
 
 import { execFileSync, spawn } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -25,7 +26,10 @@ function freePort() {
   })
 }
 
-/** The server, running; `stop()` ends it and removes its data. */
+/**
+ * The server, running; `stop()` ends it and removes its data. It fetches no rates or prices from
+ * outside (--no-fetch): tests never reach the internet, and its daily job would write the copy.
+ */
 export async function startServer({ web = join(ROOT, 'web') } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'xrnwal-web-'))
   const hash = execFileSync('python3', ['-c', 'import bcrypt, sys; print(bcrypt.hashpw(sys.argv[1].encode(), bcrypt.gensalt(4)).decode())', LOGIN], { encoding: 'utf8' }).trim()
@@ -33,7 +37,7 @@ export async function startServer({ web = join(ROOT, 'web') } = {}) {
   writeFileSync(users, `${USER}:${hash}\n`)
   const port = await freePort()
   const data = join(dir, 'data')
-  const proc = spawn('python3', [join(ROOT, 'server', 'xrnwal-sync.py'), '--port', String(port), '--data', data, '--users', users, '--web', web], {
+  const proc = spawn('python3', [join(ROOT, 'server', 'xrnwal-sync.py'), '--port', String(port), '--data', data, '--users', users, '--web', web, '--no-fetch'], {
     stdio: ['ignore', 'ignore', 'pipe'],
     env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' }
   })
@@ -95,6 +99,15 @@ export async function startServer({ web = join(ROOT, 'web') } = {}) {
     async phoneGet(headers = {}) {
       const res = await fetch(`${origin}/state`, { headers: { Authorization: auth, ...headers } })
       return { status: res.status, version: (res.headers.get('ETag') || '').replace(/"/g, ''), tag: res.headers.get('X-Tag'), follows: res.headers.get('X-Follows'), by: null, doc: res.status === 200 ? await res.json() : null }
+    },
+    /**
+     * Made-up exchange rates for [day] ("2026-12-11"), as the server's daily job keeps them: units of
+     * each currency per US dollar ({USD: 1, AUD: 1.52, ...}), shared by every user.
+     */
+    rates(day, usd) {
+      const folder = join(data, 'rates')
+      mkdirSync(folder, { recursive: true })
+      writeFileSync(join(folder, `${day}.json`), JSON.stringify({ date: day, source: 'test', usd }))
     },
     /** What the server keeps beside the copy: who wrote it. */
     stored() {

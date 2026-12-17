@@ -38,11 +38,26 @@ const KEYS = {
 const MODS = { Alt: 1, Control: 2, Meta: 4, Shift: 8 }
 
 /**
+ * Starts Chromium, and once more, with twice the time, if the first one didn't come up: on a busy
+ * CI machine two browsers starting at once each once took over 30 s, and every test of both files
+ * failed without having run.
+ */
+export async function launch(options = {}) {
+  try {
+    return await launchOnce(options)
+  } catch (e) {
+    if (!/^Chromium didn't (start|answer)/.test(e.message)) throw e
+    console.error(`# ${e.message.split(':')[0]}; starting it again`)
+    return await launchOnce({ ...options, startTimeout: 2 * (options.startTimeout ?? 30_000) })
+  }
+}
+
+/**
  * Starts Chromium, or throws once [startTimeout] ms pass without it: then the browser is killed, so
  * nothing it started keeps the test run waiting. (A CI run once timed out here at 10 s, and the
  * browser left running held the suite open until the job's 30-minute limit.)
  */
-export async function launch({ width = 1094, height = 862, startTimeout = 30_000 } = {}) {
+async function launchOnce({ width = 1094, height = 862, startTimeout = 30_000 } = {}) {
   const exe = findChrome()
   if (!exe) throw new Error('no Chromium found (set XRNWAL_CHROME)')
   const profile = mkdtempSync(join(tmpdir(), 'xrnwal-chrome-'))
@@ -158,10 +173,27 @@ export async function launch({ width = 1094, height = 862, startTimeout = 30_000
       async scheme(dark) {
         await call('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: dark ? 'dark' : 'light' }] })
       },
-      async box(selector) {
-        const b = await page.eval(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return null; el.scrollIntoView({ block: 'nearest' }); const r = el.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height } })()`)
-        if (!b) throw new Error(`no ${selector}`)
-        return b
+      // Waits up to 5 s for the element, as a person waits for what they mean to click: the page
+      // draws some things (an Undo, a saved row) only once the server has answered, a moment after a
+      // test that watches the server sees the write, and on a slow machine that moment is long.
+      /**
+       * Waits until the page has no save in flight (state.js keeps body.saving on from a write until
+       * its answer is drawn). A test that saw the server store a write reads the page only after this:
+       * the server stores it a moment before the page has the answer, and on a slow machine that
+       * moment is long enough to read the page as it was.
+       */
+      async drawn(timeout = 10_000) {
+        await page.waitFor('!document.body.classList.contains("saving")', 'the page to draw what it saved', timeout)
+      },
+      async box(selector, timeout = 5_000) {
+        const find = `(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return null; el.scrollIntoView({ block: 'nearest' }); const r = el.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height } })()`
+        const until = Date.now() + timeout
+        for (;;) {
+          const b = await page.eval(find)
+          if (b) return b
+          if (Date.now() > until) throw new Error(`no ${selector}`)
+          await new Promise(resolve => setTimeout(resolve, 50))
+        }
       },
       async mouse(x, y, { button = 'left', clicks = 1 } = {}) {
         await call('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y })

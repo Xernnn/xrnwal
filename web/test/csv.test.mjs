@@ -15,7 +15,7 @@ import { applyEdit, PROBLEMS } from '../lib/doc.js'
 import { EditProblem } from '../lib/edits.js'
 import { dayOf } from '../lib/periods.js'
 import { EXPENSE, INCOME, TRANSFER, Wallet } from '../lib/wallet.js'
-import { richDoc, sampleDoc } from './sample.mjs'
+import { increasing, isNewId, richDoc, sampleDoc, withoutIds } from './sample.mjs'
 
 const today = dayOf(2026, 12, 17)
 const emptyWallet = (settings = {}) => ({ version: 3, settings: JSON.stringify({ baseCurrency: 'AUD', ...settings }), ledgers: [], accounts: [], categories: [], tags: [], bills: [], billTags: [], rates: [] })
@@ -108,7 +108,8 @@ test('a file the page wrote reads back as the same bills, and imports as them', 
   const back = new Wallet(doc)
   // Written again, the imported wallet gives the same file: dates, amounts, rates, names, tags and all.
   assert.equal(writeBills(back, everything(back)), text)
-  assert.deepEqual(doc.ledgers, [{ id: 1, name: 'Daily', cover: 0, currency: 'AUD', sort: 0 }])
+  assert.deepEqual(withoutIds(doc.ledgers), [{ name: 'Daily', cover: 0, currency: 'AUD', sort: 0 }])
+  assert.ok(isNewId(doc.ledgers[0].id))
   assert.equal(doc.accounts.find(a => a.name === 'Dong wallet').currency, 'VND', 'every bill of it in dong')
   assert.equal(doc.accounts.find(a => a.name === 'Everyday').currency, 'AUD')
   assert.deepEqual(doc.rates, [{ code: 'VND', rate: 0.0000588, sort: 0 }])
@@ -116,8 +117,8 @@ test('a file the page wrote reads back as the same bills, and imports as them', 
   assert.equal(doc.categories.find(c => c.id === coffee.parentId).name, 'Food')
   assert.equal(coffee.icon, '⭐', 'no seed category of that name')
   assert.equal(doc.categories.find(c => c.name === 'Salary').icon, '👛', "the seed's icon for a name it has")
-  // Ids in order, bill tags by bill then tag, as the phone writes them.
-  assert.deepEqual(doc.bills.map(b => b.id), doc.bills.map((_, i) => i + 1))
+  // New ids, in order, bill tags by bill then tag, as the phone writes them.
+  assert.ok(doc.bills.every(b => isNewId(b.id)) && increasing(doc.bills.map(b => b.id)))
   assert.deepEqual(doc.billTags, [...doc.billTags].sort((a, b) => a.billId - b.billId || a.tagId - b.tagId))
   // Nothing fixed into an account in another currency, a photo or a rule: the phone's import sets none.
   assert.ok(doc.bills.every(b => b.toAmountCents === null && b.photo === null && b.recurringId === null && b.offsetSeconds === 36000))
@@ -165,13 +166,15 @@ test('import makes the ledgers, accounts, categories, tags and rates it has not 
   assert.equal(added[0].accountId, 1)
   assert.equal(out.categories.find(c => c.id === added[0].categoryId).name, 'Bakery')
   assert.equal(out.categories.find(c => c.id === added[0].categoryId).parentId, 1, 'under the Food it had')
-  assert.deepEqual(out.ledgers.slice(before.ledgers), [{ id: 3, name: 'General', cover: 0, currency: 'AUD', sort: 0 }], 'daily and Trip were there')
+  assert.deepEqual(withoutIds(out.ledgers.slice(before.ledgers)), [{ name: 'General', cover: 0, currency: 'AUD', sort: 0 }], 'daily and Trip were there')
   assert.equal(added[1].ledgerId, 2)
   // Card US's bills are in dollars and yen: not one currency, so the base.
-  assert.deepEqual(out.accounts.slice(before.accounts), [
-    { id: 6, name: 'Card US', kind: 0, icon: '💳', color: 0xff3a3a3f, currency: 'AUD', openingCents: 0, note: '', includeInTotal: true, archived: false, sort: 0 },
-    { id: 7, name: 'New saver', kind: 0, icon: '💳', color: 0xff3a3a3f, currency: 'AUD', openingCents: 0, note: '', includeInTotal: true, archived: false, sort: 0 }
+  assert.deepEqual(withoutIds(out.accounts.slice(before.accounts)), [
+    { name: 'Card US', kind: 0, icon: '💳', color: 0xff3a3a3f, currency: 'AUD', openingCents: 0, note: '', includeInTotal: true, archived: false, sort: 0 },
+    { name: 'New saver', kind: 0, icon: '💳', color: 0xff3a3a3f, currency: 'AUD', openingCents: 0, note: '', includeInTotal: true, archived: false, sort: 0 }
   ])
+  assert.ok(out.accounts.slice(before.accounts).every(a => isNewId(a.id)))
+  assert.ok(added.every(b => isNewId(b.id)) && increasing(added.map(b => b.id)))
   assert.deepEqual(out.categories.slice(before.categories).map(c => [c.name, c.type, c.parentId, c.icon, c.sort]), [
     ['Bakery', EXPENSE, 1, '⭐', before.categories],
     ['Travel', EXPENSE, null, '⭐', before.categories + 1]

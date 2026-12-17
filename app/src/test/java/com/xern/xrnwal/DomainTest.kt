@@ -1,6 +1,7 @@
 package com.xern.xrnwal
 
 import com.xern.xrnwal.data.Account
+import com.xern.xrnwal.data.Allocations
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonArray
@@ -14,7 +15,6 @@ import com.xern.xrnwal.data.Budget
 import com.xern.xrnwal.data.Category
 import com.xern.xrnwal.data.CurrencyRate
 import com.xern.xrnwal.data.Ledger
-import com.xern.xrnwal.data.MarketRates
 import com.xern.xrnwal.data.PhotoFiles
 import com.xern.xrnwal.data.Rebased
 import com.xern.xrnwal.data.Recurring
@@ -355,7 +355,7 @@ class DomainTest {
             bill(LocalDate.of(2026, 5, 1), 1234567),
             bill(LocalDate.of(2026, 6, 1), 1202422, BillType.INCOME),
         )
-        assertEquals(-32145L, Stats.carriedBalance(bills, LocalDate.of(2026, 11, 30)))
+        assertEquals(-32145L, Stats.carriedBalance(bills, LocalDate.of(2026, 11, 30), Allocations.NONE))
     }
 
     @Test
@@ -368,7 +368,7 @@ class DomainTest {
         )
         assertEquals(490_000_000L, snapshot.balance(abroad))
         assertEquals(27288L, snapshot.balanceInBase(abroad))
-        assertEquals(7212L, snapshot.bills.totals().expense)
+        assertEquals(7212L, snapshot.bills.totals(snapshot.allocations).expense)
     }
 
     @Test
@@ -539,8 +539,8 @@ class DomainTest {
         assertEquals(25_200L, corrected.copy(plans = listOf(plan), deposits = deposits).balance(savings))
 
         // Neither spending nor income: the month's figures leave it out.
-        assertEquals(5_000L, corrected.bills.totals().expense)
-        assertEquals(0L, corrected.bills.totals().income)
+        assertEquals(5_000L, corrected.bills.totals(corrected.allocations).expense)
+        assertEquals(0L, corrected.bills.totals(corrected.allocations).income)
     }
 
     @Test
@@ -992,21 +992,6 @@ class DomainTest {
             assertEquals(table, "INTEGER", column["affinity"]!!.jsonPrimitive.content)
             assertEquals(table, "false", column["notNull"]?.jsonPrimitive?.content ?: "false")
         }
-    }
-
-    @Test
-    fun aRefreshedRateThatIsNotAPositiveNumberIsLeftOut() {
-        // As open.er-api.com answers: how much of each currency one Australian dollar buys.
-        val body = """{"result":"success","base_code":"AUD","rates":{"AUD":1,"USD":0.65,"VND":16500,""" +
-            """"ZERO":0,"BELOW":-2,"TINY":1e-320,"HUGE":1e400}}"""
-        val rates = MarketRates.parse(body) ?: emptyMap()
-        assertEquals(setOf("AUD", "USD", "VND"), rates.keys)
-        assertEquals(1.0 / 16500, rates["VND"] ?: 0.0, 1e-15)
-        assertEquals(1.0, rates["AUD"] ?: 0.0, 0.0)
-        // One rate written as text loses only itself, not the whole refresh.
-        assertEquals(setOf("USD"), MarketRates.parse("""{"rates":{"USD":0.65,"VND":"16500"}}""")?.keys)
-        assertNull(MarketRates.parse("""{"result":"error","error-type":"unsupported-code"}"""))
-        assertNull(MarketRates.parse("""{"rates":{"ZERO":0}}"""))
     }
 
     @Test

@@ -13,7 +13,7 @@ import {
 } from '../lib/planning.js'
 import { due, occurrence } from '../lib/schedule.js'
 import { billDay, Wallet } from '../lib/wallet.js'
-import { richDoc, sampleDoc } from './sample.mjs'
+import { isNewId, richDoc, sampleDoc } from './sample.mjs'
 
 const today = dayOf(2026, 12, 17)
 const noon = browserMillis(today, 12 * 60)
@@ -65,9 +65,9 @@ test('saving a budget changes the one there, one per category; deleting takes it
   assert.equal(overall.id, 1)
   assert.deepEqual(overall.doc.budgets, [{ id: 1, categoryId: null, amountCents: 250000 }, { id: 2, categoryId: 1, amountCents: 40000 }])
   const added = apply(overall.doc, { kind: 'budget.save', categoryId: 3, amountCents: 8000 })
-  assert.equal(added.id, 3)
+  assert.ok(isNewId(added.id))
   const again = apply(added.doc, { kind: 'budget.save', categoryId: 3, amountCents: 9000 })
-  assert.equal(again.id, 3)
+  assert.equal(again.id, added.id)
   assert.equal(again.doc.budgets.filter(b => b.categoryId === 3).length, 1)
   assert.equal(again.doc.budgets.find(b => b.categoryId === 3).amountCents, 9000)
   const gone = apply(again.doc, { kind: 'budget.delete', categoryId: 3 })
@@ -79,7 +79,8 @@ test('saving a budget changes the one there, one per category; deleting takes it
   // With no monthly budget, saving one makes it.
   const none = { ...doc, budgets: [] }
   const made = apply(none, { kind: 'budget.save', categoryId: null, amountCents: 100 })
-  assert.deepEqual(made.doc.budgets, [{ categoryId: null, amountCents: 100, id: 1 }])
+  assert.deepEqual(made.doc.budgets, [{ categoryId: null, amountCents: 100, id: made.id }])
+  assert.ok(isNewId(made.id))
 })
 
 test('Rollover switches on from the accounting month today is in, whatever month is shown', () => {
@@ -171,13 +172,13 @@ const NEW_PLAN = { type: 'FIXED', name: '  Car  ', icon: '🚗', targetCents: 60
 test('a plan is saved as the phone’s editor saves it, and refused as it refuses', () => {
   const doc = richDoc(today)
   const { doc: out, id } = apply(doc, { kind: 'plan.save', plan: NEW_PLAN })
-  assert.equal(id, 4)
-  const row = out.plans.find(p => p.id === 4)
+  assert.ok(isNewId(id))
+  const row = out.plans.find(p => p.id === id)
   assert.equal(row.name, 'Car')
   assert.equal(row.note, 'soon')
   assert.equal(row.startCents, 600000)
   assert.equal(row.fromAccountId, 2)
-  assert.deepEqual(out.plans.map(p => p.id), [1, 2, 3, 4])
+  assert.deepEqual(out.plans.map(p => p.id), [1, 2, 3, id])
   assert.throws(() => apply(doc, { kind: 'plan.save', plan: { ...NEW_PLAN, name: ' ' } }), refused('plan.fields'))
   assert.throws(() => apply(doc, { kind: 'plan.save', plan: { ...NEW_PLAN, startCents: 0 } }), refused('plan.fields'))
   assert.throws(() => apply(doc, { kind: 'plan.save', plan: { ...NEW_PLAN, fromAccountId: 6 } }), refused('same'))
@@ -207,7 +208,8 @@ test('a deposit moves its amount out of the paying account into the receive acco
   const balances = w => [w.balance(w.accountById.get(6)), w.balance(w.accountById.get(2))]
   const [savings, everyday] = balances(before)
   const { doc: out, id } = apply(doc, { kind: 'deposit.add', planId: 1, amountCents: 25000, atMillis: noon })
-  assert.deepEqual(out.deposits.find(d => d.id === id), { planId: 1, amountCents: 25000, atMillis: noon, fromAccountId: 2, id: 6 })
+  assert.ok(isNewId(id))
+  assert.deepEqual(out.deposits.find(d => d.id === id), { planId: 1, amountCents: 25000, atMillis: noon, fromAccountId: 2, id })
   assert.deepEqual(balances(wallet(out)), [savings + 25000, everyday - 25000])
   const after = wallet(out)
   assert.deepEqual(planSchedule(after, after.planById.get(1)).slice(0, 4).map(s => s.done), [true, true, true, false])
@@ -362,7 +364,7 @@ test('a new rule whose passed dates are all in the records links those bills and
   assert.deepEqual([q.title, q.confirm, q.answer, q.dismiss], ['3 past dates', 'Link', 'link', null])
   assert.equal(q.text, 'All 3 bills are already in your records, so they will be linked to this rule. Nothing new is added.')
   const { doc: out, id } = apply(doc, { kind: 'recurring.save', rule, answer: 'link', at: noon })
-  assert.equal(id, 3)
+  assert.ok(isNewId(id))
   assert.equal(out.bills.length, doc.bills.length)
   assert.deepEqual(out.bills.filter(b => b.recurringId === id).map(b => b.id), bills)
   const saved = out.recurring.find(r => r.id === id)

@@ -13,6 +13,7 @@ import { ruleTags, upcomingName, whenFrom } from '../lib/schedule.js'
 import { argb, EXPENSE, INCOME, TRANSFER } from '../lib/wallet.js'
 import { budgetBlock, ledgerPicker } from '../parts.js'
 import { billIcon, dayBlock, foundLine } from '../rows.js'
+import { selectable } from '../select.js'
 import { arrows, go, openEditor, render, S, shownLedger, today, uiOf } from '../state.js'
 import { bubble, glyph, h, icon } from '../ui.js'
 
@@ -114,9 +115,11 @@ function homeList(page, t) {
   const u = ui()
   if (u.search.trim()) {
     const found = w.search(u.search)
+    selectable(found.map(b => b.id))
     if (!found.length) return [emptyNote('No bills')]
     return [foundLine(found), ...lazyBlocks([...byDay(found)].map(([day, bills]) => () => dayBlock(day, bills)), u)]
   }
+  selectable([...page.fromToday, ...page.beforeToday].flatMap(d => d.bills.map(b => b.id)))
   if (!page.days.length) return [emptyNote('No bills in this period')]
   const day = d => () => (d.bills.length ? dayBlock(d.day, d.bills) : noRecord(d.day, t))
   const blocks = [...page.fromToday.map(day), page.upcoming ? () => upcomingCard(page.upcoming) : null, ...page.beforeToday.map(day)].filter(Boolean)
@@ -199,12 +202,12 @@ function upcomingRow(u) {
   const bill = upcomingBill(w, u)
   let middle
   if (bill.type === TRANSFER) {
-    middle = [h('div', { class: 'row-title', text: w.accountById.get(bill.accountId)?.name ?? 'No account' }),
+    middle = [h('div', { class: 'row-title', text: w.accountOrPerson(bill.accountId)?.name ?? 'No account' }),
       icon('down2', 'icon tiny accent-text'),
-      h('div', { class: 'row-title', text: w.accountById.get(bill.toAccountId)?.name ?? 'No account' }),
+      h('div', { class: 'row-title', text: w.accountOrPerson(bill.toAccountId)?.name ?? 'No account' }),
       bill.note ? h('div', { class: 'row-detail', text: bill.note }) : null]
   } else {
-    const account = s.showAccountOnCard ? w.accountById.get(bill.accountId)?.name?.trim() : null
+    const account = s.showAccountOnCard ? w.accountOrPerson(bill.accountId)?.name?.trim() : null
     const detail = [account, bill.note || null].filter(Boolean).join('  ')
     middle = [h('div', { class: 'row-title', text: w.categoryLabel(bill.categoryId) }), detail ? h('div', { class: 'row-detail', text: detail }) : null]
   }

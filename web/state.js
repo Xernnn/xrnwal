@@ -3,12 +3,14 @@
 // (render, signedOut, openEditor) so a view can ask for them without importing app.js.
 
 import { commit, makeApi, problemText, ReadOnly, SignedOut } from './lib/api.js'
-import { EditProblem, PROBLEMS, readOnlyReason } from './lib/doc.js'
+import { applyChanges } from './lib/changes.js'
+import { EditProblem, hasUnsafeNumber, PROBLEMS, readOnlyReason } from './lib/doc.js'
+import { Listener } from './lib/live.js'
 import { today as todayHere } from './lib/periods.js'
 import { ALL_LEDGERS, argb, TRANSFER, Wallet } from './lib/wallet.js'
 import { toast } from './ui.js'
 
-export const VERSION = '0.2.0'
+export const VERSION = '0.3.0'
 export const ACCENTS = ['#FFD633', '#4F9DFF', '#4CD08A', '#FF7EB6', '#FF9F45']
 export const ACCENT_NAMES = ['Yellow', 'Blue', 'Green', 'Pink', 'Orange']
 export const LEDGER_COVERS = ['📒', '⛄', '🌿', '🌸', '🌊', '🌙']
@@ -34,6 +36,11 @@ export function uiOf(name, init = () => ({})) {
 export const hooks = {
   render: () => {},
   signedOut: () => {},
+  /**
+   * heard(changes, {draw}): the copy took other devices' [changes] (null: it was read whole). app.js
+   * closes a bill open in the editor that went with them, and with [draw] draws the page again.
+   */
+  heard: () => {},
   /** openEditor(billId = null, options = {day, fill, template, again}) */
   openEditor: () => {}
 }
@@ -112,20 +119,43 @@ export const READ_ONLY = {
 }
 
 /**
- * Does [edit] to the server's copy (lib/api.js's commit, which never writes over a newer copy) and
- * draws the page again. Returns the id the edit made or changed, or null, with the reason shown, when
- * it couldn't be done. [quiet] leaves the page as it is (for a view that draws itself).
+ * Does [edit] to the server's copy (lib/api.js's commit, which sends what it changed and takes what
+ * other devices changed meanwhile) and draws the page again. Returns the id the edit made or changed,
+ * or null, with the reason shown, when it couldn't be done. [quiet] leaves the page as it is (for a
+ * view that draws itself).
  */
-export async function write(edit, { quiet = false } = {}) {
+// Writes go out one at a time, each on the copy the one before it stored. Sent together, each began
+// from the same copy, so all but one were refused and done again, and some ran out of tries or
+// landed out of order (items typed quickly into a list). What the page hears from other devices
+// waits its turn in the same line, so it never lands on a copy a write is still changing.
+let queue = Promise.resolve()
+
+function inTurn(job) {
+  const run = queue.then(job)
+  queue = run.catch(() => {})
+  return run
+}
+
+export function write(edit, options = {}) {
+  S.saving++
+  document.body.classList.add('saving')
+  // When the owner made it: a change waiting behind others, or done again, keeps its moment.
+  const at = Date.now()
+  return inTurn(() => writeNow(edit, at, options))
+}
+
+async function writeNow(edit, at, { quiet = false } = {}) {
   if (S.readOnly) {
+    S.saving--
+    if (!S.saving) document.body.classList.remove('saving')
     toast(READ_ONLY[S.readOnly] ?? 'Read only')
     return null
   }
-  S.saving++
-  document.body.classList.add('saving')
   try {
-    const stored = await commit(api, S.copy, edit)
+    const stored = await commit(api, S.copy, edit, { at })
     setCopy(stored)
+    if (stored.others?.length) hooks.heard(stored.others, { draw: false })
+    if (stored.gone?.length) toast(PROBLEMS.gone)
     if (!quiet) render()
     return stored.id ?? true
   } catch (err) {
@@ -144,6 +174,44 @@ export async function write(edit, { quiet = false } = {}) {
     if (!S.saving) document.body.classList.remove('saving')
   }
 }
+
+// ---- hearing other devices --------------------------------------------------------------------
+
+/**
+ * [answer] ({version, tag, changes}), heard from the server after the copy at [version] and [tag]:
+ * applied to the copy, in its turn after any write. A copy that has moved on meanwhile (a write
+ * stored it, with these changes in it) leaves it unheard; the listener asks again from there. A
+ * read-only copy, or changes holding a number this page can't keep exactly, read the copy whole.
+ */
+export function hear(answer, version, tag, text = '') {
+  return inTurn(async () => {
+    if (!S.copy || S.copy.version !== String(version) || S.copy.tag !== tag) return
+    if (S.readOnly || hasUnsafeNumber(text) || !Array.isArray(answer?.changes)) return rereadNow()
+    const doc = applyChanges(S.copy.doc, answer.changes)
+    setCopy({ ...S.copy, doc, text: null, version: String(answer.version), tag: answer.tag ?? '', updated: new Date().toISOString() })
+    hooks.heard(answer.changes, { draw: true })
+  })
+}
+
+/** Reads the whole copy again, in its turn: after a 410, or when changes couldn't be applied. */
+export const reread = () => inTurn(rereadNow)
+
+async function rereadNow() {
+  const copy = await api.state()
+  if (S.copy && copy.version === S.copy.version && copy.tag === S.copy.tag) return
+  setCopy(copy)
+  hooks.heard(null, { draw: true })
+}
+
+/** The page's listener (lib/live.js): started once a copy is read, stopped when signed out. */
+export const listener = new Listener({
+  api,
+  position: () => (S.copy ? { version: S.copy.version, tag: S.copy.tag } : null),
+  hear,
+  reread,
+  signedOut: () => hooks.signedOut(),
+  visible: () => !document.hidden
+})
 
 // ---- small shared readings --------------------------------------------------------------------
 

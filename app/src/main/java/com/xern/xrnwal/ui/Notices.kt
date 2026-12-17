@@ -59,6 +59,7 @@ import androidx.core.graphics.drawable.toBitmap
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.xern.xrnwal.data.Allocations
 import com.xern.xrnwal.data.AppChoice
 import com.xern.xrnwal.data.BillType
 import com.xern.xrnwal.data.Draft
@@ -121,7 +122,7 @@ fun ToConfirm() {
     val shown = if (all || drafts.size <= SHOWN + 1) drafts else drafts.take(SHOWN)
     Column {
         if (drafts.isNotEmpty()) {
-            val totals = remember(s) { drafts.filter(s::hasRate).map { s.billOf(it, ledgerId = 0) }.totals() }
+            val totals = remember(s) { drafts.filter(s::hasRate).map { s.billOf(it, ledgerId = 0) }.totals(Allocations.NONE) }
             Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 12.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("To confirm", style = MaterialTheme.typography.titleMedium)
                 Text(

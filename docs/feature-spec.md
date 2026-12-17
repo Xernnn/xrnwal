@@ -309,7 +309,8 @@ opens Home. Web pages can't open these links.
 
 Converter: editing one currency's amount updates all others. Amounts are typed as anywhere else in
 the app, following the Thousands Separator, and the others are written with its decimal mark.
-Refresh button, which tells the rate service the base currency and the app's name, not the phone's.
+Refresh button (with a sync login): today's rates from the phone's own server at once, but for the
+currencies kept by hand. The phone asks no other service.
 
 ### Filter (also Home search)
 
@@ -395,6 +396,12 @@ and the + still works because the new bill page opens behind the lock screen.
 ### Currencies
 
 Base currency, billing currencies with rates, full ISO list, long press sorts, swipe deletes.
+Automatic (`ratesAuto`, with when the rates last came): each day's rates from the sync server, once
+on each day the phone is used (docs/next.md part 2). A rate typed by hand is marked Manual
+(`ratesManual`) and kept. A currency added is offered at the server's rate of today. Without a sync
+login the row says Sign in, and every rate stays as typed. A tap on a currency opens its page: the
+rate of the latest day kept and the change over the span, its line over 30 days, a year or every day
+the server keeps (a day picked by a tap or a drag), and Rate, Manual, Make base currency and Remove.
 
 ### Haptic feedback
 
@@ -409,7 +416,9 @@ future bills on, as on Home.
 
 ## Multi-currency rules
 
-- Each bill keeps the rate it was recorded with, so history does not move when rates change.
+- Each bill keeps the rate it was recorded with, so history does not move when rates change. A new
+  bill in another currency takes the rate of its own day from the server; the editor's rule, and
+  typing a bill's own rate, are in docs/next.md part 2 ("The editor's rate").
 - Account balances are held natively and converted at the current rate for display and net assets.
 - A bill or transfer into an account in another currency keeps the amount it put there, worked out
   at the rates of the moment it was saved or recorded. Bills saved before that are still worked out at
@@ -425,15 +434,46 @@ A backup is one JSON file holding every table, the settings and the attached pho
 stored at most 1600 pixels on the long edge, turned upright, so a backup stays a sensible size.
 Restoring replaces everything, and the file is fully read before anything is removed.
 
+Backups and the server's copy are the same document, at copy version 4 since database version 9
+(`docs/next.md`, "New data"). Version 4 adds:
+
+- The lists `billParts`, `billShares`, `holdings`, `lots`, `valuations`, `prices`, `subscriptions`,
+  `taxKinds` and `views`, always written, empty or not, each in a fixed order: by id, by code, or by
+  both keys of a row that has two (`billParts` by bill and category, `prices` by symbol and day).
+- `taxId` on bills and categories, left out while there is none.
+- The settings `fyStartMonth` (1 to 12, 7 by default), `ratesAuto` (true by default) and
+  `ratesManual` (the currencies whose rate was typed by hand, comma separated, empty by default).
+- People: accounts of kind 2. They stay in the copy and in backups, but never among the accounts
+  shown, picked, counted in a figure or moved between, on the phone or the page.
+- Ids: a new row's id is the milliseconds since 2026-01-01 (UTC) × 128 plus a random 0 to 127, and
+  one past the last id given when that isn't above it. It is never below 2^32, so it never meets an
+  id counted up from 1 before version 4, even on a device whose clock is wrong; existing ids stay.
+
+The phone reads copies of versions 1 to 4 and refuses a newer one. It also refuses a version 4 copy
+with a holding of a kind it lacks, a lot whose units or day it can't read, a value or price on no
+calendar day, a price that isn't positive, or a subscription of a cadence or status it lacks. A
+part or share whose bill isn't there is kept as it is. The phone's list of changes not yet sent
+(`pendingChanges`) is its own: it is in neither backups nor the copy.
+
+The server refuses (409) a whole copy older than version 4 sent over a copy of version 4 or later,
+even with `If-Match: *`: an app from before it drops the new tables as it writes, so a copy from
+that phone would take them away. Such an app says the server refused and changes
+nothing on the phone.
+
 ## Sync
 
 Replaces the reference's Google Drive sync with a server of your own, keeping the same controls:
 automatic syncing, last sync time, sync photo, and sync now. Earlier copies and Disconnect are added.
 
-The phone sends its whole wallet as one document, a few seconds after any change and when the app
-opens. If it can't reach the server it retries by itself, and it checks every 6 hours as well. Every
-copy the server replaces is kept: the last 20, and the first of each day for 60 days. Earlier copies
-lists each of them once, newest first, even where a rollback on the server made two share a number.
+The phone sends each change by itself, about a second after it is made: only the fields it changed,
+each at the time it was made (Sending changes, below). The server merges it with other devices'
+changes, the later of two edits to one field winning and a delete always standing, and answers with
+what they did meanwhile. While the app is open it also listens, so a change made on another device
+or the page shows within a second or two; in the background it checks every 6 hours. If it can't
+reach the server it keeps the changes, in the order they were made, and sends them when it can.
+Every copy the server replaces whole is kept: the last 20, and the first of each day for 60 days.
+Earlier copies lists each of them once, newest first, even where a rollback on the server made two
+share a number.
 
 A password the server turns down is not sent again by itself: no change, opening or 6-hourly check
 syncs until the password is entered again under "Sign in again", which keeps the server and the copy
@@ -450,7 +490,7 @@ would count as one more wrong password, and ten lock the phone's address out.
   a new phone starts with no lock until one is set.
 - How this phone looks at the wallet (the ledger shown, hidden amounts, the trend scrolled, the
   account a new bill starts on) stays on the phone too, so a switch of ledger or a tap on the eye
-  sends no new copy. Each change that goes up names the ledger Home shows as `homeLedger`, for
+  sends nothing. Each change that goes up names the ledger Home shows as `homeLedger`, for
   xrnhub's money to match Home; taking a copy leaves this phone's Home on its own ledger.
 - The login is kept encrypted with a key held in the phone's keystore. Addresses must be `https://`.
 - Templates go in the copy as `templates`, a list of rows like the other tables', left out while
@@ -458,7 +498,8 @@ would count as one more wrong password, and ten lock the phone's address out.
   ignore the key, as they ignore any they lack, so the copy's version stays 3; such an app that
   sends a copy back sends it without them (Earlier copies still has them).
 - Shops learned from bank notices go in the copy as `shops`, on the same terms as `templates`. The bills
-  to confirm, the notices' text and the switches stay on the phone. The database is version 8.
+  to confirm, the notices' text and the switches stay on the phone. The database was then version 8;
+  copy version 4 (Backups) makes it 9.
 - Rollover's start goes in the copy's settings as `rolloverFrom`, an accounting month ("2026-10"),
   left out while it is off. Apps from before it ignore the key, so they count each month on
   its own, and one that sends a copy back sends it with rollover off. xrnhub counts the budget the
@@ -466,23 +507,184 @@ would count as one more wrong password, and ten lock the phone's address out.
 - Backup files are separate from sync. They hold everything but the app lock, so restoring one keeps
   this phone's own lock too.
 
-When nothing changed on the phone, a newer server copy simply comes down. Nothing is overwritten
-otherwise:
+The phone records each change in `pendingChanges` as it is written (SQLite triggers on every synced
+table, made as the database opens): the row's key, when, and the fields it changed, or that the row
+was made or deleted. A change to the copy's settings is marked by key. Changes that come from the
+server are put in in one transaction whose own marks are dropped, so nothing that came down goes back
+up. A field changed on the phone and not yet sent keeps the phone's value until the server answers.
+No situation asks which copy to keep:
 
 | Situation | What happens |
 | --- | --- |
-| A new phone connects to a server that has a copy | It asks which to keep |
-| This phone was restored from a file, or had all its data deleted | It asks which to keep, as a new phone does |
-| Both sides changed | It asks which to keep |
-| The server went backwards, restored from a backup say | It asks which to keep |
-| The server went backwards and was written to again, to this phone's version or past it | It asks which to keep, as each copy has a tag of its own |
-| An upload arrived but its answer was lost | It recognises its own upload by hash and carries on |
-| The server lost everything | It sends this phone's copy again |
-| A bill is added while a copy is downloading | It asks which to keep, and the bill stays |
+| Two devices edit different fields of one row | Both edits stay |
+| Two devices edit one field | The later edit stays, whichever device sends first |
+| One device deletes a row another edits | It stays deleted; the edit is dropped |
+| A phone was offline | Its changes go up in order when it can reach the server, each keeping its time |
+| An answer was lost | The changes are sent again; the server's merge makes that harmless |
+| The server can't say what came after the phone's version (410: restored from a backup, its log trimmed) | The phone reads the server's copy, makes its waiting changes again on it, and sends them |
+| Part of the server's copy was replaced whole (`top`) | As for 410 |
+| The server has no copy (409) | The phone's copy goes up whole |
+| A new phone, a reinstalled one, or one connected again | It takes the server's copy. Bills of its own the server lacks are filed under Earlier copies first, from where they can be brought back |
+| All data deleted on this phone | Nothing is sent: the server's copy comes back at the next sync |
+| A backup restored from a file | It goes over the server's copy whole, for every device; the server keeps the one it replaces under Earlier copies |
+| Going back to an earlier copy | The phone's waiting changes go up first, then that copy goes over the server's whole and comes down to every device |
+| The first sync after the update from 1.7.2 or earlier, which recorded no changes | The phone compares its wallet with the copy it last had (the server's, or the earlier copy with that version and tag) and sends each difference as a change, so what it hadn't synced yet still goes up, over what other devices did meanwhile. Without that copy, only the rows the server lacks go up, and the server's copy is taken for the rest |
 
-Whichever side is chosen, the other is filed on the server first, so the choice can be undone from
-Earlier copies. Going back to an earlier copy sends the phone's current data up first for the same
-reason.
+A whole copy goes up only over the version the phone last had (`If-Match`), except for a restore,
+which was asked for. An upload whose answer was lost is recognised by its hash.
+
+### Sending changes
+
+Besides the whole copy (`GET /state`, `PUT /state`), the server takes and gives the changes alone.
+Each copy has a `version`, one more with each write, and a `tag`, new with each write; answers
+carry them as `ETag: "<version>"` and `X-Tag`. `X-Device` names the device in the log (64
+characters at most): the phone sends its name, the page `Laptop`, and the server's own changes are
+`server`.
+
+`POST /changes`, JSON, gzipped or not (`Content-Encoding: gzip`), at most 8 MB:
+
+```json
+{"base": 41, "tag": "5d0c2e81a6f4b9e3", "copyVersion": 4, "changes": [
+  {"table": "bills", "id": 2731, "set": {"amountCents": 1250, "note": "Lunch"}, "at": 1797000000000},
+  {"table": "bills", "id": 2732, "set": {"ledgerId": 1, "type": 0, "amountCents": 420}, "new": true, "at": 1797000000500},
+  {"table": "billTags", "id": {"billId": 2732, "tagId": 1}, "set": {}, "new": true, "at": 1797000000500},
+  {"table": "bills", "id": 17, "delete": true, "at": 1797000001000},
+  {"settings": {"weekStart": 1, "rolloverFrom": null}, "at": 1797000002000}
+]}
+```
+
+- `base` is the version the device's copy is at, and `tag` that version's tag. Send the tag: it is
+  how a server put back from a backup, whose numbers start again, is told apart. `copyVersion`
+  (optional) is the copy format the device writes; it can only raise the copy's `version` field.
+- `id` names the row. It is the row's `id` field, given bare, except in `rates` (the `code`) and
+  the tables keyed by two fields, where it is an object of both: `billTags` (billId, tagId),
+  `billParts` (billId, categoryId), `billShares` (billId, accountId), `valuations` (holdingId,
+  epochDay) and `prices` (symbol, epochDay). A table the server doesn't know is kept, keyed by `id`.
+  Key values are whole numbers or strings.
+- `set` holds only the fields the change set. A field sent unchanged counts as set at that moment,
+  and would win over another device's earlier change to it. The key's fields can be left out and
+  can't change.
+- `new: true` marks a row the device made, with every field. Without it, a `set` for a row the
+  server doesn't have is dropped, as that row was deleted.
+- `at` is when the change was made on the device, in milliseconds since 1970. Without it the change
+  counts as made when it arrives; a time past the server's clock counts as now. Send it, so a change
+  that waited on a phone offline keeps its place.
+- `settings` sets keys of the settings one by one, in the settings string; `null` takes a key out.
+- One request is one step: all of it is kept or none. A change that can't be read turns the whole
+  request down.
+
+The server holds each change against every change logged since `base`, and since the earliest
+`at` sent:
+
+- A field (or setting) that another change set later keeps that change's value. A field nobody
+  else set takes this one's. Setting a field to the value it has changes nothing, and a request
+  that changes nothing makes no new version.
+- An edit of a row that isn't there (deleted meanwhile) is dropped and named in `gone`. So is a
+  new row that was deleted after it was made; one deleted before it was made is made again (a tag
+  taken off a bill and put back).
+- A delete always stands. It does to the rows naming the row what the phone does (table below),
+  rows the device didn't know of included, made meanwhile on another device; rows deleted so take
+  theirs in turn.
+- A new row for a parent that isn't there is dropped, as are rows made for it in turn, and named in
+  `gone`. A bill made or moved onto an account that isn't there has that field set to null.
+- Rows stay in the order the phone writes them, by key, so the copy is still the one `GET /state`
+  gives and its hash the phone's.
+
+| Deleting | Deletes | Sets to null |
+| --- | --- | --- |
+| `ledgers` | `bills`, `recurring` (by `ledgerId`) | |
+| `bills` | `billTags`, `billParts`, `billShares` (by `billId`) | |
+| `tags` | `billTags` (by `tagId`) | |
+| `categories` | `categories` (by `parentId`), `budgets` (by `categoryId`) | |
+| `accounts` | `adjustments`, `billShares` (by `accountId`) | `bills.accountId`, `bills.toAccountId` |
+| `checklists` | `checklistItems` (by `checklistId`) | |
+| `plans` | `deposits` (by `planId`) | |
+| `holdings` | `lots`, `valuations` (by `holdingId`) | |
+
+The answer, 200:
+
+```json
+{"version": 42, "tag": "a91e07c3d2b85f16",
+ "applied": [{"table": "bills", "id": 2731, "set": {"amountCents": 1250, "note": "Lunch"}}],
+ "gone": [{"table": "bills", "id": 2650}],
+ "others": [{"version": 41, "by": "Laptop", "table": "tags", "id": 3, "set": {"name": "Trip"}, "at": 1796999990000}]}
+```
+
+- `applied` says how each change sent stands now: `{"table", "id", "set"}` with each field sent and
+  the value it has now; for a row made, `"new": true` and the whole row; `{"table", "id", "delete":
+  true}`; `{"settings"}` with each key sent and its value now (`null` for none). Then what the server
+  did as well: the rows the deletes took, fields set to null, and `{"top": {"version": n}}` when
+  `copyVersion` raised the copy's version.
+- `gone` names the rows the device's changes were dropped for.
+- `others` is every change logged after `base`, in order, each with its `version` and `by`: other
+  devices' and the server's, and this device's own from a request whose answer it lost. They have
+  the shapes above (a made row with `"new": true` and every field) and one more: `{"top": {"<key>":
+  value}}`, a key of the copy replaced whole (a table, `settings` or `version`) by a whole copy put
+  over it, `null` when it was taken out.
+- The device applies `others` in order, then `applied`, then deletes the rows in `gone`. Its copy is
+  then the server's, `version` and `tag`.
+
+Refusals answer `{"error", "version", "tag"}` with the server's version and tag:
+
+| Status | When | The device |
+| --- | --- | --- |
+| 400 | The body, `base`, `tag`, `copyVersion` or a change can't be read (`change 3: no such table`) | Nothing was kept |
+| 401, 403 | As for `/state` | |
+| 409 | No copy here yet, or one that can't be changed row by row (a table that isn't a list, settings that aren't JSON) | Sends a whole copy with `PUT /state` |
+| 410 | The log doesn't reach back to `base` (older than 30 days or 20,000 versions, a server put back from a backup, a `tag` that isn't that version's), or what came after it is over 4 MB | Reads `GET /state`, makes its waiting changes again on it, and sends them with the new base |
+| 413 | Over 8 MB | |
+
+`GET /changes?after=<version>&tag=<tag>&wait=<seconds>` hears of changes:
+
+- 200 `{"version", "tag", "changes": [...]}` as soon as there are changes after that version, in the
+  shapes of `others`. The device applies them and asks again from `version`.
+- 204, no body, when `wait` seconds pass with none. `wait` runs from 0 (answer at once) to 25; more
+  counts as 25.
+- 410 as for `POST /changes`; 400 when `after` isn't a version or `wait` a number.
+- Waiting holds no lock, so any number of devices can listen at once, and none slows a write.
+
+A whole copy put over another (`PUT /state`) is logged as the changes between them, by the device
+in `X-Device`: rows added (`"new": true`), fields changed, fields taken out (`null`), rows deleted,
+settings by key, and `top` for a table that came or went. Devices listening hear of it like any
+other. The first copy on a server isn't logged: the log starts there.
+
+The log is a file a day, `changes/YYYY-MM-DD.jsonl` beside `history/`, a line per version
+(`{"v", "tag", "prev", "at", "by", "changes"}`), kept 30 days and at most 20,000 versions.
+Earlier copies, daily copies, photos and logins are as before.
+
+### Exchange rates and prices
+
+Once a day the server fetches every currency's rate against the US dollar, a file a day in
+`rates/` beside the users' folders, shared by them all: from the daily currency files of
+`@fawazahmed0/currency-api` on jsDelivr, its mirror on pages.dev if that fails, then
+`open.er-api.com` (today only). It fills past days from 2024-03-02, newest first, one every few
+seconds; a day no source has stays a gap. No source is asked more than once a second.
+
+- `GET /rates?day=2026-12-11&codes=USD,EUR&base=AUD`: 200 `{"day": "2026-12-11", "from":
+  "2026-12-10", "base": "AUD", "rates": {"USD": 1.5, "EUR": 1.666666667}}`. A rate is what one unit
+  of the code is worth in `base`, as the phone keeps rates, to 10 significant digits. `day` is today
+  (UTC) by default; `from` is the day the rates are from, the nearest earlier day kept when that
+  day has none. `codes` is every currency kept by default (500 at most); codes the day lacks are
+  left out. `base` is the wallet's `baseCurrency` by default (AUD without one). 404 `{"error"}`
+  when no rates in `base` are kept on or before `day`; 400 for a day, code or base that isn't one.
+- `GET /rates/series?code=EUR&from=2026-01-01&to=2026-12-17&base=AUD`: 200 `{"code", "base",
+  "from", "to", "rates": [{"day", "rate"}]}`, a point for each day kept in the span. `to` is today
+  by default, `from` a year before `to`, and the span 3,700 days at most.
+
+The same thread prices the wallets' holdings: those of kind 0 (shares and funds) or 1 (crypto)
+whose symbol is letters, digits and `. - ^ =`, 20 at most. A coin without a pair is priced in the
+holding's currency (`BTC` is asked as `BTC-AUD`). The closing prices come from Yahoo Finance's
+chart data, and for shares it has none for, Stooq's (US, `.DE`, `.T` and `.HK` symbols only).
+
+- Once a day, and within a minute of a change to holdings or lots, for a symbol whose prices don't
+  go back to its first lot yet. A symbol's first prices go back to its holding's first lot (30 days
+  with no lots); after that the last 5 days are asked again, as a close can settle late.
+- They go into the copy as `prices` rows, `{"symbol", "epochDay", "price", "currency"}`, under the
+  symbol as the holding has it, in the currency the market quotes (pence are turned into pounds).
+  They are one change by `server`, logged and heard like any other.
+- A symbol no source knows is asked again the next day. An archived holding is filled once.
+- `GET /prices?symbol=VAS.AX&from=&to=`: 200 `{"symbol", "prices": [{"day", "epochDay", "price",
+  "currency"}]}` from the wallet's copy, the last year by default.
 
 ## Laptop page
 
@@ -523,6 +725,19 @@ a phone (below).
   its pie, a category's own bills, Spending pace, Daily spending with weekday averages, Income and
   expenses and Categories by month over twelve accounting months, Net Assets, and the ten largest
   bills. Charts answer the pointer and the arrow keys.
+- **Analysis** (laptop only): a grid of the bills the Filter keeps, rows by category, top category,
+  account, ledger, tag, person, tax label, shop or weekday, columns of weeks, accounting months,
+  quarters, financial years (from the synced `fyStartMonth`) or years, each cell spending, income,
+  net, the count or the average, shaded by size, with totals and each cell's change from the one
+  before. A split or shared bill counts by the allocation rule (`docs/cases/allocation.json`). A
+  cell opens its bills; the grid and any bill list save as CSV. Saved views (the `views` table) keep
+  a grid with its filters, at `#/analysis/<id>`; Duplicates lists bills that look entered twice,
+  to merge (the one with the photo and note kept) or to keep apart on this laptop. Arrows move in
+  the grid, Enter opens a cell, ← → move the columns off it, T comes back to today's.
+- **Picking bills:** in Home's list, the Filter's results, the Calendar's day and an Analysis cell,
+  Ctrl-click, Shift-click and Ctrl+A pick bills and Escape lets go; a bar then changes their
+  category, tags, account, ledger, tax label or budget, moves their dates or deletes them, by the
+  bill editor's own rules (a bill a change doesn't suit is skipped and counted), with one Undo.
 - **Accounts:** Net Assets, Assets and Debts, the eye (kept on this laptop), Net Assets over twelve
   months, the accounts grouped with logos and foreign balances; making, changing, archiving,
   deleting and reordering accounts; Balance Correction and a correction's details; an account's
@@ -536,24 +751,46 @@ a phone (below).
   Reminders, Shops (learned from the banks' notices), Exchange Rate, Filter, Data synchronization
   (the server's copy and the earlier copies, which can be gone back to), Export Data and Import Data
   (the phone's CSV, both ways), Start of Month, Balance Carryover, Preference Settings, and
-  Currencies and exchange rates (rates typed, the base changed as the phone changes it).
+  Currencies and exchange rates (rates typed, the base changed as the phone changes it, Automatic and
+  Manual, and each currency's page with its line over time).
 - **Everywhere:** a right click (or the menu key) offers what a long press offers on the phone;
   rows reorder by dragging or with Alt and the arrows; N makes a new one on a list page; Enter and
   Escape answer every dialog; deleting has Undo where the phone has it.
 - **Saving:** every change is one edit, which leaves the copy as the phone's own action would,
   cascades included (a ledger deleted takes its bills, their tags and its recurring rules). A bill
   saved changes only that bill, as the phone's Save would (a transfer has no
-  category, the others no second account or fee; a new currency takes its rate now; the amount
+  category, the others no second account or fee; it is saved at the rate the editor worked out, the
+day's or one typed, else a new currency takes its rate now; the amount
   fixed into an account in another currency is worked out again only when the amount, type,
   account or currency changed, or when the bill had none). A bill keeps its moment unless its date
-  or time were changed; then it is in the laptop's zone. A new bill takes the next id, the moment the editor opened and
-  the laptop's zone. The whole copy goes up with `If-Match` and `X-Base-Tag`, as the phone sends
-  it. When another device wrote first, the page reads that copy and does the same edit to it, so
-  it never writes over a newer copy, and the phone takes the page's copy as following its own.
-  Everything the page doesn't edit, keys it doesn't know included, goes back as it came.
-- **Read only:** a copy from a newer app, one whose settings can't be read, or one with a whole
+  or time were changed; then it is in the laptop's zone. A new bill takes the moment the editor opened and the laptop's
+  zone. A new row of any table takes an id by version 4's rule (Backups), and past every id the copy
+  holds or names, so an id of a row that has gone but is still named is never given again. A copy
+  that comes to hold what only version 4 has (a person, a tax label, a row of a new list, a new
+  setting) is written as version 4 (`copyVersion`), so an app from before it refuses the copy rather
+  than drop them. Edits go out one at a time, each sending only what it changed (Sending changes):
+  the rows it made, changed (only the fields changed) or deleted, and settings by key, with the moment
+  it was made. The server merges them with what other devices changed meanwhile, and the page's copy
+  is then the server's. A change to a bill deleted meanwhile is dropped and the page says it was
+  deleted on another device. When the server can't say what came after the page's copy (410), the
+  page reads the copy and does the same edit to it. What changes can't say (a field taken out of a
+  row, a table taken away, a changed table left out of key order), a copy the server can't change row
+  by row (409), and going back to an earlier copy go up whole with `If-Match` and `X-Base-Tag`, as the
+  phone sends it; when another device wrote first, the page reads that copy and does the same edit
+  to it, so it never writes over a newer copy. Everything the page doesn't edit, keys it doesn't know
+  included, stays as it came.
+- **Live:** while it is open and shown, the page hears each change another device makes (`GET
+  /changes`) and shows it within moments, with no reload. What the owner is doing stays: an open
+  bill keeps its form (its save sends only the fields changed in it), a scrolled page its place,
+  picked bills those still there, a field being typed in its words; while a button is held or the
+  keyboard is in a field the page can't draw back as it was, the page is drawn again once that is
+  over. A bill open on the page that another device deleted closes, saying so. Hidden, the page
+  asks nothing, and catches up when shown again.
+- **People** (Backups) are kept out of the page's accounts, its pickers, lists and figures, and out
+  of the accounts an imported file's rows can go to.
+- **Read only:** a copy from a newer app (past version 4), one whose settings can't be read, or one with a whole
   number past 2^53 (which a browser can't keep exactly) is shown but never written.
 - **Only on the phone:** the app lock, haptics, app icons, widgets, the language, reading the
-  banks' notifications and their drafts, the camera, backups to a file, and refreshing the rates from
-  the rate service (the page reaches only its own server). The page never records a recurring
+  banks' notifications and their drafts, the camera, and backups to a file. The page updates the
+  rates only when the phone hasn't for a day (docs/next.md part 2). The page never records a recurring
   rule's due bills by itself, so the phone and the page never both record the same one.

@@ -128,6 +128,11 @@ export function hasBills(w, period) {
     for (let m = 1; m <= 12; m++) if (months.has(period.year * 12 + m - 1)) return true
     return false
   }
+  // A financial year (tax-subs) goes by the calendar: any bill on its days.
+  if (period.kind === 'fy') {
+    const r = periodRange(period, w.rules)
+    return w.bills.some(b => billDay(b) >= r.start && billDay(b) <= r.end)
+  }
   return true
 }
 

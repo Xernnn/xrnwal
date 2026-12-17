@@ -135,7 +135,7 @@ private val sampleBills: List<Bill> = run {
     bills.sortedWith(compareByDescending<Bill> { it.atMillis }.thenByDescending { it.id })
 }
 
-private val sampleSnapshot = Snapshot(
+internal val sampleSnapshot = Snapshot(
     ledgers = listOf(Ledger(id = 1, name = "General")),
     accounts = sampleAccounts,
     categories = sampleCategories,
@@ -143,7 +143,7 @@ private val sampleSnapshot = Snapshot(
     budgets = listOf(Budget(id = 1, amountCents = 380_000)),
 )
 
-private val sampleSettings = Settings(activeLedger = 1, welcomeSeen = true)
+internal val sampleSettings = Settings(activeLedger = 1, welcomeSeen = true)
 
 /** SharedPreferences held in memory, for a settings store nothing is saved from. */
 private class PreviewPrefs : SharedPreferences {
@@ -177,7 +177,7 @@ private class PreviewPrefs : SharedPreferences {
  * for one; its scope is already over, so it never opens its database.
  */
 @Composable
-private fun Frame(
+internal fun Frame(
     settings: Settings = sampleSettings,
     snapshot: Snapshot = sampleSnapshot,
     period: Period? = null,
@@ -266,7 +266,7 @@ private fun TwelveMonths(period: Period) {
     val range = period.range(rules)
     val months = Insights.window(period, range, rules)
     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        FlowCard(Insights.flows(sampleBills, months, rules), months.last())
+        FlowCard(Insights.flows(sampleBills, months, rules, sampleSnapshot.allocations), months.last())
         MixCard(Insights.mix(sampleSnapshot, sampleBills, months, rules), months, months.last())
     }
 }
@@ -589,3 +589,115 @@ fun NotReadPreview() = Frame(snapshot = bankSnapshot) { NotReadScreen() }
 @Preview(name = "Already in", widthDp = 393, heightDp = 420)
 @Composable
 fun AlreadyInPreview() = Frame(snapshot = bankSnapshot) { AlreadyInScreen() }
+
+// Tax labels, the tax pack and subscriptions (docs/next.md parts 4 and 5), on the same made-up wallet.
+
+private val sampleTaxKinds = listOf(
+    com.xern.xrnwal.data.TaxKind(id = 1, name = "Work", sort = 0),
+    com.xern.xrnwal.data.TaxKind(id = 2, name = "Study", sort = 1),
+    com.xern.xrnwal.data.TaxKind(id = 3, name = "Donations", sort = 2),
+)
+
+/** Textbooks and fees for study, the bus to work now and then, a donation a month; some with a receipt photo. */
+private val taxSnapshot = run {
+    val labelled = sampleBills.mapIndexed { i, bill ->
+        val category = sampleCategories.firstOrNull { it.id == bill.categoryId }?.name
+        when {
+            category == "Education" -> bill.copy(taxId = 2, photo = if (i % 3 == 0) null else "receipt-$i.jpg")
+            category == "Trans" && i % 9 == 0 -> bill.copy(taxId = 1, photo = "ticket-$i.jpg")
+            else -> bill
+        }
+    }
+    val giving = (0..5).map { month ->
+        val day = today.withDayOfMonth(1).minusMonths(month.toLong()).plusDays(9)
+        Bill(
+            id = 9_000L + month, ledgerId = 1, type = BillType.EXPENSE, categoryId = categoryId("Gift"), accountId = EVERYDAY,
+            amountCents = 2_500, currency = "AUD", note = "Food bank", atMillis = day.atTime(10, 0).atZone(zone).toInstant().toEpochMilli(),
+            taxId = 3, photo = if (month % 2 == 0) "gift-$month.png" else null,
+        )
+    }
+    sampleSnapshot.copy(bills = labelled + giving, taxKinds = sampleTaxKinds)
+}
+
+@Preview(name = "Tax labels", widthDp = 393, heightDp = 600)
+@Composable
+fun TaxLabelsPreview() = Frame(snapshot = taxSnapshot) { TaxLabelsScreen() }
+
+@Preview(name = "Tax labels light", widthDp = 393, heightDp = 600)
+@Composable
+fun TaxLabelsLightPreview() = Frame(settings = sampleSettings.copy(themeMode = Settings.THEME_LIGHT), snapshot = taxSnapshot) { TaxLabelsScreen() }
+
+@Preview(name = "Tax pack", widthDp = 393, heightDp = 2000)
+@Composable
+fun TaxPackPreview() = Frame(snapshot = taxSnapshot) { TaxPackScreen() }
+
+@Preview(name = "Tax pack light", widthDp = 393, heightDp = 2000)
+@Composable
+fun TaxPackLightPreview() = Frame(settings = sampleSettings.copy(themeMode = Settings.THEME_LIGHT), snapshot = taxSnapshot) { TaxPackScreen() }
+
+/** Gym tracked, rent made recurring, and a streaming service whose price went up last month. */
+private val subscriptionSnapshot = run {
+    val streaming = (0..7).map { back ->
+        val day = today.withDayOfMonth(1).minusMonths(back.toLong()).plusDays(6)
+        Bill(
+            id = 9_100L + back, ledgerId = 1, type = BillType.EXPENSE, categoryId = categoryId("Digital"), accountId = CREDIT,
+            amountCents = if (back <= 1) 1_899 else 1_799, currency = "AUD", note = "Streaming",
+            atMillis = day.atTime(7, 0).atZone(zone).toInstant().toEpochMilli(),
+        )
+    }
+    val domain = (1..3).map { back ->
+        val day = today.plusDays(5).minusYears(back.toLong())
+        Bill(
+            id = 9_200L + back, ledgerId = 1, type = BillType.EXPENSE, categoryId = categoryId("Digital"), accountId = CREDIT,
+            amountCents = 2_400, currency = "USD", rate = 1.52, note = "Domain name",
+            atMillis = day.atTime(9, 0).atZone(zone).toInstant().toEpochMilli(),
+        )
+    }
+    // Tracked, but its last charge was four months ago: listed under Ended.
+    val magazine = (4..9).map { back ->
+        val day = today.minusMonths(back.toLong())
+        Bill(
+            id = 9_300L + back, ledgerId = 1, type = BillType.EXPENSE, categoryId = categoryId("Digital"), accountId = CREDIT,
+            amountCents = 850, currency = "AUD", note = "Magazine",
+            atMillis = day.atTime(8, 0).atZone(zone).toInstant().toEpochMilli(),
+        )
+    }
+    sampleSnapshot.copy(
+        bills = sampleBills + streaming + domain + magazine,
+        recurring = listOf(
+            Recurring(id = 1, ledgerId = 1, type = BillType.EXPENSE, categoryId = categoryId("Rent"), accountId = EVERYDAY, amountCents = 165_000, currency = "AUD", note = "Rent", startEpochDay = today.toEpochDay(), times = 0),
+        ),
+        subscriptions = listOf(
+            com.xern.xrnwal.data.Subscription(id = 1, key = "gym", name = "Gym", categoryId = categoryId("Membership"), status = 0),
+            com.xern.xrnwal.data.Subscription(id = 2, key = "rent", name = "Rent", categoryId = categoryId("Rent"), status = 0, recurringId = 1),
+            com.xern.xrnwal.data.Subscription(id = 3, key = "magazine", name = "Magazine", categoryId = categoryId("Digital"), status = 0),
+        ),
+    )
+}
+
+@Preview(name = "Subscriptions", widthDp = 393, heightDp = 1100)
+@Composable
+fun SubscriptionsPreview() = Frame(snapshot = subscriptionSnapshot) { SubscriptionsScreen() }
+
+@Preview(name = "Subscriptions light", widthDp = 393, heightDp = 1100)
+@Composable
+fun SubscriptionsLightPreview() = Frame(settings = sampleSettings.copy(themeMode = Settings.THEME_LIGHT), snapshot = subscriptionSnapshot) { SubscriptionsScreen() }
+
+private val fyNow = Period.FinancialYear(sampleSettings.periodRules.fyOf(today))
+
+@Preview(name = "Reports financial year", widthDp = 393, heightDp = 3000)
+@Composable
+fun ReportsFinancialYearPreview() = Frame(period = fyNow) { ReportsScreen() }
+
+/** Food, the first category on the add page, gives its new bills the Work label. */
+private val labelledCategories = taxSnapshot.copy(
+    categories = sampleCategories.map { if (it.name == "Food" && it.type == BillType.EXPENSE) it.copy(taxId = 1) else it },
+)
+
+@Preview(name = "Add bill, tax label", widthDp = 393, heightDp = 873)
+@Composable
+fun AddBillTaxPreview() = Frame(snapshot = labelledCategories) { BillEditScreen(0, NO_DATE, BillType.EXPENSE) }
+
+@Preview(name = "Add bill, tax label, light", widthDp = 393, heightDp = 873)
+@Composable
+fun AddBillTaxLightPreview() = Frame(settings = sampleSettings.copy(themeMode = Settings.THEME_LIGHT), snapshot = labelledCategories) { BillEditScreen(0, NO_DATE, BillType.EXPENSE) }

@@ -1,0 +1,1319 @@
+{
+  "rule": [
+    "Subscriptions found among the bills (docs/next.md part 5): the same rule on the phone and the laptop page, checked against these cases.",
+    "A bill: {id, type, categoryId, amountCents, currency, rate, note, day}, day being the bill's own local day (atMillis moved by its offsetSeconds).",
+    "Only expenses (type 0) with amountCents above 0 and a key count. key(note): đ and Đ as d, accents taken off (NFD, combining marks dropped), lower case, each run of characters that are not letters or digits one space, trimmed. An empty key counts not.",
+    "Bills are grouped by key, categoryId and currency; each group in day order, then id. Amounts are compared in the bills' own currency.",
+    "A step: the later bill's day is within 3 days either side of the earlier's plus 7 days (WEEKLY), plus 1 month (MONTHLY, as java.time plusMonths: the same day, or the month's last), or plus 1 year (YEARLY, plusYears); and the two amounts are within 10% of each other: |a - b| * 10 <= the smaller.",
+    "Runs: walk the group in order. A run ending at bill p with cadence c (none while it is one bill) takes the next bill b when (p, b) is a step of c (of any cadence while c is none). Otherwise a new run starts: [p, b] with that cadence when (p, b) is a step, else [b].",
+    "The group's subscription is its last run of 3 or more bills; a group with none has none.",
+    "Of it: key; name, the newest bill's note trimmed; categoryId, currency, cadence; billIds oldest first; lastDay and lastCents, the newest bill's; previousCents, the bill's before it; upSince, the day of the first bill at the newest price when the price before that was lower and that day is at most 365 days before today, else null (a mark that the price went up); nextDue, lastDay plus one step; lastBase, round(lastCents * the newest bill's rate), half away from zero; yearlyBase, lastBase * 52 (WEEKLY), * 12 (MONTHLY) or * 1 (YEARLY); monthlyBase, lastBase for MONTHLY, else round(yearlyBase / 12) half up; ended, today after nextDue plus one more step plus 3 days (two charges missed).",
+    "found lists them by key, then categoryId (none first), then currency.",
+    "decisions are the copy's subscriptions rows: {id, key, name, categoryId, cadence, status (0 tracked, 1 not a subscription), recurringId}; a key's decision is its row with the lowest id.",
+    "shown (the Subscriptions page): found without those decided not a subscription, and without those ended unless tracked; by nextDue, then key. What the tracked ones cost, Per month and Per year, is in docs/cases/subscription-totals.json; a tracked one that has stopped by its rule is listed apart, under Ended, and counts in neither.",
+    "notices (the phone), for each shown in order: \"up:<key>:<newest bill id>\" when it is tracked, lastCents > previousCents and lastDay is within the 7 days up to today; then \"due:<key>:<nextDue>\" when its cadence is YEARLY, it has not ended, and nextDue is 1 to 7 days after today."
+  ],
+  "cases": [
+    {
+      "name": "monthly for a year, its price up three months ago",
+      "today": "2026-12-17",
+      "bills": [
+        {
+          "id": 1,
+          "type": 0,
+          "categoryId": 9,
+          "amountCents": 1199,
+          "currency": "AUD",
+          "rate": 1,
+          "note": "Music",
+          "day": "2026-01-05"
+        },
+        {
+          "id": 2,
+          "type": 0,
+          "categoryId": 9,
+          "amountCents": 1199,
+          "currency": "AUD",
+          "rate": 1,
+          "note": "Music",
+          "day": "2026-02-05"
+        },
+        {
+          "id": 3,
+          "type": 0,
+          "categoryId": 9,
+          "amountCents": 1199,
+          "currency": "AUD",
+          "rate": 1,
+          "note": "Music",
+          "day": "2026-03-05"
+        },
+        {
+          "id": 4,
+          "type": 0,
+          "categoryId": 9,
+          "amountCents": 1199,
+          "currency": "AUD",
+          "rate": 1,
+          "note": "Music",
+          "day": "2026-04-05"
+        },
+        {
+          "id": 5,
+          "type": 0,
+          "categoryId": 9,
+          "amountCents": 1199,
+          "currency": "AUD",
+          "rate": 1,
+          "note": "Music",
+          "day": "2026-05-05"
+        },
+        {
+          "id": 6,
+          "type": 0,
+          "categoryId": 9,
+          "amountCents": 1199,
+          "currency": "AUD",
+          "rate": 1,
+          "note": "Music",
+          "day": "2026-06-05"
+        },
+        {
+          "id": 7,
+          "type": 0,
+          "categoryId": 9,
+          "amountCents": 1199,
+          "currency": "AUD",
+          "rate": 1,
+          "note": "Music",
+          "day": "2026-07-05"
+        },
+        {
+          "id": 8,
+          "type": 0,
+          "categoryId": 9,
+          "amountCents": 1199,
+          "currency": "AUD",
+          "rate": 1,
+          "note": "Music",
+          "day": "2026-08-05"
+        },
+        {
+          "id": 9,
+          "type": 0,
+          "categoryId": 9,
+          "amountCents": 1199,
+          "currency": "AUD",
+          "rate": 1,
+          "note": "Music",
+          "day": "2026-09-05"
+        },
+        {
+          "id": 10,
+          "type": 0,
+          "categoryId": 9,
+          "amountCents": 1299,
+          "currency": "AUD",
+          "rate": 1,
+          "note": "Music",
+          "day": "2026-10-05"
+        },
+        {
+          "id": 11,
+          "type": 0,
+          "categoryId": 9,
+          "amountCents": 1299,
+          "currency": "AUD",
+          "rate": 1,
+          "note": "Music",
+          "day": "2026-11-05"
+        },
+        {
+          "id": 12,
+          "type": 0,
+          "categoryId": 9,
+          "amountCents": 1299,
+          "currency": "AUD",
+          "rate": 1,
+          "note": "Music",
+          "day": "2026-12-05"
+        }
+      ],
+      "decisions": [],
+      "found": [
+        {
+          "key": "music",
+          "name": "Music",
+          "categoryId": 9,
+          "currency": "AUD",
+          "cadence": "MONTHLY",
+          "billIds": [
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12
+          ],
+          "lastDay": "2026-12-05",
+          "lastCents": 1299,
+          "previousCents": 1299,
+          "upSince": "2026-10-05",
+          "nextDue": "2027-01-05",
+          "lastBase": 1299,
+          "monthlyBase": 1299,
+          "yearlyBase": 15588,
+          "ended": false
+        }
+      ],
+      "shown": [
+        "music"
+      ],
+      "notices": []
+    },
+    {
+      "name": "weekly, give or take three days, amounts within 10%; a lower price is not up",
+      "today": "2026-12-17",
+      "bills": [
+        {
+          "id": 1,
+          "type": 0,
+          "categoryId": 4,
+          "amountCents": 2000,
+          "currency": "AUD",
+          "rate": 1,
+          "note": "Gym",
+          "day": "2026-11-01"
+        },
+        {
+          "id": 2,
+          "type": 0,
+          "categoryId": 4,
+          "amountCents": 2100,
+          "currency": "AUD",
+          "rate": 1,
+          "note": "Gym",
+          "day": "2026-11-08"
+        },
+        {
+          "id": 3,
+          "type": 0,
+          "categoryId": 4,
+          "amountCents": 2050,
+          "currency": "AUD",
+          "rate": 1,
+          "note": "Gym",
+          "day": "2026-11-14"
+        },
+        {
+          "id": 4,
+          "type": 0,
+          "categoryId": 4,
+          "amountCents": 2000,
+          "currency": "AUD",
+          "rate": 1,
+          "note": "Gym",
+          "day": "2026-11-23"
+        },
+        {
+          "id": 5,
+          "type": 0,
+          "categoryId": 4,
+          "amountCents": 2000,
+          "currency": "AUD",
+          "rate": 1,
+          "note": "Gym",
+          "day": "2026-11-30"
+        }
+      ],
+      "decisions": [],
+      "found": [
+        {
+          "key": "gym",
+          "name": "Gym",
+          "categoryId": 4,
+          "currency": "AUD",
+          "cadence": "WEEKLY",
+          "billIds": [
+            1,
+            2,
+            3,
+            4,
+            5
+          ],
+          "lastDay": "2026-11-30",
+          "lastCents": 2000,
+          "previousCents": 2000,
+          "upSince": null,
+          "nextDue": "2026-12-07",
+          "lastBase": 2000,
+          "monthlyBase": 8667,
+          "yearlyBase": 104000,
+          "ended": false
+        }
+      ],
+      "shown": [
+        "gym"
+      ],
+      "notices": []
+    },
+    {
+      "name": "yearly, a day or two either side, due in five days",
+      "today": "2026-12-17",
+      "bills": [
+        {
+          "id": 1,
+          "type": 0,
+          "categoryId": 6,
+          "amountCents": 64000,
+          "currency": "AUD",
+          "rate": 1,
+          "note": "Insurance",
+          "day": "2023-12-23"
+        },
+        {
+          "id": 2,
+          "type": 0,
+          "categoryId": 6,
+          "amountCents": 66000,
+          "currency": "AUD",
+          "rate": 1,
+          "note": "Insurance",
+          "day": "2024-12-24"
+        },
+        {
+          "id": 3,
+          "type": 0,
+          "categoryId": 6,
+          "amountCents": 69000,
+          "currency": "AUD",
+          "rate": 1,
+          "note": "Insurance",
+          "day": "2025-12-22"
+        }
+      ],
+      "decisions": [],
+      "found": [
+        {
+          "key": "insurance",
+          "name": "Insurance",
+          "categoryId": 6,
+          "currency": "AUD",
+          "cadence": "YEARLY",
+          "billIds": [
+            1,
+            2,
+            3
+          ],
+          "lastDay": "2025-12-22",
+          "lastCents": 69000,
+          "previousCents": 66000,
+          "upSince": "2025-12-22",
+          "nextDue": "2026-12-22",
+          "lastBase": 69000,
+          "monthlyBase": 5750,
+          "yearlyBase": 69000,
+          "ended": false
+        }
+      ],
+      "shown": [
+        "insurance"
+      ],
+      "notices": [
+        "due:insurance:2026-12-22"
+      ]
+    },
+    {
+      "name": "two are not enough",
+      "today": "2026-12-17",
+      "bills": [
+        {
+          "id": 1,
+          "type": 0,
+          "categoryId": 5,
+          "amountCents": 3500,
+          "currency": "AUD",
+          "rate": 1,
+          "note": "Phone plan",
+          "day": "2026-10-02"
+        },
+        {
+          "id": 2,
+          "type": 0,
+          "categoryId": 5,
+          "amountCents": 3500,
+          "currency": "AUD",
+          "rate": 1,
+          "note": "Phone plan",
+          "day": "2026-11-02"
+        }
+      ],
+      "decisions": [],
+      "found": [],
+      "shown": [],
+      "notices": []
+    },
+    {
+      "name": "amounts more than 10% apart start a new run",
+      "today": "2026-12-17",
+      "bills": [
+        {
+          "id": 1,
+          "type": 0,
+          "categoryId": 3,
+          "amountCents": 5000,
+          "currency": "AUD",
+          "rate": 1,
+          "note": "Fuel",
+          "day": "2026-11-07"
+        },
+        {
+          "id": 2,
+          "type": 0,
+          "categoryId": 3,
+          "amountCents": 5100,
+          "currency": "AUD",
+          "rate": 1,
+          "note": "Fuel",
+          "day": "2026-11-14"
+        },
+        {
+          "id": 3,
+          "type": 0,
+          "categoryId": 3,
+          "amountCents": 4900,
+          "currency": "AUD",
+          "rate": 1,
+          "note": "Fuel",
+          "day": "2026-11-21"
+        },
+        {
+          "id": 4,
+          "type": 0,
+          "categoryId": 3,
+          "amountCents": 6000,
+          "currency": "AUD",
+          "rate": 1,
+          "note": "Fuel",
+          "day": "2026-11-28"
+        },
+        {
+          "id": 5,
+          "type": 0,
+          "categoryId": 3,
+          "amountCents": 6100,
+          "currency": "AUD",
+          "rate": 1,
+          "note": "Fuel",
+          "day": "2026-12-05"
+        },
+        {
+          "id": 6,
+          "type": 0,
+          "categoryId": 3,
+          "amountCents": 6000,
+          "currency": "AUD",
+          "rate": 1,
+          "note": "Fuel",
+          "day": "2026-12-12"
+        }
+      ],
+      "decisions": [],
+      "found": [
+        {
+          "key": "fuel",
+          "name": "Fuel",
+          "categoryId": 3,
+          "currency": "AUD",
+          "cadence": "WEEKLY",
+          "billIds": [
+            4,
+            5,
+            6
+          ],
+          "lastDay": "2026-12-12",
+          "lastCents": 6000,
+          "previousCents": 6100,
+          "upSince": null,
+          "nextDue": "2026-12-19",
+          "lastBase": 6000,
+          "monthlyBase": 26000,
+          "yearlyBase": 312000,
+          "ended": false
+        }
+      ],
+      "shown": [
+        "fuel"
+      ],
+      "notices": []
+    },
+    {
+      "name": "another category or another currency is another run; the base amount is at the newest bill's rate",
+      "today": "2026-12-17",
+      "bills": [
+        {
+          "id": 1,
+          "type": 0,
+          "categoryId": 2,
+          "amountCents": 2400,
+          "currency": "AUD",
+          "rate": 1,
+          "note": "Coffee beans",
+          "day": "2026-09-20"
+        },
+        {
+          "id": 2,
+          "type": 0,
+          "categoryId": 2,
+          "amountCents": 2400,
+          "currency": "AUD",
+          "rate": 1,
+          "note": "Coffee beans",
+          "day": "2026-10-20"
+        },
+        {
+          "id": 3,
+          "type": 0,
+          "categoryId": 5,
+          "amountCents": 2400,
+          "currency": "AUD",
+          "rate": 1,
+          "note": "Coffee beans",
+          "day": "2026-11-20"
+        },
+        {
+          "id": 4,
+          "type": 0,
+          "categoryId": 9,
+          "amountCents": 999,
+          "currency": "USD",
+          "rate": 1.55,
+          "note": "Cloud",
+          "day": "2026-09-12"
+        },
+        {
+          "id": 5,
+          "type": 0,
+          "categoryId": 9,
+          "amountCents": 999,
+          "currency": "USD",
+          "rate": 1.55,
+          "note": "Cloud",
+          "day": "2026-10-12"
+        },
+        {
+          "id": 6,
+          "type": 0,
+          "categoryId": 9,
+          "amountCents": 999,
+          "currency": "USD",
+          "rate": 1.55,
+          "note": "Cloud",
+          "day": "2026-11-12"
+        },
+        {
+          "id": 7,
+          "type": 0,
+          "categoryId": 9,
+          "amountCents": 1550,
+          "currency": "AUD",
+          "rate": 1,
+          "note": "Cloud",
+          "day": "2026-10-12"
+        },
+        {
+          "id": 8,
+          "type": 0,
+          "categoryId": 9,
+          "amountCents": 1550,
+          "currency": "AUD",
+          "rate": 1,
+          "note": "Cloud",
+          "day": "2026-11-12"
+        }
+      ],
+      "decisions": [],
+      "found": [
+        {
+          "key": "cloud",
+          "name": "Cloud",
+          "categoryId": 9,
+          "currency": "USD",
+          "cadence": "MONTHLY",
+          "billIds": [
+            4,
+            5,
+            6
+          ],
+          "lastDay": "2026-11-12",
+          "lastCents": 999,
+          "previousCents": 999,
+          "upSince": null,
+          "nextDue": "2026-12-12",
+          "lastBase": 1548,
+          "monthlyBase": 1548,
+          "yearlyBase": 18576,
+          "ended": false
+        }
+      ],
+      "shown": [
+        "cloud"
+      ],
+      "notices": []
+    },
+    {
+      "name": "one note written three ways is one key; the name is the newest note",
+      "today": "2026-12-17",
+      "bills": [
+        {
+          "id": 1,
+          "type": 0,
+          "categoryId": 9,
+          "amountCents": 1699,
+          "currency": "AUD",
+          "rate": 1,
+          "note": "Netflix",
+          "day": "2026-09-18"
+        },
+        {
+          "id": 2,
+          "type": 0,
+          "categoryId": 9,
+          "amountCents": 1699,
+          "currency": "AUD",
+          "rate": 1,
+          "note": " NETFLIX ",
+          "day": "2026-10-18"
+        },
+        {
+          "id": 3,
+          "type": 0,
+          "categoryId": 9,
+          "amountCents": 1699,
+          "currency": "AUD",
+          "rate": 1,
+          "note": "netflix.",
+          "day": "2026-11-18"
+        }
+      ],
+      "decisions": [],
+      "found": [
+        {
+          "key": "netflix",
+          "name": "netflix.",
+          "categoryId": 9,
+          "currency": "AUD",
+          "cadence": "MONTHLY",
+          "billIds": [
+            1,
+            2,
+            3
+          ],
+          "lastDay": "2026-11-18",
+          "lastCents": 1699,
+          "previousCents": 1699,
+          "upSince": null,
+          "nextDue": "2026-12-18",
+          "lastBase": 1699,
+          "monthlyBase": 1699,
+          "yearlyBase": 20388,
+          "ended": false
+        }
+      ],
+      "shown": [
+        "netflix"
+      ],
+      "notices": []
+    },
+    {
+      "name": "a change of cadence starts a new run",
+      "today": "2026-12-17",
+      "bills": [
+        {
+          "id": 1,
+          "type": 0,
+          "categoryId": 9,
+          "amountCents": 900,
+          "currency": "AUD",
+          "rate": 1,
+          "note": "Paper",
+          "day": "2026-09-06"
+        },
+        {
+          "id": 2,
+          "type": 0,
+          "categoryId": 9,
+          "amountCents": 900,
+          "currency": "AUD",
+          "rate": 1,
+          "note": "Paper",
+          "day": "2026-09-13"
+        },
+        {
+          "id": 3,
+          "type": 0,
+          "categoryId": 9,
+          "amountCents": 900,
+          "currency": "AUD",
+          "rate": 1,
+          "note": "Paper",
+          "day": "2026-09-20"
+        },
+        {
+          "id": 4,
+          "type": 0,
+          "categoryId": 9,
+          "amountCents": 950,
+          "currency": "AUD",
+          "rate": 1,
+          "note": "Paper",
+          "day": "2026-10-20"
+        },
+        {
+          "id": 5,
+          "type": 0,
+          "categoryId": 9,
+          "amountCents": 950,
+          "currency": "AUD",
+          "rate": 1,
+          "note": "Paper",
+          "day": "2026-11-20"
+        }
+      ],
+      "decisions": [],
+      "found": [
+        {
+          "key": "paper",
+          "name": "Paper",
+          "categoryId": 9,
+          "currency": "AUD",
+          "cadence": "MONTHLY",
+          "billIds": [
+            3,
+            4,
+            5
+          ],
+          "lastDay": "2026-11-20",
+          "lastCents": 950,
+          "previousCents": 950,
+          "upSince": "2026-10-20",
+          "nextDue": "2026-12-20",
+          "lastBase": 950,
+          "monthlyBase": 950,
+          "yearlyBase": 11400,
+          "ended": false
+        }
+      ],
+      "shown": [
+        "paper"
+      ],
+      "notices": []
+    },
+    {
+      "name": "a missed month leaves the last run of three, which has stopped",
+      "today": "2026-12-17",
+      "bills": [
+        {
+          "id": 1,
+          "type": 0,
+          "categoryId": 8,
+          "amountCents": 2200,
+          "currency": "AUD",
+          "rate": 1,
+          "note": "Rent share",
+          "day": "2026-01-15"
+        },
+        {
+          "id": 2,
+          "type": 0,
+          "categoryId": 8,
+          "amountCents": 2200,
+          "currency": "AUD",
+          "rate": 1,
+          "note": "Rent share",
+          "day": "2026-02-15"
+        },
+        {
+          "id": 3,
+          "type": 0,
+          "categoryId": 8,
+          "amountCents": 2200,
+          "currency": "AUD",
+          "rate": 1,
+          "note": "Rent share",
+          "day": "2026-03-15"
+        },
+        {
+          "id": 4,
+          "type": 0,
+          "categoryId": 8,
+          "amountCents": 2200,
+          "currency": "AUD",
+          "rate": 1,
+          "note": "Rent share",
+          "day": "2026-04-15"
+        },
+        {
+          "id": 5,
+          "type": 0,
+          "categoryId": 8,
+          "amountCents": 2200,
+          "currency": "AUD",
+          "rate": 1,
+          "note": "Rent share",
+          "day": "2026-07-15"
+        },
+        {
+          "id": 6,
+          "type": 0,
+          "categoryId": 8,
+          "amountCents": 2200,
+          "currency": "AUD",
+          "rate": 1,
+          "note": "Rent share",
+          "day": "2026-08-15"
+        }
+      ],
+      "decisions": [],
+      "found": [
+        {
+          "key": "rent share",
+          "name": "Rent share",
+          "categoryId": 8,
+          "currency": "AUD",
+          "cadence": "MONTHLY",
+          "billIds": [
+            1,
+            2,
+            3,
+            4
+          ],
+          "lastDay": "2026-04-15",
+          "lastCents": 2200,
+          "previousCents": 2200,
+          "upSince": null,
+          "nextDue": "2026-05-15",
+          "lastBase": 2200,
+          "monthlyBase": 2200,
+          "yearlyBase": 26400,
+          "ended": true
+        }
+      ],
+      "shown": [],
+      "notices": []
+    },
+    {
+      "name": "two charges missed: stopped, shown only while tracked",
+      "today": "2026-12-17",
+      "bills": [
+        {
+          "id": 1,
+          "type": 0,
+          "categoryId": 9,
+          "amountCents": 1499,
+          "currency": "AUD",
+          "rate": 1,
+          "note": "Streaming",
+          "day": "2026-05-01"
+        },
+        {
+          "id": 2,
+          "type": 0,
+          "categoryId": 9,
+          "amountCents": 1499,
+          "currency": "AUD",
+          "rate": 1,
+          "note": "Streaming",
+          "day": "2026-06-01"
+        },
+        {
+          "id": 3,
+          "type": 0,
+          "categoryId": 9,
+          "amountCents": 1499,
+          "currency": "AUD",
+          "rate": 1,
+          "note": "Streaming",
+          "day": "2026-07-01"
+        },
+        {
+          "id": 4,
+          "type": 0,
+          "categoryId": 9,
+          "amountCents": 800,
+          "currency": "AUD",
+          "rate": 1,
+          "note": "Magazine",
+          "day": "2026-04-10"
+        },
+        {
+          "id": 5,
+          "type": 0,
+          "categoryId": 9,
+          "amountCents": 800,
+          "currency": "AUD",
+          "rate": 1,
+          "note": "Magazine",
+          "day": "2026-05-10"
+        },
+        {
+          "id": 6,
+          "type": 0,
+          "categoryId": 9,
+          "amountCents": 800,
+          "currency": "AUD",
+          "rate": 1,
+          "note": "Magazine",
+          "day": "2026-06-10"
+        }
+      ],
+      "decisions": [
+        {
+          "id": 1,
+          "key": "streaming",
+          "name": "Streaming",
+          "categoryId": 9,
+          "cadence": "MONTHLY",
+          "status": 0,
+          "recurringId": null
+        }
+      ],
+      "found": [
+        {
+          "key": "magazine",
+          "name": "Magazine",
+          "categoryId": 9,
+          "currency": "AUD",
+          "cadence": "MONTHLY",
+          "billIds": [
+            4,
+            5,
+            6
+          ],
+          "lastDay": "2026-06-10",
+          "lastCents": 800,
+          "previousCents": 800,
+          "upSince": null,
+          "nextDue": "2026-07-10",
+          "lastBase": 800,
+          "monthlyBase": 800,
+          "yearlyBase": 9600,
+          "ended": true
+        },
+        {
+          "key": "streaming",
+          "name": "Streaming",
+          "categoryId": 9,
+          "currency": "AUD",
+          "cadence": "MONTHLY",
+          "billIds": [
+            1,
+            2,
+            3
+          ],
+          "lastDay": "2026-07-01",
+          "lastCents": 1499,
+          "previousCents": 1499,
+          "upSince": null,
+          "nextDue": "2026-08-01",
+          "lastBase": 1499,
+          "monthlyBase": 1499,
+          "yearlyBase": 17988,
+          "ended": true
+        }
+      ],
+      "shown": [
+        "streaming"
+      ],
+      "notices": []
+    },
+    {
+      "name": "Not a subscription is never offered again; the decision with the lowest id counts",
+      "today": "2026-12-17",
+      "bills": [
+        {
+          "id": 1,
+          "type": 0,
+          "categoryId": 2,
+          "amountCents": 480,
+          "currency": "AUD",
+          "rate": 1,
+          "note": "Flat white",
+          "day": "2026-11-24"
+        },
+        {
+          "id": 2,
+          "type": 0,
+          "categoryId": 2,
+          "amountCents": 480,
+          "currency": "AUD",
+          "rate": 1,
+          "note": "Flat white",
+          "day": "2026-12-01"
+        },
+        {
+          "id": 3,
+          "type": 0,
+          "categoryId": 2,
+          "amountCents": 480,
+          "currency": "AUD",
+          "rate": 1,
+          "note": "Flat white",
+          "day": "2026-12-08"
+        }
+      ],
+      "decisions": [
+        {
+          "id": 9,
+          "key": "flat white",
+          "name": "Flat white",
+          "categoryId": 2,
+          "cadence": "WEEKLY",
+          "status": 0,
+          "recurringId": null
+        },
+        {
+          "id": 5,
+          "key": "flat white",
+          "name": "Flat white",
+          "categoryId": 2,
+          "cadence": "WEEKLY",
+          "status": 1,
+          "recurringId": null
+        }
+      ],
+      "found": [
+        {
+          "key": "flat white",
+          "name": "Flat white",
+          "categoryId": 2,
+          "currency": "AUD",
+          "cadence": "WEEKLY",
+          "billIds": [
+            1,
+            2,
+            3
+          ],
+          "lastDay": "2026-12-08",
+          "lastCents": 480,
+          "previousCents": 480,
+          "upSince": null,
+          "nextDue": "2026-12-15",
+          "lastBase": 480,
+          "monthlyBase": 2080,
+          "yearlyBase": 24960,
+          "ended": false
+        }
+      ],
+      "shown": [],
+      "notices": []
+    },
+    {
+      "name": "only expenses with a note count",
+      "today": "2026-12-17",
+      "bills": [
+        {
+          "id": 1,
+          "type": 1,
+          "categoryId": 30,
+          "amountCents": 500000,
+          "currency": "AUD",
+          "rate": 1,
+          "note": "Salary",
+          "day": "2026-08-01"
+        },
+        {
+          "id": 2,
+          "type": 1,
+          "categoryId": 30,
+          "amountCents": 500000,
+          "currency": "AUD",
+          "rate": 1,
+          "note": "Salary",
+          "day": "2026-09-01"
+        },
+        {
+          "id": 3,
+          "type": 1,
+          "categoryId": 30,
+          "amountCents": 500000,
+          "currency": "AUD",
+          "rate": 1,
+          "note": "Salary",
+          "day": "2026-10-01"
+        },
+        {
+          "id": 4,
+          "type": 2,
+          "categoryId": null,
+          "amountCents": 2000,
+          "currency": "AUD",
+          "rate": 1,
+          "note": "Savings",
+          "day": "2026-08-02"
+        },
+        {
+          "id": 5,
+          "type": 2,
+          "categoryId": null,
+          "amountCents": 2000,
+          "currency": "AUD",
+          "rate": 1,
+          "note": "Savings",
+          "day": "2026-09-02"
+        },
+        {
+          "id": 6,
+          "type": 2,
+          "categoryId": null,
+          "amountCents": 2000,
+          "currency": "AUD",
+          "rate": 1,
+          "note": "Savings",
+          "day": "2026-10-02"
+        },
+        {
+          "id": 7,
+          "type": 0,
+          "categoryId": 9,
+          "amountCents": 1500,
+          "currency": "AUD",
+          "rate": 1,
+          "note": "",
+          "day": "2026-08-03"
+        },
+        {
+          "id": 8,
+          "type": 0,
+          "categoryId": 9,
+          "amountCents": 1500,
+          "currency": "AUD",
+          "rate": 1,
+          "note": "",
+          "day": "2026-09-03"
+        },
+        {
+          "id": 9,
+          "type": 0,
+          "categoryId": 9,
+          "amountCents": 1500,
+          "currency": "AUD",
+          "rate": 1,
+          "note": "",
+          "day": "2026-10-03"
+        }
+      ],
+      "decisions": [],
+      "found": [],
+      "shown": [],
+      "notices": []
+    },
+    {
+      "name": "a tracked one charged more than the time before, this week, gives a notice; one not tracked does not",
+      "today": "2026-12-17",
+      "bills": [
+        {
+          "id": 1,
+          "type": 0,
+          "categoryId": 9,
+          "amountCents": 1000,
+          "currency": "AUD",
+          "rate": 1,
+          "note": "Storage",
+          "day": "2026-10-15"
+        },
+        {
+          "id": 2,
+          "type": 0,
+          "categoryId": 9,
+          "amountCents": 1000,
+          "currency": "AUD",
+          "rate": 1,
+          "note": "Storage",
+          "day": "2026-11-15"
+        },
+        {
+          "id": 3,
+          "type": 0,
+          "categoryId": 9,
+          "amountCents": 1080,
+          "currency": "AUD",
+          "rate": 1,
+          "note": "Storage",
+          "day": "2026-12-14"
+        },
+        {
+          "id": 4,
+          "type": 0,
+          "categoryId": 9,
+          "amountCents": 1000,
+          "currency": "AUD",
+          "rate": 1,
+          "note": "Radio",
+          "day": "2026-10-15"
+        },
+        {
+          "id": 5,
+          "type": 0,
+          "categoryId": 9,
+          "amountCents": 1000,
+          "currency": "AUD",
+          "rate": 1,
+          "note": "Radio",
+          "day": "2026-11-15"
+        },
+        {
+          "id": 6,
+          "type": 0,
+          "categoryId": 9,
+          "amountCents": 1080,
+          "currency": "AUD",
+          "rate": 1,
+          "note": "Radio",
+          "day": "2026-12-14"
+        }
+      ],
+      "decisions": [
+        {
+          "id": 7,
+          "key": "storage",
+          "name": "Storage",
+          "categoryId": 9,
+          "cadence": "MONTHLY",
+          "status": 0,
+          "recurringId": 42
+        }
+      ],
+      "found": [
+        {
+          "key": "radio",
+          "name": "Radio",
+          "categoryId": 9,
+          "currency": "AUD",
+          "cadence": "MONTHLY",
+          "billIds": [
+            4,
+            5,
+            6
+          ],
+          "lastDay": "2026-12-14",
+          "lastCents": 1080,
+          "previousCents": 1000,
+          "upSince": "2026-12-14",
+          "nextDue": "2027-01-14",
+          "lastBase": 1080,
+          "monthlyBase": 1080,
+          "yearlyBase": 12960,
+          "ended": false
+        },
+        {
+          "key": "storage",
+          "name": "Storage",
+          "categoryId": 9,
+          "currency": "AUD",
+          "cadence": "MONTHLY",
+          "billIds": [
+            1,
+            2,
+            3
+          ],
+          "lastDay": "2026-12-14",
+          "lastCents": 1080,
+          "previousCents": 1000,
+          "upSince": "2026-12-14",
+          "nextDue": "2027-01-14",
+          "lastBase": 1080,
+          "monthlyBase": 1080,
+          "yearlyBase": 12960,
+          "ended": false
+        }
+      ],
+      "shown": [
+        "radio",
+        "storage"
+      ],
+      "notices": [
+        "up:storage:3"
+      ]
+    },
+    {
+      "name": "the end of a month: Jan 31 then the last day of February",
+      "today": "2026-12-17",
+      "bills": [
+        {
+          "id": 1,
+          "type": 0,
+          "categoryId": 9,
+          "amountCents": 1000,
+          "currency": "AUD",
+          "rate": 1,
+          "note": "Domain",
+          "day": "2025-12-31"
+        },
+        {
+          "id": 2,
+          "type": 0,
+          "categoryId": 9,
+          "amountCents": 1000,
+          "currency": "AUD",
+          "rate": 1,
+          "note": "Domain",
+          "day": "2026-01-31"
+        },
+        {
+          "id": 3,
+          "type": 0,
+          "categoryId": 9,
+          "amountCents": 1000,
+          "currency": "AUD",
+          "rate": 1,
+          "note": "Domain",
+          "day": "2026-02-28"
+        },
+        {
+          "id": 4,
+          "type": 0,
+          "categoryId": 9,
+          "amountCents": 1000,
+          "currency": "AUD",
+          "rate": 1,
+          "note": "Domain",
+          "day": "2026-03-28"
+        }
+      ],
+      "decisions": [],
+      "found": [
+        {
+          "key": "domain",
+          "name": "Domain",
+          "categoryId": 9,
+          "currency": "AUD",
+          "cadence": "MONTHLY",
+          "billIds": [
+            1,
+            2,
+            3,
+            4
+          ],
+          "lastDay": "2026-03-28",
+          "lastCents": 1000,
+          "previousCents": 1000,
+          "upSince": null,
+          "nextDue": "2026-04-28",
+          "lastBase": 1000,
+          "monthlyBase": 1000,
+          "yearlyBase": 12000,
+          "ended": true
+        }
+      ],
+      "shown": [],
+      "notices": []
+    }
+  ]
+}

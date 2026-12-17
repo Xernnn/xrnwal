@@ -8,11 +8,16 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -27,7 +32,6 @@ data class SyncStatus(
     val running: Boolean = false,
     val syncedAt: Long = 0,
     val error: String? = null,
-    val conflict: SyncOutcome.Conflict? = null,
     /** The server turned the saved login down: nothing is sent until the password is entered again. */
     val signInAgain: Boolean = false,
     /** The saved login is a device login, not the password. */
@@ -36,12 +40,16 @@ data class SyncStatus(
     val connected: Boolean get() = address != null
 }
 
-/** Runs the engine for the app: one sync at a time, after changes, and reporting to the screen. */
+/**
+ * Runs the sync for the app ([ChangeSync]): one step at a time, about a second after anything changes,
+ * listening for other devices' changes while the app is in front, and reporting to the screen.
+ */
 class SyncManager(context: Context, private val repo: Repository, private val scope: CoroutineScope) {
     private val app = context.applicationContext
     private val store = SyncStore(app)
     private val lock = Mutex()
     private var login: ServerLogin? = store.login()
+    private var listening: Job? = null
 
     private val state = MutableStateFlow(
         SyncStatus(
@@ -56,34 +64,112 @@ class SyncManager(context: Context, private val repo: Repository, private val sc
     )
     val status: StateFlow<SyncStatus> = state
 
-    private val wallet = object : SyncedWallet {
-        override suspend fun document() = repo.syncDocument()
-        override suspend fun replaceWith(body: String, expected: String) = repo.replaceIfUnchanged(body, expected)
-        override suspend fun shareHomeLedger() = repo.store.shareHomeLedger()
-        override fun photosIn(body: String) = repo.photosIn(body)
-        override fun photoFile(name: String) = repo.photoFile(name)
+    private val hooks = object : SyncHooks {
+        override suspend fun landed(goneBills: Map<Long, Bill>, reminders: Set<Long>) = repo.landed(goneBills, reminders)
     }
 
     val autoSyncing: Boolean get() = login != null && store.auto
 
-    /** Syncs when the app opens and a few seconds after anything changes. */
+    /** Whether an activity of the app is on screen. */
+    private val inFront = MutableStateFlow(false)
+
+    /** Sends what changed about a second after the last change; listens while the app is in front. */
     @OptIn(FlowPreview::class)
     fun start() {
         SyncWorker.apply(app, autoSyncing)
         scope.launch {
-            repo.snapshot.debounce(CHANGE_DELAY_MILLIS).collect { if (autoSyncing) syncNow() }
+            // From the start too, for changes made before the app last closed.
+            combine(repo.pendingChanges, repo.store.waiting) { seq, keys -> seq to keys }
+                .debounce(CHANGE_DELAY_MILLIS)
+                .collect { (seq, keys) ->
+                    when {
+                        autoSyncing -> if (seq != null || keys.isNotEmpty()) syncNow()
+                        // Never connected, or disconnected: nothing will go up, so nothing is kept for it.
+                        login == null && (seq != null || keys.isNotEmpty()) -> repo.forgetChanges()
+                    }
+                }
+        }
+        scope.launch { inFront.collect { listen(it) } }
+    }
+
+    /** Called as the app comes to the front and goes to the background. */
+    fun setInFront(front: Boolean) {
+        inFront.value = front
+    }
+
+    private fun listen(front: Boolean) {
+        listening?.cancel()
+        listening = if (front) scope.launch(Dispatchers.IO) { listenLoop() } else null
+    }
+
+    /**
+     * While the app is in front: syncs as it opens, then hears of other devices' changes as they come,
+     * waiting [LISTEN_SECONDS] at a time. A failure waits longer each time before asking again, up to
+     * a minute; a refused login, or automatic syncing off, stops it until that changes. A long wait
+     * cut short shows nothing on screen: the next sync says when the server can't be reached.
+     */
+    private suspend fun listenLoop() {
+        var pause = FIRST_PAUSE_MILLIS
+        var first = true
+        while (currentCoroutineContext().isActive) {
+            val login = login
+            if (login == null || !store.auto || store.holdsBack(System.currentTimeMillis())) {
+                delay(FIRST_PAUSE_MILLIS)
+                first = true
+                continue
+            }
+            val failure = try {
+                if (first) {
+                    // syncNow shows its own failure.
+                    syncNow()?.let { throw it }
+                    first = false
+                }
+                val from = store.load()
+                val engine = engine(login)
+                val heard = engine.hear(from, LISTEN_SECONDS)
+                if (heard == null) {
+                    // No copy matched yet, or a restore owed: a sync does that first.
+                    first = true
+                    delay(FIRST_PAUSE_MILLIS)
+                } else {
+                    lock.withLock { engine.take(heard, from) }
+                    state.update { it.copy(syncedAt = store.load().syncedAt, error = null) }
+                }
+                null
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                e
+            }
+            if (failure == null) {
+                pause = FIRST_PAUSE_MILLIS
+            } else {
+                val refused = Refusal.of(failure, System.currentTimeMillis()) != null
+                if (refused) noteAnswer(failure)
+                if (refused || failure !is ServerFailure) state.update { it.copy(error = describe(failure, login)) }
+                state.update { it.copy(signInAgain = store.refusal?.signInAgain == true) }
+                delay(pause)
+                pause = (pause * 2).coerceAtMost(MAX_PAUSE_MILLIS)
+            }
         }
     }
 
-    private fun engine(login: ServerLogin) =
-        SyncEngine(HomeServer(login, Build.MODEL.take(MAX_DEVICE_NAME)), wallet, store, { store.photos })
+    private fun engine(login: ServerLogin) = ChangeSync(
+        HomeServer(login, Build.MODEL.take(MAX_DEVICE_NAME)),
+        repo.syncDatabase,
+        repo.store,
+        store,
+        File(app.filesDir, "photos"),
+        { store.photos },
+        hooks,
+    )
 
     /**
      * Runs [work] against the server. Returns what went wrong, or null. It runs in the app's scope,
-     * not the caller's: a screen can close at any moment, and work like keeping the server's copy
-     * must not stop halfway because of it. A caller that goes away only stops waiting.
+     * not the caller's: a screen can close at any moment, and work like a restore must not stop
+     * halfway because of it. A caller that goes away only stops waiting.
      */
-    private suspend fun attempt(login: ServerLogin, work: suspend (SyncEngine) -> SyncOutcome): Exception? =
+    private suspend fun attempt(login: ServerLogin, work: suspend (ChangeSync) -> Unit): Exception? =
         scope.async(Dispatchers.IO) {
             lock.withLock {
                 // The saved login, turned down: sending it again would only count one more wrong password.
@@ -91,20 +177,18 @@ class SyncManager(context: Context, private val repo: Repository, private val sc
                 if (saved && store.refusal?.signInAgain == true) return@withLock ServerFailure(401)
                 state.update { it.copy(running = true, error = null) }
                 var failure: Exception? = null
-                var conflict: SyncOutcome.Conflict? = null
                 try {
-                    conflict = work(engine(login)) as? SyncOutcome.Conflict
+                    work(engine(login))
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    // Beyond the server failing, a copy this phone can't read. Nothing was replaced.
+                    // Beyond the server failing, a copy or change this phone can't use. Nothing was put in.
                     failure = e
                 } finally {
                     if (saved) noteAnswer(failure)
                     state.update {
                         it.copy(
                             running = false,
-                            conflict = conflict,
                             syncedAt = store.load().syncedAt,
                             error = failure?.let { describe(it, login) },
                             signInAgain = store.refusal?.signInAgain == true,
@@ -128,16 +212,16 @@ class SyncManager(context: Context, private val repo: Repository, private val sc
     }
 
     /**
-     * Returns true when the sync should be tried again later, as with a phone that's offline. Unless
-     * the person [asked] for it, it leaves a server alone that turned this phone's login down.
+     * Sends what waits here and takes what came. Returns what went wrong, or null; a failure worth
+     * trying again by itself, as with a phone that's offline, is tried again later. Unless the person
+     * [asked] for it, it leaves a server alone that turned this phone's login down.
      */
-    suspend fun syncNow(asked: Boolean = false): Boolean {
-        val login = login ?: return false
-        if (!asked && store.holdsBack(System.currentTimeMillis())) return false
+    suspend fun syncNow(asked: Boolean = false): Exception? {
+        val login = login ?: return null
+        if (!asked && store.holdsBack(System.currentTimeMillis())) return null
         val failure = attempt(login) { it.sync() }
-        val again = (failure as? ServerFailure)?.temporary == true
-        if (again && autoSyncing) SyncWorker.retrySoon(app)
-        return again
+        if ((failure as? ServerFailure)?.temporary == true && autoSyncing) SyncWorker.retrySoon(app)
+        return failure
     }
 
     /** Tries the login before keeping it. Returns what went wrong, or null. [password] may be a device login. */
@@ -175,7 +259,7 @@ class SyncManager(context: Context, private val repo: Repository, private val sc
             store.refusal = null
         }
         this.login = login
-        state.update { it.copy(signInAgain = false, device = login.token != null) }
+        state.update { it.copy(signInAgain = false, device = login.token != null, error = null) }
         return null
     }
 
@@ -188,6 +272,7 @@ class SyncManager(context: Context, private val repo: Repository, private val sc
         store.forget()
         SyncWorker.apply(app, false)
         state.value = SyncStatus(auto = store.auto, photos = store.photos)
+        scope.launch { repo.forgetChanges() }
     }
 
     fun setAuto(on: Boolean) {
@@ -201,39 +286,56 @@ class SyncManager(context: Context, private val repo: Repository, private val sc
         state.update { it.copy(photos = on) }
     }
 
-    fun dismissConflict() = state.update { it.copy(conflict = null) }
-
-    /** Takes the choice and gets on with it, so the dialog that asked can close straight away. */
-    fun resolve(useServer: Boolean) {
-        val login = login ?: return
-        dismissConflict()
-        scope.launch { attempt(login) { if (useServer) it.keepServer() else it.keepPhone() } }
-    }
-
     /** Throws [ServerFailure] when the server can't be reached. */
     suspend fun earlierCopies(): List<EarlierCopy> = withContext(Dispatchers.IO) {
         if (store.refusal?.signInAgain == true) throw ServerFailure(401)
         HomeServer(login ?: throw ServerFailure(0), Build.MODEL.take(MAX_DEVICE_NAME)).earlierCopies()
     }
 
+    /** Brings back a copy the server kept, on this phone and the server: see [ChangeSync.restoreEarlier]. */
     suspend fun restoreEarlier(id: String) {
         val login = login ?: return
         attempt(login) { it.restoreEarlier(id) }
     }
 
     /**
-     * Runs [change], which replaces this phone's data on purpose, such as restoring a file. While
-     * connected, the next sync then asks which copy to keep: see [SyncEngine.replaceHere]. No sync runs
-     * during it, so none can send the result up before this phone has forgotten what it matched, and
-     * like [attempt] it runs in the app's scope, so a screen closing can't stop it halfway.
+     * Runs [change], which restores a backup file over this phone's wallet. While connected, what waits
+     * here goes up first, so the server's copy keeps it under Earlier copies, then the restored wallet
+     * goes over the server's whole, for every device. No sync runs during it, so none can send the
+     * restore up as changes, and like [attempt] it runs in the app's scope, so a screen closing can't
+     * stop it halfway. [change] failing leaves the phone and the sync as they were, and throws.
+     */
+    suspend fun restoreHere(change: suspend () -> Unit) {
+        scope.async(Dispatchers.IO) {
+            lock.withLock {
+                val login = login
+                if (login == null) {
+                    change()
+                    return@withLock
+                }
+                val engine = engine(login)
+                runCatching { engine.sync() }
+                change()
+                store.save(store.load().copy(owed = true))
+            }
+        }.await()
+        syncNow()
+    }
+
+    /**
+     * Runs [change], which empties this phone's wallet on purpose (Delete all data). It isn't sent: the
+     * server's copy stays, and so does every other device's. While connected this phone starts again as
+     * a new one does, so the next sync takes the server's copy.
      */
     suspend fun replaceHere(change: suspend () -> Unit) {
         scope.async(Dispatchers.IO) {
             lock.withLock {
-                val login = login
-                if (login == null) change() else engine(login).replaceHere(change)
+                change()
+                repo.forgetChanges()
+                if (login != null) store.save(SyncMeta(syncedAt = store.load().syncedAt))
             }
         }.await()
+        if (autoSyncing) syncNow()
     }
 
     /**
@@ -252,7 +354,11 @@ class SyncManager(context: Context, private val repo: Repository, private val sc
     }
 
     private companion object {
-        const val CHANGE_DELAY_MILLIS = 5_000L
+        /** About a second after the last change, so a bill saved with its tags and parts goes up as one. */
+        const val CHANGE_DELAY_MILLIS = 1_000L
         const val MAX_DEVICE_NAME = 40
+        const val LISTEN_SECONDS = 25
+        const val FIRST_PAUSE_MILLIS = 2_000L
+        const val MAX_PAUSE_MILLIS = 60_000L
     }
 }

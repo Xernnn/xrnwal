@@ -26,6 +26,8 @@ data class PeriodRules(
     val weekend: WeekendRule = WeekendRule.NO_CHANGE,
     val belonging: Belonging = Belonging.START_MONTH,
     val firstDayOfWeek: DayOfWeek = DayOfWeek.MONDAY,
+    /** The month a financial year starts in, 1 to 12; anything else reads as July. */
+    val fyStartMonth: Int = 7,
 ) {
     private fun anchor(month: YearMonth): LocalDate {
         val date = month.atDay(minOf(startDay, month.lengthOfMonth()))
@@ -60,6 +62,28 @@ data class PeriodRules(
         val start = date.with(TemporalAdjusters.previousOrSame(firstDayOfWeek))
         return DateRange(start, start.plusDays(6))
     }
+
+    // Financial years, as web/lib/periods.js fyStartMonth, fyOf, fyRange and fyLabel place them. They go
+    // by the calendar: Start of Month doesn't move them.
+
+    /** [fyStartMonth] when it names a month, else July. */
+    val fyFirst: Int get() = fyStartMonth.takeIf { it in 1..12 } ?: 7
+
+    /** The financial year holding [date], named by the year it starts in. */
+    fun fyOf(date: LocalDate): Int = if (date.monthValue >= fyFirst) date.year else date.year - 1
+
+    /** The 1st of the starting month in [year] to the day before the same date a year on. */
+    fun fyRange(year: Int): DateRange {
+        val start = LocalDate.of(year, fyFirst, 1)
+        return DateRange(start, start.plusYears(1).minusDays(1))
+    }
+
+    /** "FY 2026–27", or "FY 2026" when the year starts in January. */
+    fun fyLabel(year: Int): String =
+        if (fyFirst == 1) "FY $year" else "FY $year–${((year + 1) % 100).toString().padStart(2, '0')}"
+
+    /** The twelve calendar months of financial year [year], in order. */
+    fun fyMonths(year: Int): List<YearMonth> = List(12) { YearMonth.of(year, fyFirst).plusMonths(it.toLong()) }
 
     private companion object {
         val WEEKEND = setOf(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY)
@@ -112,6 +136,19 @@ sealed interface Period {
         override fun label(rules: PeriodRules, today: LocalDate) = year.toString()
 
         override fun shifted(steps: Int) = Year(year + steps)
+    }
+
+    /** A financial year: twelve calendar months from the month in [PeriodRules.fyStartMonth]. */
+    data class FinancialYear(val year: Int) : Period {
+        override fun range(rules: PeriodRules) = rules.fyRange(year)
+        override fun label(rules: PeriodRules, today: LocalDate) = rules.fyLabel(year)
+
+        override fun shifted(steps: Int) = FinancialYear(year + steps)
+
+        companion object {
+            /** The financial year holding [date]. */
+            fun holding(date: LocalDate, rules: PeriodRules) = FinancialYear(rules.fyOf(date))
+        }
     }
 
     data class Custom(val start: LocalDate, val end: LocalDate) : Period {

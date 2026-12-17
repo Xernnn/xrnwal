@@ -88,6 +88,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.zIndex
 import androidx.navigation.NavHostController
 import com.xern.xrnwal.data.Account
+import com.xern.xrnwal.data.AccountKind
 import com.xern.xrnwal.data.BalanceAdjustment
 import com.xern.xrnwal.data.Bill
 import com.xern.xrnwal.data.Draft
@@ -96,6 +97,7 @@ import com.xern.xrnwal.data.Recorded
 import com.xern.xrnwal.data.BillType
 import com.xern.xrnwal.data.Repository
 import com.xern.xrnwal.data.Snapshot
+import com.xern.xrnwal.data.lotOfBill
 import com.xern.xrnwal.data.totals
 import com.xern.xrnwal.domain.Dates
 import java.time.LocalDate
@@ -433,7 +435,8 @@ fun EmptyNote(text: String, modifier: Modifier = Modifier) {
 /**
  * Category, account and note on one row; the same row is used by every list of bills. On [account]'s
  * page a transfer reads as money in or out of that account, in its currency, the fee under it on the
- * paying side ([Snapshot.sideOf]).
+ * paying side ([Snapshot.sideOf]). On [person]'s page every bill reads as what it did to their
+ * balance ([Snapshot.personEffect]).
  */
 @Composable
 @OptIn(ExperimentalFoundationApi::class)
@@ -444,6 +447,7 @@ fun BillRow(
     showAccount: Boolean? = null,
     rank: Int? = null,
     account: Account? = null,
+    person: Account? = null,
     onLongClick: (() -> Unit)? = null,
     onClick: () -> Unit,
 ) {
@@ -458,8 +462,23 @@ fun BillRow(
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        // A split bill: its largest part's icon, the next part's small on its corner.
+        val parts = if (bill.type == BillType.TRANSFER) emptyList() else snapshot.partsOf(bill.id)
         Box {
             Bubble(if (bill.type == BillType.TRANSFER) "🪙" else snapshot.categoryById[bill.categoryId]?.icon ?: "⭐", 50.dp)
+            val second = parts.getOrNull(1)?.let { snapshot.categoryById[it.categoryId]?.icon ?: "⭐" }
+            if (second != null) {
+                Box(
+                    Modifier
+                        .align(if (rank != null) Alignment.TopEnd else Alignment.BottomEnd)
+                        .offset(4.dp, if (rank != null) (-4).dp else 4.dp)
+                        .size(26.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surface)
+                        .padding(2.dp),
+                    contentAlignment = Alignment.Center,
+                ) { Bubble(second, 22.dp) }
+            }
             if (rank != null) {
                 Box(
                     Modifier
@@ -473,18 +492,33 @@ fun BillRow(
         }
         Column(Modifier.padding(start = 14.dp).weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             if (bill.type == BillType.TRANSFER) {
-                val from = snapshot.accountById[bill.accountId]?.name ?: "No account"
-                val to = snapshot.accountById[bill.toAccountId]?.name ?: "No account"
+                // A lot's transfer has the holding on its side with no account (ui/Holdings.kt).
+                val none = snapshot.lotOfBill(bill.id)?.first?.name?.trim() ?: "No account"
+                val from = snapshot.accountOrPerson(bill.accountId)?.name ?: none
+                val to = snapshot.accountOrPerson(bill.toAccountId)?.name ?: none
                 // From over To with a small arrow down between, as the reference writes a transfer.
                 Text(from, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Icon(Icons.Filled.KeyboardDoubleArrowDown, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
                 Text(to, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (bill.note.isNotEmpty()) Muted(bill.note, maxLines = 1)
             } else {
-                Text(snapshot.categoryLabel(bill.categoryId), style = MaterialTheme.typography.bodyLarge, maxLines = 1)
-                val account = snapshot.accountById[bill.accountId]?.name?.trim()
-                    .takeIf { showAccount ?: settings.showAccountOnCard }
-                val detail = listOfNotNull(account, bill.note.ifEmpty { null }).joinToString("  ")
+                Text(
+                    if (parts.size > 1) parts.joinToString(", ") { snapshot.categoryLabel(it.categoryId) } else snapshot.categoryLabel(bill.categoryId),
+                    style = MaterialTheme.typography.bodyLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                // A person who paid is named even where accounts aren't: you owe them for it.
+                val payer = snapshot.accountOrPerson(bill.accountId)
+                val byPerson = payer?.kind == AccountKind.PERSON
+                val account = payer?.name?.trim().takeIf { showAccount ?: (byPerson || settings.showAccountOnCard) }
+                val sharers = if (bill.type == BillType.EXPENSE && !byPerson) {
+                    snapshot.sharesOf(bill.id).mapNotNull { snapshot.personById[it.accountId]?.name?.trim() }
+                } else {
+                    emptyList()
+                }
+                val with = if (sharers.isEmpty()) null else "with ${sharers.joinToString(", ")}"
+                val detail = listOfNotNull(account, with, bill.note.ifEmpty { null }).joinToString("  ")
                 if (detail.isNotEmpty()) Muted(detail, maxLines = 2)
             }
             val tags = snapshot.tagsOf(bill.id)
@@ -500,7 +534,14 @@ fun BillRow(
             modifier = Modifier.padding(start = 12.dp),
         ) {
             val side = if (bill.type == BillType.TRANSFER && account != null) snapshot.sideOf(bill, account) else null
-            if (side != null) {
+            if (person != null) {
+                val moved = snapshot.personEffect(bill, person)
+                Text(
+                    f.signed(moved, person.currency),
+                    color = if (moved < 0) f.expenseColor else f.incomeColor,
+                    style = MaterialTheme.typography.bodyLarge,
+                )
+            } else if (side != null) {
                 Text(
                     f.signed(side.cents, account!!.currency),
                     color = if (side.cents < 0) f.expenseColor else f.incomeColor,
@@ -593,7 +634,7 @@ fun TagChip(name: String, color: Color) {
 @Composable
 fun DayHeader(date: LocalDate, bills: List<Bill>) {
     val f = fmt()
-    val totals = bills.totals()
+    val totals = bills.totals(snap().allocations)
     Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 12.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         val prefix = if (date == LocalDate.now()) "Today " else ""
         Text(prefix + Dates.dayHeader(date), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
@@ -613,15 +654,21 @@ fun DayHeader(date: LocalDate, bills: List<Bill>) {
 class BillUndo(private val repo: Repository, private val scope: CoroutineScope) {
     val host = SnackbarHostState()
 
+    /** Undo puts the bill back whole: its tags, and the parts and shares it was split into (docs/next.md part 3). */
     fun delete(bill: Bill, tagIds: List<Long>) {
+        val s = repo.snapshot.value
+        val parts = s.partsOf(bill.id)
+        val shares = s.sharesOf(bill.id)
         repo.deleteBill(bill.id)
-        offer("Bill deleted") { repo.saveBill(bill, tagIds) }
+        offer("Bill deleted") { repo.saveBill(bill, tagIds, parts, shares) }
     }
 
+    /** The bill again for today, split and shared as it was. */
     fun copyToToday(bill: Bill, tagIds: List<Long>) {
         scope.launch {
-            val copy = repo.snapshot.value.againToday(bill, System.currentTimeMillis())
-            val id = repo.saveBill(copy, tagIds)
+            val s = repo.snapshot.value
+            val copy = s.againToday(bill, System.currentTimeMillis())
+            val id = repo.saveBill(copy, tagIds, s.partsOf(bill.id), s.sharesOf(bill.id))
             repo.store.update { it.recorded(copy, new = true) }
             offer("Added again for today") { repo.deleteBill(id) }
         }

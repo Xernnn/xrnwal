@@ -53,13 +53,14 @@ test('another device writing first makes the page do its edit again on the newer
   assert.equal(stored.bills.find(b => b.id === 14).note, 'From the phone')
   assert.equal(stored.bills.find(b => b.id === 5).note, 'From the laptop')
   assert.deepEqual(written.doc, stored)
-  // A new bill made then gets the id after the phone's.
+  // A new bill made then gets a new id, past the phone's.
   const added = await commit(api, copy, { kind: 'add', at: Date.now(), form: { type: 0, categoryId: 1, accountId: 1, toAccountId: null, amountCents: 100, currency: 'AUD', feeCents: 0, note: '', ledgerId: 1, inBudget: true, when: null, tagIds: [] } })
-  assert.equal(added.id, 15)
+  assert.ok(added.id > 14)
   assert.equal(server.stored().data.bills.length, 15)
+  assert.equal(server.stored().data.bills.at(-1).id, added.id)
 })
 
-test('a page edit to a bill the phone deleted meanwhile is refused, and nothing is written', async () => {
+test('a page edit to a bill the phone deleted meanwhile is dropped and named, and nothing is written', async () => {
   await server.phonePut(sampleDoc(TODAY))
   const api = pageApi()
   const copy = await api.state()
@@ -67,8 +68,14 @@ test('a page edit to a bill the phone deleted meanwhile is refused, and nothing 
   newer.bills = newer.bills.filter(b => b.id !== 5)
   newer.billTags = newer.billTags.filter(t => t.billId !== 5)
   const phone = await server.phonePut(newer, `"${copy.version}"`, copy.tag)
-  await assert.rejects(commit(api, copy, { kind: 'update', id: 5, changed: { note: 'x' } }), e => e.code === 'gone')
+  const done = await commit(api, copy, { kind: 'update', id: 5, changed: { note: 'x' } })
+  assert.deepEqual(done.gone, [{ table: 'bills', id: 5 }])
   assert.equal(String(server.stored().version), phone.version)
+  // The page's copy is the phone's, as heard in the answer.
+  assert.equal(done.version, phone.version)
+  assert.deepEqual(done.doc, server.stored().data)
+  // Done again on that copy, the edit is refused as the phone's own page would.
+  await assert.rejects(commit(api, done, { kind: 'update', id: 5, changed: { note: 'x' } }), e => e.code === 'gone')
 })
 
 test('a copy with numbers the page cannot keep is never written', async () => {

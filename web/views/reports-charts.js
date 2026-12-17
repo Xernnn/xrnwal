@@ -69,7 +69,7 @@ const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserv
 })
 
 /** [host] calls [draw](width) once it is laid out, and again whenever its width changes. */
-function sized(host, draw) {
+export function sized(host, draw) {
   drawers.set(host, draw)
   observer?.observe(host)
   return host
@@ -83,7 +83,7 @@ function sized(host, draw) {
  * valueText(i) for screen readers, keys {key: step}, valid(i), toggle (a click on the kept point lets
  * it go, as the trend's tap does), frame() the element the pointer is measured against.
  */
-function pickable(host, o) {
+export function pickable(host, o) {
   let hover = null
   let dragging = false
   const current = () => hover ?? o.pinned() ?? o.fallback
@@ -173,7 +173,7 @@ function pickable(host, o) {
 }
 
 /** A tooltip inside [box], over the point at [x], above [top] or under it. */
-function placeTip(tip, box, x, top, below = false) {
+export function placeTip(tip, box, x, top, below = false) {
   tip.hidden = false
   const w = tip.offsetWidth
   const room = box.clientWidth || box.offsetWidth

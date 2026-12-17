@@ -112,12 +112,12 @@ export function ledgerDeleteText(wallet, id) {
 // ---- categories -------------------------------------------------------------------------------
 
 /**
- * Whether bills or recurring items use [category] or one of its subcategories, so it can't be
- * deleted (Snapshot.categoryInUse).
+ * Whether bills, a part of a split bill, or recurring items use [category] or one of its
+ * subcategories, so it can't be deleted (Snapshot.categoryInUse).
  */
 export function categoryInUse(wallet, category) {
   const ids = new Set([category.id, ...wallet.categories.filter(c => c.parentId === category.id).map(c => c.id)])
-  return wallet.bills.some(b => ids.has(b.categoryId)) || wallet.recurring.some(r => ids.has(r.categoryId ?? null))
+  return wallet.bills.some(b => ids.has(b.categoryId) || wallet.partsOf(b.id).some(([id]) => ids.has(id))) || wallet.recurring.some(r => ids.has(r.categoryId ?? null))
 }
 
 /** CategoriesScreen's lists for [type]: the top-level ones in use and not used, in sort order. */

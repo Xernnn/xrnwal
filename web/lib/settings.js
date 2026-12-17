@@ -174,12 +174,14 @@ const OFFSETS = 18 * 3600
 /**
  * What stops the page from going back to the copy [doc], or null: the server's rule (a document with a
  * list of bills) and what the phone's BackupReader refuses, as it would fail on them once it took the
- * copy: a newer app's format, settings it can't read or out of range, a reminder at no minute of the
- * day, a shop of no type, a rate that isn't a positive number, an offset no zone has.
+ * copy: a newer app's format (past version 4), settings it can't read or out of range, a reminder at
+ * no minute of the day, a shop of no type, a rate that isn't a positive number, an offset no zone has,
+ * and version 4's rows it couldn't work with (Holding.problem, Lot.problem, Valuation.problem,
+ * Price.problem, Subscription.problem).
  */
 export function copyProblem(doc) {
   if (!doc || typeof doc !== 'object' || Array.isArray(doc) || !Array.isArray(doc.bills)) return 'This copy has no bills list'
-  if ((doc.version ?? 3) > 3) return 'This copy was made by a newer version of the app'
+  if ((doc.version ?? 3) > 4) return 'This copy was made by a newer version of the app'
   if (hasUnsafe(doc)) return 'This copy has numbers too large for this page'
   let s
   try {
@@ -193,7 +195,8 @@ export function copyProblem(doc) {
     return Number.isInteger(x) && x >= lo && x <= hi
   }
   if (!within(s.separators, 0, 2, 1) || !within(s.decimals, 0, 2, 0) || !within(s.weekendRule, 0, 2, 0) || !within(s.belonging, 0, 1, 0) ||
-    !within(s.firstDayOfWeek, 1, 7, 1) || !within(s.startDay, 1, 31, 1)) return "This copy's settings are out of range"
+    !within(s.firstDayOfWeek, 1, 7, 1) || !within(s.startDay, 1, 31, 1) || !within(s.fyStartMonth, 1, 12, 7) ||
+    !MANUAL_RATES.test(s.ratesManual ?? '')) return "This copy's settings are out of range"
   // As BackupReader.read: each rule, plan, reminder and template the phone would work out and fail on.
   const rows = key => (Array.isArray(doc[key]) ? doc[key] : [])
   const rule = rows('recurring').map(ruleProblem).find(Boolean)
@@ -207,8 +210,23 @@ export function copyProblem(doc) {
   if ((doc.shops ?? []).some(sh => !within(sh.type, 0, 2, -1))) return 'This copy has a shop of a type this app does not have'
   const offsetOk = r => r.offsetSeconds === undefined || r.offsetSeconds === null || (Number.isInteger(r.offsetSeconds) && Math.abs(r.offsetSeconds) <= OFFSETS)
   if (!doc.bills.every(offsetOk) || !(doc.adjustments ?? []).every(offsetOk)) return 'This copy has a time no time zone has'
+  const calendar = day => within(day, dayOf(1, 1, 1), dayOf(9999, 12, 31), null)
+  if (rows('holdings').some(h => !within(h.kind, 0, 5, 0))) return 'This copy has a holding of a kind this app does not have'
+  if (rows('lots').some(l => typeof l.units !== 'string' || !UNITS.test(l.units) || !calendar(l.epochDay))) return 'This copy has a holding bought in units or on a day this app cannot read'
+  if (rows('valuations').some(v => !calendar(v.epochDay))) return 'This copy has a holding valued on no date the calendar has'
+  if (rows('prices').some(p => !(Number.isFinite(p.price) && p.price > 0) || !calendar(p.epochDay))) return 'This copy has a price that is not a positive number'
+  if (rows('subscriptions').some(x => !CADENCES.includes(x.cadence ?? 'MONTHLY') || !within(x.status, 0, 1, 0))) return 'This copy has a subscription this app cannot read'
   return null
 }
+
+/** Lot.UNITS: a plain decimal, a minus for units sold. */
+export const UNITS = /^-?\d+(\.\d+)?$/
+
+/** Settings.MANUAL_RATES: nothing, or currency codes of capitals and digits between commas. */
+export const MANUAL_RATES = /^([A-Z0-9]+(,[A-Z0-9]+)*)?$/
+
+/** SubscriptionCadence.ALL. */
+export const CADENCES = ['WEEKLY', 'MONTHLY', 'YEARLY']
 
 // ---- reminders --------------------------------------------------------------------------------
 

@@ -2,11 +2,11 @@
 // Repository and pages save them. See lib/edits.js for how a handler works.
 
 import { AlreadyStored, accountCurrencies, missingRates, storedFingerprint } from '../csv.js'
-import { addProblems, EditProblem, freshId, nameOf, nextId, putSettings, registerEdit, remove, rowOf, rows } from '../edits.js'
+import { addProblems, EditProblem, freshId, nameOf, newId, nextId, putSettings, registerEdit, remove, rowOf, rows } from '../edits.js'
 import { browserOffset, parseMonth } from '../periods.js'
 import { iconFor } from '../seed.js'
-import { copyProblem, currencyInUse, rebased } from '../settings.js'
-import { EXPENSE, INCOME, TRANSFER } from '../wallet.js'
+import { copyProblem, currencyInUse, MANUAL_RATES, rebased } from '../settings.js'
+import { EXPENSE, INCOME, PERSON, TRANSFER } from '../wallet.js'
 
 /**
  * The synced settings the page may change, each with what it must be (Settings.problem). The app
@@ -44,7 +44,11 @@ export const SETTING_RULES = {
   includeFuture: bool,
   welcomeSeen: bool,
   // "2026-12", or undefined to take it out (rollover off).
-  rolloverFrom: v => v === undefined || parseMonth(v) !== null
+  rolloverFrom: v => v === undefined || parseMonth(v) !== null,
+  fyStartMonth: int(1, 12),
+  ratesAuto: bool,
+  // "USD,VND": the currencies whose rate was typed by hand (Settings.MANUAL_RATES).
+  ratesManual: v => typeof v === 'string' && MANUAL_RATES.test(v)
 }
 
 addProblems({ setting: "That setting can't be changed here" })
@@ -158,17 +162,21 @@ registerEdit('import.rows', (doc, edit, ctx) => {
   const billTags = rows(doc, 'billTags')
   // As the phone's associateBy: a later row of the same name answers for it.
   const ledgerBy = new Map([...ledgers].sort((a, b) => a.id - b.id).map(l => [String(l.name).toLowerCase(), l]))
-  const accountBy = new Map([...accounts].sort((a, b) => a.id - b.id).map(a => [String(a.name).trim().toLowerCase(), a]))
+  // Your own accounts by name first. A name no account has but a person has is that person, as Export
+  // writes a bill a person paid; a person is never made into an account.
+  const accountBy = new Map([...accounts].filter(a => a.kind !== PERSON).sort((a, b) => a.id - b.id).map(a => [String(a.name).trim().toLowerCase(), a]))
+  const personBy = new Map([...accounts].filter(a => a.kind === PERSON).sort((a, b) => a.id - b.id).map(a => [String(a.name).trim().toLowerCase(), a]))
   const tagBy = new Map([...tags].sort((a, b) => a.id - b.id).map(t => [String(t.name).toLowerCase(), t]))
   const stored = new AlreadyStored(w.bills.map(storedFingerprint))
   const currencyOf = accountCurrencies(list, base)
-  const ids = { ledger: freshId(doc, 'ledgers'), account: freshId(doc, 'accounts'), category: freshId(doc, 'categories'), tag: freshId(doc, 'tags'), bill: freshId(doc, 'bills') }
+  // Past every id these tables hold or name; each new row then takes a newId, which is past them all.
+  for (const key of ['ledgers', 'accounts', 'categories', 'tags', 'bills']) freshId(doc, key)
 
   const ledgerFor = name => {
     const n = name || 'General'
     const key = n.toLowerCase()
     if (!ledgerBy.has(key)) {
-      const row = { id: ids.ledger++, name: n, cover: 0, currency: base, sort: 0 }
+      const row = { id: newId(), name: n, cover: 0, currency: base, sort: 0 }
       ledgers.push(row)
       ledgerBy.set(key, row)
     }
@@ -177,8 +185,9 @@ registerEdit('import.rows', (doc, edit, ctx) => {
   const accountFor = name => {
     if (!/\S/.test(name)) return null
     const key = name.trim().toLowerCase()
+    if (!accountBy.has(key) && personBy.has(key)) return personBy.get(key)
     if (!accountBy.has(key)) {
-      const row = { id: ids.account++, name: name.trim(), kind: 0, icon: '💳', color: 0xff3a3a3f, currency: currencyOf.get(key) ?? base, openingCents: 0, note: '', includeInTotal: true, archived: false, sort: 0 }
+      const row = { id: newId(), name: name.trim(), kind: 0, icon: '💳', color: 0xff3a3a3f, currency: currencyOf.get(key) ?? base, openingCents: 0, note: '', includeInTotal: true, archived: false, sort: 0 }
       accounts.push(row)
       accountBy.set(key, row)
     }
@@ -189,7 +198,7 @@ registerEdit('import.rows', (doc, edit, ctx) => {
     const lower = name.toLowerCase()
     const found = categories.find(c => c.type === type && (c.parentId ?? null) === parent && String(c.name).toLowerCase() === lower)
     if (found) return found
-    const row = { id: ids.category++, type, name, icon: iconFor(name, type), parentId: parent, active: true, sort: categories.length }
+    const row = { id: newId(), type, name, icon: iconFor(name, type), parentId: parent, active: true, sort: categories.length }
     categories.push(row)
     return row
   }
@@ -209,7 +218,7 @@ registerEdit('import.rows', (doc, edit, ctx) => {
     const ledger = ledgerFor(r.ledger)
     const account = accountFor(r.account)
     const toAccount = accountFor(r.toAccount)
-    const id = ids.bill++
+    const id = newId()
     bills.push({
       id,
       ledgerId: ledger.id,
@@ -233,7 +242,7 @@ registerEdit('import.rows', (doc, edit, ctx) => {
     for (const name of r.tags) {
       const key = name.toLowerCase()
       if (!tagBy.has(key)) {
-        const tag = { id: ids.tag++, name, color: 0xffffb300, sort: 0 }
+        const tag = { id: newId(), name, color: 0xffffb300, sort: 0 }
         tags.push(tag)
         tagBy.set(key, tag)
       }

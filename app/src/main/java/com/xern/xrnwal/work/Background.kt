@@ -23,6 +23,7 @@ import com.xern.xrnwal.MainActivity
 import com.xern.xrnwal.R
 import com.xern.xrnwal.WalletApp
 import com.xern.xrnwal.data.Reminder
+import com.xern.xrnwal.data.ServerFailure
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -36,8 +37,12 @@ import java.util.concurrent.TimeUnit
 class RecurringWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val repo = (applicationContext as WalletApp).repository
+        // Today's exchange rates from the phone's own server, once a day (Repository.updateRates).
+        repo.updateRates()
         repo.runRecurring()
         repo.expireDrafts()
+        // A yearly subscription comes due as the days pass, with nothing in the wallet changing.
+        SubscriptionNotes.checkNow(applicationContext as WalletApp)
         return Result.success()
     }
 
@@ -57,7 +62,8 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
     override suspend fun doWork(): Result {
         val sync = (applicationContext as WalletApp).sync
         if (!sync.autoSyncing) return Result.success()
-        return if (sync.syncNow() && runAttemptCount < MAX_ATTEMPTS) Result.retry() else Result.success()
+        val again = (sync.syncNow() as? ServerFailure)?.temporary == true
+        return if (again && runAttemptCount < MAX_ATTEMPTS) Result.retry() else Result.success()
     }
 
     companion object {

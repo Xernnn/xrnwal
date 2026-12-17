@@ -56,42 +56,81 @@ interface AppDao {
     @Query("SELECT * FROM Draft") suspend fun draftsNow(): List<Draft>
     @Query("SELECT COUNT(*) FROM Ledger") suspend fun ledgerCount(): Int
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun put(value: Ledger): Long
-    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun put(value: Account): Long
-    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun put(value: Category): Long
-    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun put(value: Tag): Long
-    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun put(value: Bill): Long
-    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun put(value: Budget): Long
-    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun put(value: Recurring): Long
-    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun put(value: SavingsPlan): Long
-    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun put(value: SavingsDeposit): Long
-    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun put(value: Checklist): Long
-    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun put(value: ChecklistItem): Long
-    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun put(value: Reminder): Long
+    // Saving rows. A new one (id 0, as the editors make them) takes a new id from [Ids], never one
+    // Room counts up (docs/next.md, "New data"); one with an id keeps it, so edits, restores and the
+    // server's rows land on their own. The id is returned.
+
+    suspend fun put(value: Ledger): Long = Ids.orNew(value.id).also { insert(value.copy(id = it)) }
+    suspend fun put(value: Account): Long = Ids.orNew(value.id).also { insert(value.copy(id = it)) }
+    suspend fun put(value: Category): Long = Ids.orNew(value.id).also { insert(value.copy(id = it)) }
+    suspend fun put(value: Tag): Long = Ids.orNew(value.id).also { insert(value.copy(id = it)) }
+    suspend fun put(value: Bill): Long = Ids.orNew(value.id).also { insert(value.copy(id = it)) }
+    suspend fun put(value: Budget): Long = Ids.orNew(value.id).also { insert(value.copy(id = it)) }
+    suspend fun put(value: Recurring): Long = Ids.orNew(value.id).also { insert(value.copy(id = it)) }
+    suspend fun put(value: SavingsPlan): Long = Ids.orNew(value.id).also { insert(value.copy(id = it)) }
+    suspend fun put(value: SavingsDeposit): Long = Ids.orNew(value.id).also { insert(value.copy(id = it)) }
+    suspend fun put(value: Checklist): Long = Ids.orNew(value.id).also { insert(value.copy(id = it)) }
+    suspend fun put(value: ChecklistItem): Long = Ids.orNew(value.id).also { insert(value.copy(id = it)) }
+    suspend fun put(value: Reminder): Long = Ids.orNew(value.id).also { insert(value.copy(id = it)) }
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun put(value: CurrencyRate)
-    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun put(value: BalanceAdjustment): Long
-    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun put(value: BillTemplate): Long
-    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun put(value: Shop): Long
-    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun put(value: Draft): Long
+    suspend fun put(value: BalanceAdjustment): Long = Ids.orNew(value.id).also { insert(value.copy(id = it)) }
+    suspend fun put(value: BillTemplate): Long = Ids.orNew(value.id).also { insert(value.copy(id = it)) }
+    suspend fun put(value: Shop): Long = Ids.orNew(value.id).also { insert(value.copy(id = it)) }
+    suspend fun put(value: Draft): Long = Ids.orNew(value.id).also { insert(value.copy(id = it)) }
 
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putBillTags(values: List<BillTag>)
-    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putBills(values: List<Bill>)
-    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putCategories(values: List<Category>)
-    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putAccounts(values: List<Account>)
-    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putLedgers(values: List<Ledger>)
-    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putTags(values: List<Tag>)
+    suspend fun putBills(values: List<Bill>) = insertBills(values.map { it.copy(id = Ids.orNew(it.id)) })
+    suspend fun putCategories(values: List<Category>) = insertCategories(values.map { it.copy(id = Ids.orNew(it.id)) })
+    suspend fun putAccounts(values: List<Account>) = insertAccounts(values.map { it.copy(id = Ids.orNew(it.id)) })
+    suspend fun putLedgers(values: List<Ledger>) = insertLedgers(values.map { it.copy(id = Ids.orNew(it.id)) })
+    suspend fun putTags(values: List<Tag>) = insertTags(values.map { it.copy(id = Ids.orNew(it.id)) })
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putRates(values: List<CurrencyRate>)
-    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putBudgets(values: List<Budget>)
-    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putRecurring(values: List<Recurring>)
-    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putPlans(values: List<SavingsPlan>)
-    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putDeposits(values: List<SavingsDeposit>)
-    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putChecklists(values: List<Checklist>)
-    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putChecklistItems(values: List<ChecklistItem>)
-    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putReminders(values: List<Reminder>)
-    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putAdjustments(values: List<BalanceAdjustment>)
-    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putTemplates(values: List<BillTemplate>)
-    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putShops(values: List<Shop>)
-    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putDrafts(values: List<Draft>)
+    suspend fun putBudgets(values: List<Budget>) = insertBudgets(values.map { it.copy(id = Ids.orNew(it.id)) })
+    suspend fun putRecurring(values: List<Recurring>) = insertRecurring(values.map { it.copy(id = Ids.orNew(it.id)) })
+    suspend fun putPlans(values: List<SavingsPlan>) = insertPlans(values.map { it.copy(id = Ids.orNew(it.id)) })
+    suspend fun putDeposits(values: List<SavingsDeposit>) = insertDeposits(values.map { it.copy(id = Ids.orNew(it.id)) })
+    suspend fun putChecklists(values: List<Checklist>) = insertChecklists(values.map { it.copy(id = Ids.orNew(it.id)) })
+    suspend fun putChecklistItems(values: List<ChecklistItem>) = insertChecklistItems(values.map { it.copy(id = Ids.orNew(it.id)) })
+    suspend fun putReminders(values: List<Reminder>) = insertReminders(values.map { it.copy(id = Ids.orNew(it.id)) })
+    suspend fun putAdjustments(values: List<BalanceAdjustment>) = insertAdjustments(values.map { it.copy(id = Ids.orNew(it.id)) })
+    suspend fun putTemplates(values: List<BillTemplate>) = insertTemplates(values.map { it.copy(id = Ids.orNew(it.id)) })
+    suspend fun putShops(values: List<Shop>) = insertShops(values.map { it.copy(id = Ids.orNew(it.id)) })
+    suspend fun putDrafts(values: List<Draft>) = insertDrafts(values.map { it.copy(id = Ids.orNew(it.id)) })
+
+    // What the puts above write through. Called directly, a row of id 0 would take one Room counts up.
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insert(value: Ledger): Long
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insert(value: Account): Long
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insert(value: Category): Long
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insert(value: Tag): Long
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insert(value: Bill): Long
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insert(value: Budget): Long
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insert(value: Recurring): Long
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insert(value: SavingsPlan): Long
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insert(value: SavingsDeposit): Long
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insert(value: Checklist): Long
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insert(value: ChecklistItem): Long
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insert(value: Reminder): Long
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insert(value: BalanceAdjustment): Long
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insert(value: BillTemplate): Long
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insert(value: Shop): Long
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insert(value: Draft): Long
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertBills(values: List<Bill>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertCategories(values: List<Category>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertAccounts(values: List<Account>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertLedgers(values: List<Ledger>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertTags(values: List<Tag>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertBudgets(values: List<Budget>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertRecurring(values: List<Recurring>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertPlans(values: List<SavingsPlan>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertDeposits(values: List<SavingsDeposit>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertChecklists(values: List<Checklist>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertChecklistItems(values: List<ChecklistItem>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertReminders(values: List<Reminder>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertAdjustments(values: List<BalanceAdjustment>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertTemplates(values: List<BillTemplate>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertShops(values: List<Shop>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertDrafts(values: List<Draft>)
 
     @Delete suspend fun delete(value: Ledger)
     @Delete suspend fun delete(value: Account)
@@ -115,6 +154,10 @@ interface AppDao {
     @Query("DELETE FROM Bill WHERE id = :id") suspend fun deleteBill(id: Long)
     @Query("DELETE FROM Category WHERE id = :id OR parentId = :id") suspend fun deleteCategory(id: Long)
     @Query("DELETE FROM BillTag WHERE billId = :billId") suspend fun deleteBillTags(billId: Long)
+
+    /** A bill's tags but those it keeps, which stay rather than being deleted and made again (SyncTables.triggers). */
+    @Query("DELETE FROM BillTag WHERE billId = :billId AND tagId NOT IN (:keep)")
+    suspend fun deleteBillTagsExcept(billId: Long, keep: List<Long>)
     @Query("DELETE FROM BillTag WHERE tagId = :tagId") suspend fun deleteTagLinks(tagId: Long)
     @Query("DELETE FROM Bill WHERE ledgerId = :ledgerId") suspend fun deleteBillsOfLedger(ledgerId: Long)
     @Query("DELETE FROM BillTag WHERE billId IN (SELECT id FROM Bill WHERE ledgerId = :ledgerId)")
@@ -172,18 +215,38 @@ interface AppDao {
         Budget::class, Recurring::class, SavingsPlan::class, SavingsDeposit::class, Checklist::class,
         ChecklistItem::class, Reminder::class, CurrencyRate::class, BalanceAdjustment::class, BillTemplate::class,
         Shop::class, Draft::class,
+        BillPart::class, BillShare::class, Holding::class, Lot::class, Valuation::class, Price::class,
+        Subscription::class, TaxKind::class, SavedView::class, PendingChange::class,
     ],
-    version = 8,
+    version = 9,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun dao(): AppDao
+    abstract fun splits(): SplitDao
+    abstract fun holdings(): HoldingDao
+    abstract fun subscriptions(): SubscriptionDao
+    abstract fun tax(): TaxDao
+    abstract fun views(): ViewDao
+    abstract fun pendingChanges(): PendingChangeDao
 
     companion object {
         fun build(context: Context): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, "wallet.db")
-                .addMigrations(ADD_RECURRING_OPTIONS, ADD_BALANCE_ADJUSTMENTS, ADD_REMINDER_START, ADD_ENTRY_OFFSETS, ADD_DEPOSIT_ACCOUNTS, ADD_TEMPLATES, ADD_DRAFTS)
+                .addMigrations(
+                    ADD_RECURRING_OPTIONS, ADD_BALANCE_ADJUSTMENTS, ADD_REMINDER_START, ADD_ENTRY_OFFSETS, ADD_DEPOSIT_ACCOUNTS, ADD_TEMPLATES, ADD_DRAFTS,
+                    ADD_VERSION_4_TABLES,
+                )
+                .addCallback(RECORD_CHANGES)
                 .build()
+
+        /**
+         * Each time the database opens, the triggers that record every change to the synced tables for
+         * the sync to send ([SyncTables.triggers]). Kept in the database file, so made only once.
+         */
+        private val RECORD_CHANGES = object : Callback() {
+            override fun onOpen(db: SupportSQLiteDatabase) = SyncTables.triggers().forEach(db::execSQL)
+        }
 
         /** Version 2 gives recurring rules an interval, a budget switch and tags. */
         private val ADD_RECURRING_OPTIONS = object : Migration(1, 2) {
@@ -281,6 +344,46 @@ abstract class AppDatabase : RoomDatabase() {
                 "`inBudget` INTEGER NOT NULL, `card` TEXT NOT NULL, `text` TEXT NOT NULL, `billIds` TEXT NOT NULL, `ruleId` INTEGER, " +
                 "`ruleDay` INTEGER)",
             "CREATE INDEX IF NOT EXISTS `index_Draft_state` ON `Draft` (`state`)",
+        )
+
+        /**
+         * Version 9 keeps everything copy version 4 adds (docs/next.md, "New data"): split bills' parts and
+         * shares, holdings with their lots, values and prices, decisions about subscriptions, tax labels on
+         * bills and categories, saved views, and this phone's changes waiting to be sent. Nothing already
+         * there changes: no bill or category has a tax label yet.
+         */
+        val ADD_VERSION_4_TABLES = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) = CREATE_VERSION_4_TABLES.forEach(db::execSQL)
+        }
+
+        /** As [CREATE_TEMPLATES], from schema 9. */
+        val CREATE_VERSION_4_TABLES = listOf(
+            "ALTER TABLE `Bill` ADD COLUMN `taxId` INTEGER",
+            "ALTER TABLE `Category` ADD COLUMN `taxId` INTEGER",
+            "CREATE TABLE IF NOT EXISTS `BillPart` (`billId` INTEGER NOT NULL, `categoryId` INTEGER NOT NULL, " +
+                "`amountCents` INTEGER NOT NULL, `note` TEXT NOT NULL, PRIMARY KEY(`billId`, `categoryId`))",
+            "CREATE INDEX IF NOT EXISTS `index_BillPart_categoryId` ON `BillPart` (`categoryId`)",
+            "CREATE TABLE IF NOT EXISTS `BillShare` (`billId` INTEGER NOT NULL, `accountId` INTEGER NOT NULL, " +
+                "`amountCents` INTEGER NOT NULL, PRIMARY KEY(`billId`, `accountId`))",
+            "CREATE INDEX IF NOT EXISTS `index_BillShare_accountId` ON `BillShare` (`accountId`)",
+            "CREATE TABLE IF NOT EXISTS `Holding` (`id` INTEGER NOT NULL, `name` TEXT NOT NULL, `kind` INTEGER NOT NULL, " +
+                "`symbol` TEXT NOT NULL, `currency` TEXT NOT NULL, `includeInTotal` INTEGER NOT NULL, `archived` INTEGER NOT NULL, " +
+                "`sort` INTEGER NOT NULL, `note` TEXT NOT NULL, PRIMARY KEY(`id`))",
+            "CREATE TABLE IF NOT EXISTS `Lot` (`id` INTEGER NOT NULL, `holdingId` INTEGER NOT NULL, `epochDay` INTEGER NOT NULL, " +
+                "`units` TEXT NOT NULL, `cents` INTEGER NOT NULL, `billId` INTEGER, PRIMARY KEY(`id`))",
+            "CREATE INDEX IF NOT EXISTS `index_Lot_holdingId` ON `Lot` (`holdingId`)",
+            "CREATE TABLE IF NOT EXISTS `Valuation` (`holdingId` INTEGER NOT NULL, `epochDay` INTEGER NOT NULL, " +
+                "`valueCents` INTEGER NOT NULL, PRIMARY KEY(`holdingId`, `epochDay`))",
+            "CREATE TABLE IF NOT EXISTS `Price` (`symbol` TEXT NOT NULL, `epochDay` INTEGER NOT NULL, `price` REAL NOT NULL, " +
+                "`currency` TEXT NOT NULL, PRIMARY KEY(`symbol`, `epochDay`))",
+            "CREATE TABLE IF NOT EXISTS `Subscription` (`id` INTEGER NOT NULL, `key` TEXT NOT NULL, `name` TEXT NOT NULL, " +
+                "`categoryId` INTEGER, `cadence` TEXT NOT NULL, `status` INTEGER NOT NULL, `recurringId` INTEGER, PRIMARY KEY(`id`))",
+            "CREATE INDEX IF NOT EXISTS `index_Subscription_key` ON `Subscription` (`key`)",
+            "CREATE TABLE IF NOT EXISTS `TaxKind` (`id` INTEGER NOT NULL, `name` TEXT NOT NULL, `sort` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+            "CREATE TABLE IF NOT EXISTS `SavedView` (`id` INTEGER NOT NULL, `name` TEXT NOT NULL, `spec` TEXT NOT NULL, " +
+                "`sort` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+            "CREATE TABLE IF NOT EXISTS `pendingChanges` (`seq` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                "`tableName` TEXT NOT NULL, `rowKey` TEXT NOT NULL, `atMillis` INTEGER NOT NULL, `fields` TEXT NOT NULL)",
         )
     }
 }

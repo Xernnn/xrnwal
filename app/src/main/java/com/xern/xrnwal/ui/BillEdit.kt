@@ -66,6 +66,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material.icons.filled.DonutLarge
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Group
+import androidx.compose.material.icons.automirrored.filled.CallSplit
 import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -111,6 +113,7 @@ import com.xern.xrnwal.data.newBillLedger
 import com.xern.xrnwal.data.fill
 import com.xern.xrnwal.data.baseEstimate
 import com.xern.xrnwal.data.knownRate
+import com.xern.xrnwal.data.TypedRate
 import com.xern.xrnwal.data.templateLabel
 import com.xern.xrnwal.data.timesOn
 import com.xern.xrnwal.data.LastEntry
@@ -123,6 +126,8 @@ import com.xern.xrnwal.data.BillType
 import com.xern.xrnwal.data.Category
 import com.xern.xrnwal.data.Snapshot
 import com.xern.xrnwal.data.Tag
+import com.xern.xrnwal.data.SplitForm
+import com.xern.xrnwal.data.owedLabel
 import com.xern.xrnwal.domain.Calculator
 import com.xern.xrnwal.domain.Currencies
 import com.xern.xrnwal.domain.Dates
@@ -189,7 +194,7 @@ fun Snapshot.billStart(base: String, remembered: Long? = null): BillStart {
 }
 
 @Composable
-fun BillEditScreen(id: Long, date: Long, initialType: Int, template: Long = 0, draftId: Long = 0, cents: Long = 0, code: String? = null) {
+fun BillEditScreen(id: Long, date: Long, initialType: Int, template: Long = 0, draftId: Long = 0, cents: Long = 0, code: String? = null, settle: Long = 0) {
     val s = snap()
     // Android may have stopped the app behind this page and bring it back before the wallet has loaded.
     // Filled now, it would be a new, empty bill.
@@ -207,8 +212,16 @@ fun BillEditScreen(id: Long, date: Long, initialType: Int, template: Long = 0, d
         s.drafts.firstOrNull { existing == null && it.id == draftId }
             ?.let { if (cents > 0 && code != null) it.copy(amountCents = cents, currency = code) else it }
     }
+    // Settling up with a person (their page's Settle): the transfer that squares you, into or out of the
+    // account a new bill starts on.
+    val settling = remember {
+        if (existing != null || settle == 0L) null
+        else s.personById[settle]?.let { person ->
+            s.settleUp(person, s.accountById[s.billStart(settings.baseCurrency, settings.lastAccountId).accountId], s.newBillLedger(settings), System.currentTimeMillis())
+        }
+    }
     val opened = remember {
-        existing ?: notice?.let { s.billOf(it, s.newBillLedger(settings)) }
+        existing ?: notice?.let { s.billOf(it, s.newBillLedger(settings)) } ?: settling
     }
     // A new bill opened from a template (the app icon's menu) starts filled from it.
     val filled = remember { if (existing == null) s.templates.firstOrNull { it.id == template }?.let(s::fill) else null }
@@ -245,19 +258,49 @@ fun BillEditScreen(id: Long, date: Long, initialType: Int, template: Long = 0, d
     var timeBefore by remember { mutableStateOf<LocalDateTime?>(null) }
     var tagIds by remember { mutableStateOf(if (existing != null) s.tagIdsOf(existing.id) else notice?.tags ?: filled?.tagIds.orEmpty()) }
     var inBudget by remember { mutableStateOf(opened?.inBudget ?: filled?.inBudget ?: true) }
+    // Split over categories and shared with people (docs/next.md part 3). No parts: one category.
+    var parts by remember { mutableStateOf(existing?.let { s.partsOf(it.id) }?.takeIf { it.isNotEmpty() }?.let { SplitForm.start(null, "", it) }.orEmpty()) }
+    var shares by remember { mutableStateOf(existing?.let { SplitForm.startShares(s.sharesOf(it.id)) }.orEmpty()) }
+    val paidByPerson = s.allocations.isPerson(accountId)
+    // Its tax label (TaxChip.kt): a new bill's follows the category until one is picked by hand.
+    var taxPicked by remember { mutableStateOf(existing != null) }
+    var pickedTax by remember { mutableStateOf(existing?.taxId) }
     // The bill as stored, or as a swap of its accounts left it: saving keeps its rate and fixed amount where they still fit.
     var basis by remember { mutableStateOf(existing) }
+    // The day [basis] was on, whose own rate holds only there, and a rate typed for this bill (data/Rates.kt editorRate).
+    var basisDay by remember { mutableStateOf(existing?.date) }
+    var typedRate by remember { mutableStateOf<TypedRate?>(null) }
+    // Moves on as the server's rates come, so the rate and its estimate are worked out again.
+    val rateVersion by repo.rates.version.collectAsState()
     val undo = LocalBillUndo.current
     val budgetTick = rememberTick()
 
     val tabs = rememberPagerState(initialPage = tab) { BillType.TRANSFER + 1 }
-    LaunchedEffect(tabs) { snapshotFlow { tabs.currentPage }.collect { tab = it } }
+    LaunchedEffect(tabs) {
+        snapshotFlow { tabs.currentPage }.collect { page ->
+            val kept = SplitForm.switched(page, parts, shares, s.allocations.isPerson(accountId), changed = page != tab)
+            parts = kept.parts
+            shares = kept.shares
+            if (!kept.keepsPayer) {
+                accountId = start.accountId
+                s.accountOrPerson(start.accountId)?.let { currency = it.currency }
+            }
+            tab = page
+        }
+    }
 
     var dialog by remember { mutableStateOf<String?>(null) }
+
+    // A bill in another currency asks the server for its day's rates when the phone hasn't heard them.
+    LaunchedEffect(currency, at.toLocalDate()) {
+        if (currency != settings.baseCurrency) repo.rates.ensureDay(at.toLocalDate(), listOf(currency), s.rates.map { it.code })
+    }
 
     /** Fills the page from [t], as [fill] checks it against the wallet; the date and photo stay the page's. */
     fun use(t: BillTemplate) {
         val page = s.fill(t)
+        parts = emptyList()
+        shares = emptyList()
         tab = page.type
         page.categoryId?.let { categoryId = it }
         page.accountId?.let { accountId = it }
@@ -305,11 +348,19 @@ fun BillEditScreen(id: Long, date: Long, initialType: Int, template: Long = 0, d
 
     val categories = s.categories.filter { it.type == tab && it.parentId == null && it.active }
     if (tab != BillType.TRANSFER && s.categoryById[categoryId]?.type != tab) categoryId = categories.firstOrNull()?.id
+    // After the category is settled, so the chip shows its label from the first frame.
+    val taxId = if (taxPicked) pickedTax else s.labelFor(categoryId)
 
     fun toast(text: String) = Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
 
     // The page closes only after the write, so a second tap can arrive first and record the bill twice.
     var saving by remember { mutableStateOf(false) }
+
+    /**
+     * The rate the bill is saved at (docs/next.md part 2, "The editor's rate"): one typed for it, its
+     * own while in its currency on its own day, else its day's from the server, else its own or the copy's.
+     */
+    fun billRate(): Double = repo.rates.billRate(currency, at.toLocalDate(), s::rate, typedRate, basis, basisDay)
 
     /** The page as a bill of [type], valued as it will be saved. */
     fun draft(type: Int, cents: Long): Bill = Bill(
@@ -321,13 +372,14 @@ fun BillEditScreen(id: Long, date: Long, initialType: Int, template: Long = 0, d
         toAccountId = if (type == BillType.TRANSFER) toAccountId else null,
         amountCents = cents,
         currency = currency,
-        rate = basis?.takeIf { it.currency == currency }?.rate ?: s.rate(currency),
+        rate = billRate(),
         feeCents = if (type == BillType.TRANSFER) feeCents else 0,
         note = note.trim(),
         photo = photo,
         atMillis = BillCsv.millisOf(at),
         inBudget = inBudget,
         recurringId = existing?.recurringId,
+        taxId = if (type == BillType.TRANSFER) null else taxId,
     ).let { it.copy(toAmountCents = s.fixedAmount(it, before = basis)) }
 
     fun save() {
@@ -351,14 +403,34 @@ fun BillEditScreen(id: Long, date: Long, initialType: Int, template: Long = 0, d
                 return
             }
         }
-        val bill = draft(tab, cents)
+        val split = SplitForm.split(tab, cents, categoryId, parts)
+        if (split is SplitForm.Split.Problem) {
+            toast(split.message)
+            dialog = "split"
+            return
+        }
+        val shared = SplitForm.shares(tab, cents, paidByPerson, shares)
+        if (shared is SplitForm.Shares.Problem) {
+            toast(shared.message)
+            dialog = "share"
+            return
+        }
+        val splitParts = (split as SplitForm.Split.Saved).parts
+        val sharedWith = (shared as SplitForm.Shares.Saved).shares
+        val bill = draft(tab, cents).let { if (tab == BillType.TRANSFER) it else it.copy(categoryId = split.categoryId) }
         saving = true
         scope.launch {
             if (notice != null) {
                 val recorded = repo.recordDraftAs(notice, bill, tagIds)
-                if (recorded != null) undo.recorded(listOf(recorded)) else toast("Already recorded")
+                if (recorded != null) {
+                    if (splitParts.isNotEmpty()) repo.saveBillParts(recorded.billId, splitParts)
+                    if (sharedWith.isNotEmpty()) repo.saveBillShares(recorded.billId, sharedWith)
+                    undo.recorded(listOf(recorded))
+                } else {
+                    toast("Already recorded")
+                }
             } else {
-                repo.saveBill(bill, tagIds)
+                repo.saveBill(bill, tagIds, splitParts, sharedWith)
                 repo.store.update { it.recorded(bill, new = existing == null) }
             }
             if (existing == null) ui.lastEntry = LastEntry(at, System.currentTimeMillis())
@@ -423,8 +495,8 @@ fun BillEditScreen(id: Long, date: Long, initialType: Int, template: Long = 0, d
         HorizontalPager(tabs, Modifier.weight(1f).fillMaxWidth(), verticalAlignment = Alignment.Top) { page ->
             if (page == BillType.TRANSFER) {
                 TransferForm(
-                    from = s.accountById[accountId],
-                    to = s.accountById[toAccountId],
+                    from = s.accountOrPerson(accountId),
+                    to = s.accountOrPerson(toAccountId),
                     onFrom = { dialog = "from" },
                     onTo = { dialog = "to" },
                     onSwap = {
@@ -439,21 +511,29 @@ fun BillEditScreen(id: Long, date: Long, initialType: Int, template: Long = 0, d
                             feeCents = turned.feeCents
                         }
                         basis = turned
+                        basisDay = at.toLocalDate()
                     },
                 )
             } else {
+                // A split bill rings each part's category, and a tap opens its parts rather than undoing them.
+                val ringed = if (parts.isNotEmpty() && page == tab) parts.mapNotNull { s.topCategory(it.categoryId)?.id }.toSet()
+                else setOfNotNull(categoryId?.let { s.topCategory(it)?.id })
                 CategoryGrid(
                     categories = s.categories.filter { it.type == page && it.parentId == null && it.active },
-                    selected = categoryId?.let { s.topCategory(it)?.id },
+                    selected = ringed,
                     showEdit = page == BillType.INCOME,
                     onEdit = { nav.navigate("categories") },
                 ) { category ->
+                    if (parts.isNotEmpty()) {
+                        dialog = "split"
+                        return@CategoryGrid
+                    }
                     categoryId = category.id
                     if (s.categories.any { it.parentId == category.id && it.active }) dialog = "sub"
                 }
             }
         }
-        val chips = remember { List(5) { MutableInteractionSource() } }
+        val chips = remember { List(7) { MutableInteractionSource() } }
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -473,7 +553,7 @@ fun BillEditScreen(id: Long, date: Long, initialType: Int, template: Long = 0, d
                             .padding(horizontal = 14.dp, vertical = 6.dp),
                     ) {
                         Text(
-                            s.accountById[accountId]?.name?.trim() ?: "No account",
+                            s.accountOrPerson(accountId)?.name?.trim() ?: "No account",
                             color = Color.Black,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -482,6 +562,21 @@ fun BillEditScreen(id: Long, date: Long, initialType: Int, template: Long = 0, d
                     Spacer(Modifier.width(8.dp))
                 }
                 ChipIcon(Icons.AutoMirrored.Filled.Label, "Tags", lit = tagIds.isNotEmpty(), source = chips[1]) { dialog = "tags" }
+                if (tab != BillType.TRANSFER) {
+                    Spacer(Modifier.width(8.dp))
+                    ChipIcon(Icons.AutoMirrored.Filled.CallSplit, "Split", lit = parts.isNotEmpty(), source = chips[5]) {
+                        if (parts.isEmpty()) parts = SplitForm.start(categoryId, amount, emptyList())
+                        dialog = "split"
+                    }
+                }
+                if (tab == BillType.EXPENSE && !paidByPerson) {
+                    Spacer(Modifier.width(8.dp))
+                    ChipIcon(Icons.Filled.Group, "Share", lit = shares.isNotEmpty(), source = chips[6]) { dialog = "share" }
+                }
+                if (tab != BillType.TRANSFER && s.taxKinds.isNotEmpty()) {
+                    Spacer(Modifier.width(8.dp))
+                    TaxChip(s.taxKinds.firstOrNull { it.id == taxId }?.name) { dialog = "tax" }
+                }
                 if (sameTime != null) {
                     Spacer(Modifier.width(8.dp))
                     val taken = at == sameTime
@@ -597,12 +692,17 @@ fun BillEditScreen(id: Long, date: Long, initialType: Int, template: Long = 0, d
                     Column(horizontalAlignment = Alignment.End) {
                         AmountText(amount, settings.moneyFormat)
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            // What a foreign amount comes to in the base, at the rate the bill will be saved at.
-                            val rate = basis?.takeIf { it.currency == currency }?.rate ?: s.knownRate(currency)
+                            // What a foreign amount comes to in the base, at the rate the bill will be saved at;
+                            // a tap shows that rate, to type another.
+                            val own = typedRate?.currency == currency || basis?.currency == currency
+                            val rate = if (rateVersion >= 0 && (own || s.knownRate(currency) != null)) billRate() else null
                             baseEstimate(amount, currency, settings.baseCurrency, rate)?.let {
                                 Text(
                                     "≈ ${f.money(it)}",
-                                    Modifier.padding(end = 8.dp),
+                                    Modifier
+                                        .padding(end = 8.dp)
+                                        .clickable { dialog = "rate" }
+                                        .semantics { contentDescription = "Rate" },
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     fontSize = 13.sp,
                                     maxLines = 1,
@@ -658,29 +758,75 @@ fun BillEditScreen(id: Long, date: Long, initialType: Int, template: Long = 0, d
         }
         "account", "from", "to" -> {
             val target = dialog
+            val selectedId = if (target == "to") toAccountId else accountId
             AccountDialog(
                 accounts = usable,
                 allowNone = target == "account",
                 onDismiss = { dialog = null },
-                selected = if (target == "to") toAccountId else accountId,
+                selected = selectedId,
                 onCreate = { dialog = null; nav.navigate("account/edit") },
+                // People pay only as "Paid by" on an expense; a transfer with one is settling up.
+                people = when {
+                    tab == BillType.EXPENSE -> s.people.filter { !it.archived || it.id == selectedId }
+                    tab == BillType.TRANSFER -> s.people.filter { !it.archived || it.id == selectedId }
+                    else -> emptyList()
+                },
+                peopleTitle = if (tab == BillType.TRANSFER) "People" else "Paid by",
             ) { picked ->
                 when (target) {
                     "to" -> toAccountId = picked
                     else -> {
                         accountId = picked
-                        s.accountById[picked]?.let { if (target == "from" || tab != BillType.TRANSFER) currency = it.currency }
+                        s.accountOrPerson(picked)?.let { if (target == "from" || tab != BillType.TRANSFER) currency = it.currency }
                     }
                 }
                 dialog = null
             }
         }
+        "split" -> SplitPage(tab, Calculator.cents(amount) ?: 0, currency, parts, onChange = { parts = it }) {
+            // One part left, or none placed: a bill of one category again.
+            val kept = parts.filter { it.categoryId != null || SplitForm.cents(it.amount) != 0L }
+            if (kept.size <= 1) {
+                kept.firstOrNull()?.categoryId?.let { categoryId = it }
+                parts = emptyList()
+            } else {
+                parts = kept
+            }
+            dialog = null
+        }
+        "share" -> SharePage(Calculator.cents(amount) ?: 0, currency, shares, onChange = { shares = it }) {
+            shares = shares.filter { SplitForm.cents(it.amount) != 0L }
+            dialog = null
+        }
         "tags" -> TagDialog(s.tags, tagIds, onDismiss = { dialog = null }, onCreate = { dialog = null; nav.navigate("tags") }) {
             tagIds = it
             dialog = null
         }
+        "tax" -> TaxLabelDialog(s.taxKindsInOrder(), taxId, onDismiss = { dialog = null }) {
+            taxPicked = true
+            pickedTax = it
+            dialog = null
+        }
         "currency" -> CurrencyDialog(onDismiss = { dialog = null }) {
             currency = it
+            dialog = null
+        }
+        // The bill's own rate, typed: kept through a change of day, gone with a change of currency.
+        "rate" -> InputDialog(
+            "1 $currency in ${settings.baseCurrency}",
+            rateInput(billRate()),
+            numeric = true,
+            below = if (typedRate?.currency == currency) {
+                {
+                    TextButton({
+                        typedRate = null
+                        dialog = null
+                    }, Modifier.fillMaxWidth()) { Text("Day's rate") }
+                }
+            } else null,
+            onDismiss = { dialog = null },
+        ) { text ->
+            parseRate(text)?.let { if (it != billRate()) typedRate = TypedRate(currency, it) }
             dialog = null
         }
         "date" -> DateTimeDialog(
@@ -757,10 +903,11 @@ private fun TemplateRow(s: Snapshot, templates: List<BillTemplate>, onUse: (Bill
     }
 }
 
+/** The categories as the bill page shows them, four to a row; every one of [selected] is ringed (a split bill's parts). */
 @Composable
-private fun CategoryGrid(
+internal fun CategoryGrid(
     categories: List<Category>,
-    selected: Long?,
+    selected: Set<Long>,
     showEdit: Boolean,
     onEdit: () -> Unit,
     onPick: (Category) -> Unit,
@@ -773,7 +920,7 @@ private fun CategoryGrid(
     ) {
         items(categories, key = { it.id }) { category ->
             val source = remember { MutableInteractionSource() }
-            val chosen = category.id == selected
+            val chosen = category.id in selected
             val bounce = remember { Animatable(1f) }
             var wasChosen by remember { mutableStateOf(chosen) }
             LaunchedEffect(chosen) {
@@ -994,7 +1141,7 @@ private fun ChipIcon(
 }
 
 @Composable
-private fun Keypad(
+internal fun Keypad(
     amount: String,
     decimal: Char,
     dateLabel: String,
@@ -1124,6 +1271,8 @@ fun AccountDialog(
     onDismiss: () -> Unit,
     selected: Long? = null,
     onCreate: (() -> Unit)? = null,
+    people: List<Account> = emptyList(),
+    peopleTitle: String = "People",
     onPick: (Long?) -> Unit,
 ) {
     val s = snap()
@@ -1146,8 +1295,12 @@ fun AccountDialog(
                     Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    accounts.groupBy { it.kind == AccountKind.CREDIT }.toSortedMap().forEach { (credit, group) ->
-                        Muted(if (credit) "Credit Account" else "Savings Account", Modifier.padding(top = 8.dp, start = 4.dp))
+                    // The people after your accounts, under [peopleTitle]: "Paid by" on an expense.
+                    val groups = accounts.groupBy { it.kind == AccountKind.CREDIT }.toSortedMap()
+                        .map { (credit, group) -> (if (credit) "Credit Account" else "Savings Account") to group } +
+                        listOfNotNull(people.takeIf { it.isNotEmpty() }?.let { peopleTitle to it })
+                    groups.forEach { (title, group) ->
+                        Muted(title, Modifier.padding(top = 8.dp, start = 4.dp))
                         group.forEach { account ->
                             val chosen = account.id == selected
                             val source = remember { MutableInteractionSource() }
@@ -1171,8 +1324,12 @@ fun AccountDialog(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 Column(horizontalAlignment = Alignment.End) {
-                                    Text("Balance", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    Text(f.money(s.balance(account), account.currency), style = MaterialTheme.typography.bodyLarge, maxLines = 1)
+                                    val balance = s.balance(account)
+                                    // A person's figure says who owes whom, as on their own page.
+                                    val label = if (account.kind == AccountKind.PERSON) owedLabel(balance) else "Balance"
+                                    val shown = if (account.kind == AccountKind.PERSON) kotlin.math.abs(balance) else balance
+                                    Text(label, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(f.money(shown, account.currency), style = MaterialTheme.typography.bodyLarge, maxLines = 1)
                                 }
                             }
                         }

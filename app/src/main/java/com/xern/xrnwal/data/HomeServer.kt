@@ -5,11 +5,17 @@ import android.content.SharedPreferences
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.URLEncoder
 import java.security.KeyStore
 import java.util.Base64
 import java.util.zip.GZIPOutputStream
@@ -74,13 +80,12 @@ class HomeServer(private val login: ServerLogin, private val device: String) : S
 
     // Beside the ETag rather than in it, so a phone and a server a version apart still understand each other.
     private fun HttpURLConnection.tag(): String = getHeaderField("X-Tag").orEmpty()
-    private fun HttpURLConnection.follows(): Boolean = getHeaderField("X-Follows") != "0"
 
     /** A server says so on its /state answers; one from before reads a gzipped body as a broken document. */
     private fun HttpURLConnection.takesGzip(): Boolean =
         getHeaderField("Accept-Encoding").orEmpty().split(',').any { it.trim().equals("gzip", ignoreCase = true) }
 
-    private fun HttpURLConnection.copy() = ServerCopy(version(), hash(), text(), updated(), tag(), follows())
+    private fun HttpURLConnection.copy() = ServerCopy(version(), hash(), text(), updated(), tag())
 
     private fun failed(connection: HttpURLConnection): Nothing = throw ServerFailure(connection.responseCode)
 
@@ -89,15 +94,6 @@ class HomeServer(private val login: ServerLogin, private val device: String) : S
     override fun current(): ServerCopy = request("/state") {
         if (it.responseCode == 200) it.copy() else failed(it)
     }
-
-    override fun newerThan(version: Long, tag: String): ServerCopy? =
-        request("/state", headers = mapOf("If-None-Match" to "\"$version\"") + baseTag(tag)) {
-            when (it.responseCode) {
-                200 -> it.copy()
-                304 -> null
-                else -> failed(it)
-            }
-        }
 
     override fun push(body: String, base: String, tag: String): PushResult {
         val ifMatch = if (base == SyncServer.ANY_VERSION) base else "\"$base\""
@@ -110,6 +106,50 @@ class HomeServer(private val login: ServerLogin, private val device: String) : S
             put(headers + ("Content-Encoding" to "gzip"), gzip(plain), packed = true)
         } catch (_: TakesNoGzip) {
             put(headers, plain, packed = false)
+        }
+    }
+
+    override fun postChanges(body: String): ChangesAnswer {
+        val headers = mapOf("Content-Type" to "application/json; charset=utf-8", "Content-Encoding" to "gzip")
+        return request("/changes", "POST", headers) {
+            it.send(gzip(body.toByteArray()))
+            when (it.responseCode) {
+                200 -> {
+                    val answer = json.parseToJsonElement(it.text()).jsonObject
+                    ChangesAnswer.Merged(
+                        version = answer.getValue("version").jsonPrimitive.long,
+                        tag = answer["tag"]?.jsonPrimitive?.content.orEmpty(),
+                        applied = answer.list("applied"),
+                        gone = answer.list("gone"),
+                        others = answer.list("others"),
+                    )
+                }
+                409 -> ChangesAnswer.NoCopy
+                410 -> ChangesAnswer.Behind
+                else -> failed(it)
+            }
+        }
+    }
+
+    private fun JsonObject.list(key: String): List<JsonObject> = (this[key] as? JsonArray).orEmpty().map { it.jsonObject }
+
+    override fun changesAfter(version: Long, tag: String, waitSeconds: Int): Heard {
+        val query = "after=$version&tag=${URLEncoder.encode(tag, "UTF-8")}&wait=$waitSeconds"
+        // The server holds the answer up to the wait: the read waits that long and a little more.
+        return request("/changes?$query", timeout = waitSeconds * 1000 + DOCUMENT_TIMEOUT) {
+            when (it.responseCode) {
+                200 -> {
+                    val answer = json.parseToJsonElement(it.text()).jsonObject
+                    Heard.Changes(
+                        version = answer.getValue("version").jsonPrimitive.long,
+                        tag = answer["tag"]?.jsonPrimitive?.content.orEmpty(),
+                        changes = answer.list("changes"),
+                    )
+                }
+                204 -> Heard.Nothing
+                410 -> Heard.Behind
+                else -> failed(it)
+            }
         }
     }
 
@@ -237,6 +277,9 @@ class SyncStore(private val prefs: SharedPreferences) : SyncMetaStore {
         unanswered = prefs.getString(UNANSWERED, null)?.split(",").orEmpty(),
         syncedAt = prefs.getLong(SYNCED_AT, 0),
         tag = prefs.getString(TAG, null).orEmpty(),
+        owed = prefs.getBoolean(OWED, false),
+        // A version kept by an app that never wrote BY_CHANGES: 1.7.2 or earlier, before this update.
+        fromWholeCopies = prefs.contains(VERSION) && !prefs.contains(BY_CHANGES),
     )
 
     // commit, not apply: this has to be on disk before the upload it describes leaves the phone.
@@ -247,6 +290,8 @@ class SyncStore(private val prefs: SharedPreferences) : SyncMetaStore {
         edit.putString(UNANSWERED, meta.unanswered.joinToString(",").ifEmpty { null })
         edit.putLong(SYNCED_AT, meta.syncedAt)
         edit.putString(TAG, meta.tag.ifEmpty { null })
+        if (meta.owed) edit.putBoolean(OWED, true) else edit.remove(OWED)
+        if (meta.fromWholeCopies) edit.remove(BY_CHANGES) else edit.putBoolean(BY_CHANGES, true)
         edit.commit()
     }
 
@@ -261,6 +306,8 @@ class SyncStore(private val prefs: SharedPreferences) : SyncMetaStore {
         const val UNANSWERED = "unanswered"
         const val SYNCED_AT = "syncedAt"
         const val TAG = "tag"
+        const val OWED = "owed"
+        const val BY_CHANGES = "byChanges"
         const val REFUSED = "refused"
         const val REFUSED_AT = "refusedAt"
     }

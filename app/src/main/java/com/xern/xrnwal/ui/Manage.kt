@@ -142,7 +142,7 @@ fun LedgerDetailScreen(id: Long) {
         return
     }
     val bills = remember(s, id) { s.bills.filter { it.ledgerId == id } }
-    val totals = remember(bills) { bills.totals() }
+    val totals = remember(bills, s.allocations) { bills.totals(s.allocations) }
     Page(
         ledger.name,
         actions = {
@@ -346,6 +346,9 @@ fun CategoryEditScreen(id: Long, type: Int, parent: Long?) {
     val existing = remember { s.categoryById[id] }
     var name by remember { mutableStateOf(existing?.name.orEmpty()) }
     var icon by remember { mutableStateOf(existing?.icon ?: "⭐") }
+    // The tax label its new bills start with (TaxChip.kt's labelFor).
+    var taxId by remember { mutableStateOf(existing?.taxId) }
+    var pickTax by remember { mutableStateOf(false) }
     var incomeTab by remember { mutableIntStateOf(if (type == BillType.INCOME) 1 else 0) }
     var confirm by remember { mutableStateOf(false) }
     val used = existing != null && s.categoryInUse(existing)
@@ -368,7 +371,7 @@ fun CategoryEditScreen(id: Long, type: Int, parent: Long?) {
                 }
                 val chosenType = if (!creatingTop) type else if (incomeTab == 1) BillType.INCOME else BillType.EXPENSE
                 val base = existing ?: Category(type = chosenType, name = name, icon = icon, parentId = parent, sort = s.categories.size)
-                repo.save { put(base.copy(name = name.trim(), icon = icon)) }
+                repo.save { put(base.copy(name = name.trim(), icon = icon, taxId = taxId?.takeIf { id -> s.taxKinds.any { it.id == id } })) }
                 nav.leavePage()
             }) { Icon(Icons.Filled.Check, "Save") }
         },
@@ -382,7 +385,16 @@ fun CategoryEditScreen(id: Long, type: Int, parent: Long?) {
                 ) { Bubble(icon, 76.dp) }
                 WalletField(name, { name = it }, Modifier.padding(top = 12.dp).width(240.dp), "Enter category name")
             }
+            if (s.taxKinds.isNotEmpty()) {
+                Panel { ListRow("Tax label", s.taxKinds.firstOrNull { it.id == taxId }?.name ?: "None") { pickTax = true } }
+            }
             IconPicker(icon) { icon = it }
+        }
+    }
+    if (pickTax) {
+        TaxLabelDialog(s.taxKindsInOrder(), taxId, onDismiss = { pickTax = false }) {
+            taxId = it
+            pickTax = false
         }
     }
     if (confirm && existing != null) {

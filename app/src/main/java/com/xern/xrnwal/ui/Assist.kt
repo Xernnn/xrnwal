@@ -59,9 +59,12 @@ import com.xern.xrnwal.data.Settings
 import com.xern.xrnwal.data.Snapshot
 import com.xern.xrnwal.data.UnusableBackup
 import com.xern.xrnwal.data.totals
+import com.xern.xrnwal.data.Totals
 import com.xern.xrnwal.domain.Belonging
 import com.xern.xrnwal.domain.Currencies
+import com.xern.xrnwal.domain.DateRange
 import com.xern.xrnwal.domain.Dates
+import com.xern.xrnwal.domain.PeriodRules
 import com.xern.xrnwal.domain.DecimalMode
 import com.xern.xrnwal.domain.Calculator
 import com.xern.xrnwal.domain.Money
@@ -289,16 +292,19 @@ fun ExchangeScreen() {
     fun valueOf(code: String): String =
         if (code == active) text else converted(text, active, code, s::rate, settings.moneyFormat)
 
+    // Today's rates from the phone's own server, but for those kept by hand (Repository.updateRates);
+    // with no sync login there is no server to ask, and no button.
+    val connected = remember { repo.rates.connected }
     Page(
         "Exchange Rate",
         actions = {
-            IconButton({
+            if (connected) IconButton({
                 if (busy) return@IconButton
                 busy = true
                 scope.launch {
-                    val updated = repo.refreshRates()
+                    val updated = repo.updateRates(force = true)
                     busy = false
-                    Toast.makeText(context, if (updated) "Rates updated" else "Could not reach the rate service", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, if (updated) "Rates updated" else "No rates from the server", Toast.LENGTH_SHORT).show()
                 }
             }) { Icon(Icons.Filled.Refresh, "Refresh rates") }
         },
@@ -325,10 +331,7 @@ fun ExchangeScreen() {
                     }
                 }
             }
-            if (settings.ratesUpdatedAt > 0) {
-                val at = java.time.LocalDateTime.ofInstant(java.time.Instant.ofEpochMilli(settings.ratesUpdatedAt), java.time.ZoneId.systemDefault())
-                Muted("Updated ${Dates.full(at)}")
-            }
+            updatedText(settings.ratesUpdatedAt)?.let { Muted(it) }
         }
     }
 }
@@ -344,13 +347,17 @@ internal fun searchTerms(text: String): List<String> =
 private val WITH_CENTS = Regex("""\d+[.,]\d0""")
 private val BETWEEN_TERMS = Regex("""，|(?<!\d),|,(?!\d)""")
 
-/** A bill matches if any term hits its category, note, tags or amount, with either decimal mark. */
+/** A bill matches if any term hits its category (or a part's), note, tags or amount, with either decimal mark. */
 private fun matchesQuery(bill: Bill, s: Snapshot, terms: List<String>): Boolean {
     if (terms.isEmpty()) return true
     val parent = s.topCategory(bill.categoryId)?.name.orEmpty()
     val haystack = buildList {
         add(s.categoryLabel(bill.categoryId))
         add(parent)
+        s.partsOf(bill.id).forEach { part ->
+            add(s.categoryLabel(part.categoryId))
+            add(s.topCategory(part.categoryId)?.name.orEmpty())
+        }
         add(bill.note)
         s.tagsOf(bill.id).forEach { add(it.name) }
         val amount = Money.fromCents(bill.amountCents).stripTrailingZeros().toPlainString()
@@ -367,20 +374,25 @@ data class BillQuery(
     val ledgers: Set<Long> = emptySet(),
     val accounts: Set<Long> = emptySet(),
     val tags: Set<Long> = emptySet(),
+    /** Tax labels ([com.xern.xrnwal.data.TaxKind] ids): a bill with any of them. */
+    val taxKinds: Set<Long> = emptySet(),
     val minCents: Long? = null,
     val maxCents: Long? = null,
     val start: LocalDate? = null,
     val end: LocalDate? = null,
 ) {
+    private fun expanded(s: Snapshot): Set<Long> = categories + s.categories.filter { it.parentId in categories }.map { it.id }
+
     fun apply(s: Snapshot): List<Bill> {
         val terms = searchTerms(text)
-        val expanded = categories + s.categories.filter { it.parentId in categories }.map { it.id }
+        val expanded = expanded(s)
         return s.bills.filter { bill ->
             (types.isEmpty() || bill.type.toLong() in types) &&
-                (expanded.isEmpty() || bill.categoryId in expanded) &&
+                (expanded.isEmpty() || bill.categoryId in expanded || s.partsOf(bill.id).any { it.categoryId in expanded }) &&
                 (ledgers.isEmpty() || bill.ledgerId in ledgers) &&
                 (accounts.isEmpty() || bill.accountId in accounts || bill.toAccountId in accounts) &&
                 (tags.isEmpty() || s.tagIdsOf(bill.id).any { it in tags }) &&
+                (taxKinds.isEmpty() || bill.taxId in taxKinds) &&
                 (minCents == null || bill.baseCents >= minCents) &&
                 (maxCents == null || bill.baseCents <= maxCents) &&
                 (start == null || bill.date >= start) &&
@@ -388,6 +400,43 @@ data class BillQuery(
                 matchesQuery(bill, s, terms)
         }
     }
+
+    /**
+     * What [bills] found by this query come to, your own part of each: with categories chosen, only
+     * the parts in them, so a category's figure here is the one Reports ranks it at.
+     */
+    fun totals(s: Snapshot, bills: List<Bill>): Totals {
+        val expanded = expanded(s)
+        if (expanded.isEmpty()) return bills.totals(s.allocations)
+        var expense = 0L
+        var income = 0L
+        for (bill in bills) {
+            val cents = s.allocations.byCategory(bill).sumOf { (id, c) -> if (id in expanded) c else 0L }
+            when (bill.type) {
+                BillType.EXPENSE -> expense += cents
+                BillType.INCOME -> income += cents
+            }
+        }
+        return Totals(expense, income)
+    }
+
+    /** The financial year its dates cover exactly, if they do. */
+    fun financialYear(rules: PeriodRules): Int? {
+        val from = start ?: return null
+        val to = end ?: return null
+        return rules.fyOf(from).takeIf { rules.fyRange(it) == DateRange(from, to) }
+    }
+
+    fun inFinancialYear(year: Int, rules: PeriodRules): BillQuery {
+        val range = rules.fyRange(year)
+        return copy(start = range.start, end = range.endInclusive)
+    }
+}
+
+/** The financial years a filter offers: the next one, this one and the five before, newest first. */
+internal fun financialYearChoices(today: LocalDate, rules: PeriodRules): List<Int> {
+    val now = rules.fyOf(today)
+    return (now + 1 downTo now - 5).toList()
 }
 
 /** Each begins where the one before ends: 199.50 was in none of 0-199 and 200-499. */
@@ -417,6 +466,19 @@ private fun QueryDialogs(open: String?, query: BillQuery, onClose: () -> Unit, o
             onChange(query.copy(end = it))
             onClose()
         }
+        "fy" -> {
+            val rules = prefs().periodRules
+            OptionDialog(
+                "Financial year",
+                financialYearChoices(LocalDate.now(), rules),
+                query.financialYear(rules),
+                { rules.fyLabel(it) },
+                onClose,
+            ) {
+                onChange(query.inFinancialYear(it, rules))
+                onClose()
+            }
+        }
     }
 }
 
@@ -440,6 +502,9 @@ private fun DropPanel(open: String?, query: BillQuery, onClose: () -> Unit, onCh
         "ledger" -> FilterPanel(s.ledgers.map { it.id to it.name }, query.ledgers, onClose) { onChange(query.copy(ledgers = it)) }
         "account" -> FilterPanel(s.accounts.map { it.id to it.name.trim() }, query.accounts, onClose) { onChange(query.copy(accounts = it)) }
         "tags" -> FilterPanel(s.tags.map { it.id to it.name }, query.tags, onClose) { onChange(query.copy(tags = it)) }
+        "tax" -> FilterPanel(s.taxKinds.sortedWith(compareBy({ it.sort }, { it.id })).map { it.id to it.name }, query.taxKinds, onClose) {
+            onChange(query.copy(taxKinds = it))
+        }
     }
 }
 
@@ -533,8 +598,9 @@ fun FilterScreen(category: Long, start: Long, end: Long, type: Int) {
         )
     }
     var open by remember { mutableStateOf<String?>(null) }
+    val rules = prefs().periodRules
     val results = remember(s, query) { query.apply(s) }
-    val totals = remember(results) { results.totals() }
+    val totals = remember(s, query, results) { query.totals(s, results) }
     val days = remember(results) { results.groupBy { it.date }.toList() }
 
     Page("Filter") {
@@ -559,7 +625,12 @@ fun FilterScreen(category: Long, start: Long, end: Long, type: Int) {
                 DropPill("Ledger", query.ledgers.isNotEmpty(), open == "ledger") { open = "ledger".takeIf { it != open } }
                 DropPill("Account", query.accounts.isNotEmpty(), open == "account") { open = "account".takeIf { it != open } }
                 DropPill("Tags", query.tags.isNotEmpty(), open == "tags") { open = "tags".takeIf { it != open } }
+                if (s.taxKinds.isNotEmpty()) {
+                    DropPill("Tax label", query.taxKinds.isNotEmpty(), open == "tax") { open = "tax".takeIf { it != open } }
+                }
                 Pill("Amount", query.minCents != null || query.maxCents != null) { open = "amount" }
+                val fy = query.financialYear(rules)
+                Pill(fy?.let(rules::fyLabel) ?: "Financial year", fy != null) { open = "fy" }
                 Pill(query.start?.let(Dates::iso) ?: "From", query.start != null) { open = "start" }
                 Pill(query.end?.let(Dates::iso) ?: "To", query.end != null) { open = "end" }
                 if (query != BillQuery()) Pill("Reset", false) { query = BillQuery() }
@@ -625,9 +696,12 @@ fun ExportScreen() {
         }
     }
 
+    val rules = prefs().periodRules
     Page("Export Data") {
         ScrollBody {
             Panel {
+                ListRow("Financial year", query.financialYear(rules)?.let(rules::fyLabel)) { open = "fy" }
+                Divider()
                 ListRow("Start time", query.start?.let(Dates::iso)) { open = "start" }
                 Divider()
                 ListRow("End time", query.end?.let(Dates::iso)) { open = "end" }
@@ -779,8 +853,11 @@ fun BackupScreen() {
     pendingRestore?.let { uri ->
         ConfirmDialog(
             "Restore this backup?",
-            "Everything on this phone will be replaced by the backup." +
-                if (connected) " The server's copy stays, and the next sync asks which of the two to keep." else "",
+            if (connected) {
+                "Everything on this phone and the server will be replaced by the backup. The server's copy stays under Earlier copies."
+            } else {
+                "Everything on this phone will be replaced by the backup."
+            },
             confirm = "Restore",
             onDismiss = { pendingRestore = null },
         ) {
@@ -790,8 +867,8 @@ fun BackupScreen() {
                     // Checked first, so a file refused leaves the sync as it was too, with no copy to choose.
                     val text = withContext(Dispatchers.IO) { context.contentResolver.openInputStream(uri)?.use { repo.readBackup(it) } }
                         ?: error("unreadable")
-                    // Not sent up as an edit: the server's copy can hold other phones' newer changes.
-                    sync.replaceHere { repo.restore(text) }
+                    // Goes over the server's copy whole, which the server files under Earlier copies.
+                    sync.restoreHere { repo.restore(text) }
                 }
                 val failure = outcome.exceptionOrNull()
                 Toast.makeText(
@@ -807,6 +884,8 @@ fun BackupScreen() {
         }
     }
 }
+
+private val MONTH_NAMES = (1..12).map { java.time.Month.of(it).getDisplayName(TextStyle.FULL, Locale.ENGLISH) }
 
 @Composable
 fun StartOfMonthScreen() {
@@ -831,6 +910,9 @@ fun StartOfMonthScreen() {
                     "Today : ${Dates.short(today)}\n${Dates.short(range.start)} - ${Dates.short(range.endInclusive)}: $monthName",
                 ) { dialog = "belonging" }
             }
+            Panel {
+                ListRow("Financial year starts", MONTH_NAMES[rules.fyFirst - 1]) { dialog = "fy" }
+            }
         }
     }
     when (dialog) {
@@ -844,6 +926,10 @@ fun StartOfMonthScreen() {
         }
         "belonging" -> WheelDialog("Belonging month", Belonging.entries.toList(), rules.belonging, { it.label }, { dialog = null }) { rule ->
             repo.store.update { it.copy(belonging = rule.ordinal) }
+            dialog = null
+        }
+        "fy" -> WheelDialog("Financial year starts", (1..12).toList(), rules.fyFirst, { MONTH_NAMES[it - 1] }, { dialog = null }) { month ->
+            repo.store.update { it.copy(fyStartMonth = month) }
             dialog = null
         }
     }
@@ -1062,25 +1148,22 @@ fun CurrenciesScreen() {
     val s = snap()
     val settings = prefs()
     val repo = LocalRepo.current
-    val known by repo.allRates.collectAsState()
+    val nav = LocalNav.current
     val scope = rememberCoroutineScope()
     var add by remember { mutableStateOf(false) }
     var pickBase by remember { mutableStateOf(false) }
     var confirmBase by remember { mutableStateOf<String?>(null) }
-    var editing by remember { mutableStateOf<CurrencyRate?>(null) }
-    var creating by remember { mutableStateOf<String?>(null) }
+    // A currency being added, with the rate the server offers for it today (null without one).
+    var creating by remember { mutableStateOf<Pair<String, Double?>?>(null) }
     val context = LocalContext.current
+    // Each day's rates (docs/next.md part 2, ui/Rates.kt): Automatic, and a Manual mark on a rate typed by hand.
+    val connected = remember { repo.rates.connected }
+    val marked = if (connected && settings.ratesAuto) settings.manualRates else emptySet()
 
     // Account balances are valued at today's rate, so taking one away would count each unit as one
-    // of the base currency.
+    // of the base currency (removeRate).
     fun remove(rate: CurrencyRate) {
-        val inUse = s.accounts.any { it.currency == rate.code } || s.plans.any { it.currency == rate.code } ||
-            s.recurring.any { it.currency == rate.code }
-        if (inUse) {
-            Toast.makeText(context, "${rate.code} is in use, so it cannot be removed", Toast.LENGTH_SHORT).show()
-        } else {
-            repo.save { delete(rate) }
-        }
+        removeRate(s, repo, context, rate)
     }
 
     Page(
@@ -1091,6 +1174,15 @@ fun CurrenciesScreen() {
             Panel {
                 val base = Currencies.info(settings.baseCurrency)
                 ListRow("Base currency", "${base.flag} ${base.code}") { pickBase = true }
+                Divider()
+                if (connected) {
+                    SwitchRow("Automatic", settings.ratesAuto, updatedText(settings.ratesUpdatedAt)) { on ->
+                        repo.store.update { it.copy(ratesAuto = on) }
+                        if (on) scope.launch { repo.updateRates(force = true) }
+                    }
+                } else {
+                    ListRow("Automatic rates", "Sign in") { nav.navigate("sync") }
+                }
             }
             SectionTitle("Billing currencies")
             if (s.rates.isEmpty()) Muted("None yet")
@@ -1122,14 +1214,15 @@ fun CurrenciesScreen() {
                     },
                     enableDismissFromStartToEnd = false,
                 ) {
-                Panel(Modifier.padding(vertical = 5.dp).clickable { editing = rate }) {
+                Panel(Modifier.padding(vertical = 5.dp).clickable { nav.navigate("currency/${rate.code}") }) {
                     Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(info.flag, fontSize = 24.sp)
                         Column(Modifier.padding(start = 10.dp).weight(1f)) {
                             Text("${rate.code} ${info.symbol}", style = MaterialTheme.typography.bodyLarge)
                             Muted(info.name, maxLines = 1)
                         }
-                        Muted("${rate.rate.toBigDecimal().round(java.math.MathContext(6)).stripTrailingZeros().toPlainString()} ${settings.baseCurrency}")
+                        if (rate.code in marked) ManualMark()
+                        Muted("${rateText(rate.rate)} ${settings.baseCurrency}")
                     }
                 }
                 }
@@ -1146,38 +1239,24 @@ fun CurrenciesScreen() {
             { add = false },
         ) {
             add = false
-            creating = it.code
+            // Offered at today's rate from the server; saved unchanged, it follows the server (Repository.typeRate).
+            val code = it.code
+            scope.launch {
+                val today = java.time.LocalDate.now()
+                repo.rates.ensureDay(today, listOf(code), s.rates.map { r -> r.code })
+                creating = code to repo.rates.rateOn(code, today)
+            }
         }
     }
-    creating?.let { code ->
+    creating?.let { (code, offered) ->
         InputDialog(
             "1 $code in ${settings.baseCurrency}",
-            known[code]?.toString().orEmpty(),
+            offered?.let(::rateInput).orEmpty(),
             numeric = true,
             onDismiss = { creating = null },
         ) { text ->
-            val rate = text.replace(',', '.').toDoubleOrNull()
-            if (rate != null && rate > 0) repo.save { put(CurrencyRate(code, rate, s.rates.size)) }
+            parseRate(text)?.let { repo.typeRate(code, it, offered) }
             creating = null
-        }
-    }
-    editing?.let { rate ->
-        var text by remember(rate) { mutableStateOf(rate.rate.toBigDecimal().toPlainString()) }
-        DialogCard({ editing = null }) {
-            Text("1 ${rate.code} in ${settings.baseCurrency}", Modifier.fillMaxWidth(), textAlign = TextAlign.Center, style = MaterialTheme.typography.titleMedium)
-            Spacer(Modifier.height(14.dp))
-            WalletField(text, { text = it }, Modifier.fillMaxWidth(), numeric = true)
-            Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                GhostButton("Remove", Modifier.weight(1f)) {
-                    remove(rate)
-                    editing = null
-                }
-                PrimaryButton("Save", Modifier.weight(1f)) {
-                    val value = text.replace(',', '.').toDoubleOrNull()
-                    if (value != null && value > 0) repo.save { put(rate.copy(rate = value)) }
-                    editing = null
-                }
-            }
         }
     }
     if (pickBase) {
