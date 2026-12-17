@@ -54,7 +54,10 @@ export function billRow(wallet, fields, id, doc = null) {
   return row
 }
 
-/** What the phone's Save refuses, as it words it. */
+/**
+ * What the phone's Save refuses, as it words it. With [ledger] (a new bill, or one moved), its ledger
+ * must be one in use: a bill moves out of an archived ledger, never into one (docs/archived.md).
+ */
 export function checkBill(wallet, bill, ledger = true) {
   if (!(bill.amountCents > 0)) throw new EditProblem('amount')
   if (!Number.isSafeInteger(bill.amountCents) || (bill.toAmountCents !== null && bill.toAmountCents !== undefined && !Number.isSafeInteger(bill.toAmountCents))) throw new EditProblem('large')
@@ -62,7 +65,7 @@ export function checkBill(wallet, bill, ledger = true) {
     if (bill.accountId === null || bill.toAccountId === null) throw new EditProblem('accounts')
     if (bill.accountId === bill.toAccountId) throw new EditProblem('same')
   }
-  if (ledger && !wallet.ledgerById.has(bill.ledgerId)) throw new EditProblem('ledger')
+  if (ledger && !wallet.ledgerInUse(bill.ledgerId)) throw new EditProblem('ledger')
 }
 
 /** Adds a bill made from [fields] with [tagIds] to [doc] under the next id, checked; returns the id. */

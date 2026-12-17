@@ -165,7 +165,7 @@ function shopPanel(w, shop) {
   const tags = shopTags(shop).map(id => w.tagById.get(id)?.name).filter(Boolean).join(', ')
   const other = w.accountById.get(shop.otherAccountId)?.name?.trim() ?? '–'
   const name = shop.name.trim().toLowerCase()
-  const bills = w.bills.filter(b => String(b.note ?? '').trim().toLowerCase() === name)
+  const bills = w.billsInUse.filter(b => String(b.note ?? '').trim().toLowerCase() === name)
   return [
     h('div', { class: 'shop-head' }, shopBubble(w, shop, 52), h('div', { class: 'shop-title' }, nameField(shop)),
       h('button', { class: 'icon-button danger', type: 'button', 'aria-label': 'Delete shop', title: 'Delete shop', disabled: !!S.readOnly, on: { click: () => remove(shop) } }, icon('trash'))),

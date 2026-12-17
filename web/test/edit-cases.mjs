@@ -92,6 +92,9 @@ export function editCases(today) {
     ['ledger.save', { kind: 'ledger.save', name: 'Side', currency: 'AUD', cover: 2 }],
     ['ledger.delete', { kind: 'ledger.delete', id: 2 }],
     ['ledger.reorder', { kind: 'ledger.reorder', ids: [2, 1] }],
+    // Archive makes the copy version 5 (docs/archived.md); Unarchive leaves the field false.
+    ['ledger.archive', { kind: 'ledger.archive', id: 2, archived: true }],
+    ['a ledger archived and unarchived', { kind: 'batch', edits: [{ kind: 'ledger.archive', id: 2, archived: true }, { kind: 'ledger.archive', id: 2, archived: false }] }],
     ['category.save', { kind: 'category.save', name: 'Medical', icon: '💊', type: 0 }],
     ['category.active', { kind: 'category.active', id: 5, active: false }],
     ['category.reorder', { kind: 'category.reorder', ids: [7, 5, 4, 3, 1] }],

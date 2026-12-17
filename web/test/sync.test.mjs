@@ -20,8 +20,8 @@ before(async () => {
 after(() => server?.stop())
 
 /** The page's api, keeping each POST /changes it sends. */
-function pageApi() {
-  const api = makeApi({ base: server.base, auth: server.auth })
+function pageApi(on = server) {
+  const api = makeApi({ base: on.base, auth: on.auth })
   const sent = []
   const post = api.postChanges
   api.postChanges = async body => {
@@ -41,34 +41,46 @@ async function heard(api, copy) {
 
 for (const c of editCases(TODAY)) {
   test(`${c.name}: sent as changes, stored as the edit made it, and the page's copy is the server's`, async () => {
-    const phone = await server.phonePut(caseDoc(TODAY))
-    const { api, sent } = pageApi()
-    const copy = await api.state()
-    const done = await commit(api, copy, c.edit)
-    const stored = server.stored()
-    assert.equal(String(stored.version), String(Number(phone.version) + 1), 'one new version')
-    assert.equal(stored.by, 'Laptop')
-    assert.deepEqual(done.doc, stored.data, "the page's copy is the server's")
-    assert.equal(done.version, String(stored.version))
-    assert.equal(done.tag, stored.tag)
-    if (c.kind === 'copy.restore') {
-      assert.equal(sent.length, 0, 'going back to an earlier copy goes whole')
-      assert.deepEqual(stored.data, c.edit.doc)
-      return
+    // One that makes the copy newer (an archived ledger: version 5) on a server of its own, which then
+    // takes no older copy over it.
+    const newer = applyEdit(caseDoc(TODAY), c.edit).doc.version > caseDoc(TODAY).version
+    const on = newer ? await startServer() : server
+    try {
+      await editCase(on, c)
+    } finally {
+      if (newer) await on.stop()
     }
-    if (c.whole) {
-      assert.equal(sent.length, 0, 'what changes cannot say goes whole')
-      assert.deepEqual(stored.data, applyEdit(copy.doc, c.edit).doc)
-      return
-    }
-    assert.equal(sent.length, 1)
-    const [body] = sent
-    assert.equal(Number(body.base), Number(phone.version))
-    assert.equal(body.tag, phone.tag)
-    // What the server stored is the copy the edit made: its changes applied to the copy it was made on.
-    const top = body.copyVersion === null ? [] : [{ top: { version: body.copyVersion } }]
-    assert.deepEqual(stored.data, applyChanges(copy.doc, [...body.changes, ...top]))
   })
+}
+
+async function editCase(server, c) {
+  const phone = await server.phonePut(caseDoc(TODAY))
+  const { api, sent } = pageApi(server)
+  const copy = await api.state()
+  const done = await commit(api, copy, c.edit)
+  const stored = server.stored()
+  assert.equal(String(stored.version), String(Number(phone.version) + 1), 'one new version')
+  assert.equal(stored.by, 'Laptop')
+  assert.deepEqual(done.doc, stored.data, "the page's copy is the server's")
+  assert.equal(done.version, String(stored.version))
+  assert.equal(done.tag, stored.tag)
+  if (c.kind === 'copy.restore') {
+    assert.equal(sent.length, 0, 'going back to an earlier copy goes whole')
+    assert.deepEqual(stored.data, c.edit.doc)
+    return
+  }
+  if (c.whole) {
+    assert.equal(sent.length, 0, 'what changes cannot say goes whole')
+    assert.deepEqual(stored.data, applyEdit(copy.doc, c.edit).doc)
+    return
+  }
+  assert.equal(sent.length, 1)
+  const [body] = sent
+  assert.equal(Number(body.base), Number(phone.version))
+  assert.equal(body.tag, phone.tag)
+  // What the server stored is the copy the edit made: its changes applied to the copy it was made on.
+  const top = body.copyVersion === null ? [] : [{ top: { version: body.copyVersion } }]
+  assert.deepEqual(stored.data, applyChanges(copy.doc, [...body.changes, ...top]))
 }
 
 test('two devices changing one bill at once: each field changed stands, and both end with the server\'s copy', async () => {

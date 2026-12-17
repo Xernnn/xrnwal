@@ -176,7 +176,7 @@ registerEdit('import.rows', (doc, edit, ctx) => {
     const n = name || 'General'
     const key = n.toLowerCase()
     if (!ledgerBy.has(key)) {
-      const row = { id: newId(), name: n, cover: 0, currency: base, sort: 0 }
+      const row = { id: newId(), name: n, cover: 0, currency: base, sort: 0, archived: false }
       ledgers.push(row)
       ledgerBy.set(key, row)
     }

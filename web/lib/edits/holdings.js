@@ -96,11 +96,11 @@ registerEdit('holding.delete', (doc, edit) => {
 
 // ---- lots (LotEditScreen; Repository.saveLot and deleteLot) ----
 
-/** The ledger a lot's new bill goes in: the one Home shows, else the first (BillEditScreen's start). */
+/** The ledger a lot's new bill goes in: the one Home shows, else the first; one in use (BillEditScreen's start). */
 function ledgerFor(doc, wallet) {
   const active = settingsOf(doc).activeLedger
-  if (active !== undefined && active !== ALL_LEDGERS && wallet.ledgerById.has(active)) return active
-  const first = wallet.ledgers[0]?.id
+  if (active !== undefined && active !== ALL_LEDGERS && wallet.ledgerInUse(active)) return active
+  const first = wallet.ledgersInUse[0]?.id
   if (first === undefined) throw new EditProblem('ledger')
   return first
 }

@@ -30,13 +30,13 @@ export function counted(bill) {
 /**
  * The tax pack of financial year [year] (the year it starts in): {year, range, name, labels: [{kind,
  * bills: [{bill, counted}], total (its expenses')}], missing, income: [{categoryId, name, cents}], count}. Bills of
- * every ledger, expenses and incomes, on their own day.
+ * every ledger in use (docs/archived.md), expenses and incomes, on their own day.
  */
 export function taxPack(w, doc, year) {
   const range = fyRange(year, w.rules)
   const kinds = taxKindsOf(doc)
   const known = new Set(kinds.map(k => k.id))
-  const inYear = w.bills.filter(b => (b.type === EXPENSE || b.type === INCOME) && billDay(b) >= range.start && billDay(b) <= range.end)
+  const inYear = w.billsInUse.filter(b => (b.type === EXPENSE || b.type === INCOME) && billDay(b) >= range.start && billDay(b) <= range.end)
     .sort((a, b) => billDay(a) - billDay(b) || a.id - b.id)
   const labelled = inYear.filter(b => b.taxId !== null && known.has(b.taxId))
   const labels = kinds.map(kind => {
@@ -115,10 +115,10 @@ export function packCsv(pack, w, names = new Map()) {
   return writeCsv(rows)
 }
 
-/** The financial years a pack can be for: next year's, this one's and those back to the oldest bill's. */
+/** The financial years a pack can be for: next year's, this one's and those back to the oldest bill's in use. */
 export function packYears(w, today, fyOfDay) {
   const now = fyOfDay(today)
-  const oldest = w.bills.length ? fyOfDay(Math.min(...w.bills.map(billDay))) : now
+  const oldest = w.billsInUse.length ? fyOfDay(Math.min(...w.billsInUse.map(billDay))) : now
   const years = []
   for (let y = now + 1; y >= Math.min(oldest, now - 1); y--) years.push(y)
   return years

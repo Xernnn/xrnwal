@@ -116,12 +116,17 @@ function section(key, title, isSet, clear, ...body) {
     ...body)
 }
 
-/** Chips for [options] ([{id, label, lead}]) where several may be on: [key] is [u]'s query's list. */
-function listSection(u, key, title, options, attrs = () => ({})) {
+/**
+ * Chips for [options] ([{id, label, lead}]) where several may be on: [key] is [u]'s query's list.
+ * [later] are more, after the others under their own label ({label, options}).
+ */
+function listSection(u, key, title, options, attrs = () => ({}), later = null) {
   const q = u.query
   const chosen = q[key] ?? []
+  const chips = list => h('div', { class: 'filter-chips' }, list.map(o => chip(o.label, chosen.includes(o.id), () => change(u, { ...u.query, [key]: toggled(u.query[key] ?? [], o.id) }), o.lead, attrs(o))))
   return section(key, title, chosen.length > 0, () => change(u, { ...u.query, [key]: [] }),
-    h('div', { class: 'filter-chips' }, options.map(o => chip(o.label, chosen.includes(o.id), () => change(u, { ...u.query, [key]: toggled(u.query[key] ?? [], o.id) }), o.lead, attrs(o)))))
+    chips(options),
+    later?.options.length ? [h('h3', { class: 'filter-subtitle', text: later.label }), chips(later.options)] : null)
 }
 
 const typeSection = u => listSection(u, 'types', 'Bill type', BILL_TYPES.map(([id, label]) => ({ id, label })), o => ({ 'data-type': String(o.id) }))
@@ -129,7 +134,19 @@ const typeSection = u => listSection(u, 'types', 'Bill type', BILL_TYPES.map(([i
 const categorySection = u => listSection(u, 'categories', 'Category',
   categoryChoices(S.wallet).map(c => ({ id: c.id, label: c.name, lead: glyph(c.icon, 18) })), o => ({ 'data-category': String(o.id) }))
 
-const ledgerSection = u => listSection(u, 'ledgers', 'Ledger', S.wallet.ledgers.map(l => ({ id: l.id, label: l.name, lead: coverBubble(l, 20) })), o => ({ 'data-ledger': String(o.id) }))
+/**
+ * The ledgers in use, then the archived ones under "Archived": none chosen leaves those out, one
+ * chosen counts (docs/archived.md). Analysis, which never counts them ([u].inUseOnly), shows an
+ * archived one only while a saved view still has it chosen, so it can be taken off.
+ */
+const ledgerSection = u => {
+  const w = S.wallet
+  const option = l => ({ id: l.id, label: l.name, lead: coverBubble(l, 20) })
+  const chosen = u.query.ledgers ?? []
+  const archived = w.archivedLedgers.filter(l => !u.inUseOnly || chosen.includes(l.id))
+  return listSection(u, 'ledgers', 'Ledger', w.ledgersInUse.map(option), o => ({ 'data-ledger': String(o.id) }),
+    { label: 'Archived', options: archived.map(option) })
+}
 
 const accountSection = u => listSection(u, 'accounts', 'Account', S.wallet.accounts.map(a => ({ id: a.id, label: a.name.trim(), lead: accountBubble(a, 20) })), o => ({ 'data-account': String(o.id) }))
 

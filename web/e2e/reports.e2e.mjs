@@ -365,3 +365,49 @@ test('a narrow window has one column in the phone order', async () => {
   await page.call('Emulation.clearDeviceMetricsOverride')
   assert.deepEqual(page.errors, [])
 })
+
+// Last: it writes the copy, which the tests above check is never written.
+test('an archived ledger is left out until its chip, last under Archived, is picked', async () => {
+  const shown = async () => all('.report-totals .stat-value')
+  const figures = (w, bills) => [w.money(totals(bills).expense), w.money(totals(bills).income), w.money(totals(bills).income - totals(bills).expense)]
+  const stored = async (check, what) => {
+    for (const until = Date.now() + 10_000; !check(server.stored().data);) {
+      if (Date.now() > until) throw new Error(`timed out waiting for the copy: ${what}`)
+      await settle(50)
+    }
+  }
+  // Two of this month's expenses moved to Trip, which is then archived as its menu on My Ledgers does.
+  const moved = topBills(month().inPeriod, EXPENSE).slice(0, 2).map(b => b.id)
+  await page.eval(`import('./state.js').then(m => m.write({ kind: 'batch', edits: ${JSON.stringify(moved)}.map(id => ({ kind: 'update', id, changed: { ledgerId: 2 } })) }))`)
+  await stored(d => d.bills.filter(b => moved.includes(b.id)).every(b => b.ledgerId === 2), 'moved')
+  const before = month()
+  const trip = month({ tags: [], ledgers: [2], accounts: [] })
+  assert.deepEqual(trip.inPeriod.map(b => b.id).sort(), [...moved].sort())
+  await page.eval(`import('./state.js').then(m => m.write({ kind: 'ledger.archive', id: 2, archived: true }))`)
+  await stored(d => d.ledgers.find(l => l.id === 2).archived === true, 'archived')
+  await fresh()
+  const now = month()
+  assert.ok(now.w.archivedIds.has(2))
+  assert.deepEqual(now.inPeriod.map(b => b.id), before.inPeriod.filter(b => b.ledgerId !== 2).map(b => b.id))
+  assert.deepEqual(await shown(), figures(now.w, now.inPeriod))
+  // The sheet: the ledgers in use, then Trip under Archived.
+  await page.eval('document.querySelector(".main").scrollTop = 0')
+  await page.press('f')
+  await page.waitFor('document.querySelector(".filter-sheet")', 'the filter')
+  assert.deepEqual(await all('[data-group="ledgers"] .filter-group-sub'), ['Archived'])
+  assert.deepEqual(await page.eval(`[...document.querySelectorAll('[data-group="ledgers"] .filter-chip')].map(c => c.dataset.filter)`), ['ledgers-1', 'ledgers-2'])
+  assert.equal(await page.eval(`document.querySelector('[data-group="ledgers"] .filter-group-sub').nextElementSibling.contains(document.querySelector('[data-filter="ledgers-2"]'))`), true)
+  await page.click('[data-filter="ledgers-2"]')
+  await page.press('Enter')
+  // A lone ledger is the ledger chip's, which lists it last, under Archived, too.
+  await page.waitFor('document.querySelector(".ledger-pick .ledger-name").textContent === "Trip"', 'Trip')
+  assert.deepEqual(await shown(), figures(trip.w, trip.inPeriod))
+  await page.click('.ledger-pick')
+  await page.waitFor('document.querySelector(".ledger-list")', 'the ledgers')
+  assert.deepEqual(await all('.ledger-list .choice-head'), ['Archived'])
+  assert.deepEqual(await page.eval(`[...document.querySelectorAll('.ledger-list [data-ledger]')].map(c => c.dataset.ledger)`), ['0', '1', '2'])
+  await page.click('.ledger-list [data-ledger="0"]')
+  await page.waitFor('!document.querySelector(".filter-chips")', 'no chips')
+  assert.deepEqual(await shown(), figures(now.w, now.inPeriod))
+  assert.deepEqual(page.errors, [])
+})

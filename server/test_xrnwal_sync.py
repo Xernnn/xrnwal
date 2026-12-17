@@ -1167,6 +1167,26 @@ class OlderAppTest(ServerCase):
         self.assertEqual(status, 200)
         self.assertEqual(self.put({**document("Tea"), "version": 2}, headers["ETag"])[0], 200)
 
+    def test_a_version_4_app_can_not_put_its_copy_over_a_version_5_one(self):
+        """A 2.0 phone writes ledgers without `archived` (docs/archived.md), so once a ledger is
+        archived its whole copy would bring the ledger back into every figure: refused, as an app
+        from before version 4 is over a version 4 copy."""
+        newer = {**wallet(), "version": 5}
+        newer["ledgers"] = [{**newer["ledgers"][0], "archived": False}, {**newer["ledgers"][1], "archived": True}]
+        status, _, headers = self.put(newer, "*")
+        self.assertEqual(status, 200)
+        older = {**wallet(), "version": 4}
+        older["bills"] = older["bills"] + [bill(9, "Recorded by a rule", 1500, ledger=2)]
+        for base in (headers["ETag"], "*"):
+            status, body, _ = self.put(older, base)
+            self.assertEqual(status, 409, base)
+            self.assertIn(b"newer version of the app", body)
+        status, body, got = self.call("GET", "/state")
+        self.assertEqual(json.loads(body), newer)
+        self.assertEqual(got["ETag"], headers["ETag"])
+        # A version 5 app writes over it, archived or not.
+        self.assertEqual(self.put({**newer, "bills": []}, headers["ETag"])[0], 200)
+
 
 class ChangesTest(ServerCase):
     """Sync by changes: POST /changes, GET /changes, and whole copies turned into changes."""
@@ -1632,10 +1652,64 @@ class ChangesTest(ServerCase):
         self.assertEqual(200, status)
         self.assertIn({"top": {"version": 4}}, answer["applied"])
         self.assertEqual(4, self.copy()["version"])
-        self.post([{"table": "bills", "id": 1, "set": {"note": "from an older page"}}], 2, copyVersion=3)
+        # The page names no copyVersion for an edit that raises nothing, nor the server's own job.
+        self.assertEqual(200, self.post([{"table": "bills", "id": 1, "set": {"note": "from the page"}}], 2)[0])
         self.assertEqual(4, self.copy()["version"])
         _, heard, _ = self.listen(1)
         self.assertIn({"top": {"version": 4}}, [{k: c[k] for k in ("top",)} for c in heard["changes"] if "top" in c])
+
+    def test_an_older_app_can_not_send_changes_to_a_newer_copy(self):
+        """A copyVersion below the copy's, once that is version 4 or later, is an app older than the
+        copy: a 2.0 phone (copy version 4) over a version 5 copy, which reads every ledger as in use.
+        Its changes are refused whole, as its whole copy is (PUT /state), and wait on it."""
+        doc = {**wallet(), "version": 5}
+        doc["ledgers"] = [{**doc["ledgers"][0], "archived": False}, {**doc["ledgers"][1], "archived": True}]
+        tag = self.start(doc)
+        recorded = {"table": "bills", "id": 9, "set": bill(9, "Recorded by a rule", 1500, ledger=2), "new": True}
+        moved = {"table": "bills", "id": 1, "set": {"ledgerId": 2}}
+        for older in (4, 3, 0):
+            status, answer, _ = self.post([recorded, moved], 1, tag, copyVersion=older)
+            self.assertEqual((409, 1, tag), (status, answer["version"], answer["tag"]), older)
+            self.assertIn("newer version of the app", answer["error"])
+        self.assertEqual(doc, self.copy())
+        self.assertEqual(204, self.listen(1)[0], "nothing was logged")
+        # The copy's own version and the page's changes (no copyVersion) go in.
+        self.assertEqual(200, self.post([moved], 1, tag, copyVersion=5)[0])
+        self.assertEqual(200, self.post([{"table": "bills", "id": 4, "set": {"note": "from the page"}}], 2)[0])
+        self.assertEqual((2, "from the page", 5), (self.rows(self.copy(), "bills")[(1,)]["ledgerId"],
+                                                   self.rows(self.copy(), "bills")[(4,)]["note"], self.copy()["version"]))
+
+    def test_a_2_0_phone_still_sends_changes_to_a_version_4_copy(self):
+        tag = self.start({**wallet(), "version": 4})
+        status, answer, _ = self.post([{"table": "bills", "id": 1, "set": {"note": "from the phone"}}], 1, tag, copyVersion=4)
+        self.assertEqual(200, status, answer)
+        self.assertEqual(("from the phone", 4), (self.rows(self.copy(), "bills")[(1,)]["note"], self.copy()["version"]))
+
+    def test_a_ledgers_archived_field_survives_whole_copies_and_changes(self):
+        """`archived` on a ledger (copy version 5) is a field like any other here: kept by a whole
+        copy, set by a change and heard by the others, and kept by a change to the ledger's other
+        fields, which is all a device that doesn't touch it sends."""
+        doc = {**wallet(), "version": 5}
+        doc["ledgers"] = [{**doc["ledgers"][0], "archived": False}, {**doc["ledgers"][1], "archived": False}]
+        tag = self.start(doc)
+        self.assertEqual(doc["ledgers"], self.copy()["ledgers"])
+        status, answer, _ = self.post([{"table": "ledgers", "id": 2, "set": {"archived": True}}], 1, tag, copyVersion=5)
+        self.assertEqual(200, status, answer)
+        self.assertEqual([{"table": "ledgers", "id": 2, "set": {"archived": True}}], answer["applied"])
+        _, heard, _ = self.listen(1)
+        self.assertEqual([("ledgers", 2, {"archived": True})], [(c["table"], c["id"], c["set"]) for c in heard["changes"]])
+        self.post([{"table": "ledgers", "id": 2, "set": {"name": "Old trip", "cover": 3}}], 2)
+        self.assertEqual({"id": 2, "name": "Old trip", "cover": 3, "currency": "AUD", "sort": 1, "archived": True},
+                         self.rows(self.copy(), "ledgers")[(2,)])
+        # A whole copy keeps it, and one that unarchives the ledger is heard as that change.
+        whole = self.copy()
+        self.assertEqual(200, self.put(whole, '"3"')[0])
+        self.assertEqual(whole, self.copy())
+        whole["ledgers"][1]["archived"] = False
+        self.assertEqual(200, self.put(whole, '"4"')[0])
+        _, heard, _ = self.listen(4)
+        self.assertEqual([("ledgers", 2, {"archived": False})], [(c["table"], c["id"], c["set"]) for c in heard["changes"]])
+        self.assertEqual(whole, self.copy())
 
     def test_a_whole_copy_put_is_logged_as_the_changes_it_makes(self):
         self.start()

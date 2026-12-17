@@ -247,7 +247,7 @@ test('hidden, a page asks nothing; shown again, it catches up', async () => {
 // Last: the copy is read only from here on.
 test("a copy from a newer phone arriving while the pages are open makes them read only, and they keep up with it", async () => {
   const cur = server.stored()
-  await server.phonePut({ ...cur.data, version: 5 }, `"${cur.version}"`, cur.tag)
+  await server.phonePut({ ...cur.data, version: 6 }, `"${cur.version}"`, cur.tag)
   for (const p of [one, two]) {
     await p.waitFor('document.querySelector(".banner")?.textContent === "Read only: made by a newer app"', 'the banner', SOON)
     assert.equal(await p.eval('document.querySelector(".add-bill").disabled'), true)

@@ -131,7 +131,7 @@ function topBar(bills) {
   const f = u.filter
   // The ledger chip is the filter's ledgers: one names it, several are counted.
   const chosen = f.ledgers.length === 0 ? ALL_LEDGERS : f.ledgers.length === 1 ? f.ledgers[0] : -1
-  const chip = ledgerPicker(chosen, id => setFilter({ ...f, ledgers: id === ALL_LEDGERS ? [] : [id] }))
+  const chip = ledgerPicker(chosen, id => setFilter({ ...f, ledgers: id === ALL_LEDGERS ? [] : [id] }), { archived: true })
   if (chosen === -1) chip.querySelector('.ledger-name').textContent = `${f.ledgers.length} ledgers`
   return h('div', { class: 'topbar report-bar' },
     chip,
@@ -158,31 +158,34 @@ function filterChips() {
     h('button', { class: 'text-button filter-reset', type: 'button', text: 'Reset', on: { click: () => setFilter(NO_FILTER) } }))
 }
 
-/** The filter sheet (ReportFilterDialog): tags, ledgers and accounts, Reset and Confirm. */
+/**
+ * The filter sheet (ReportFilterDialog): tags, ledgers and accounts, Reset and Confirm. Archived
+ * ledgers' chips come after the others under "Archived": picked, they count (docs/archived.md).
+ */
 function filterSheet() {
   const w = S.wallet
   let draft = { ...ui().filter }
   const s = sheet({ title: 'Filter', size: 'medium', className: 'filter-sheet' })
-  const group = (title, key, options) => h('section', { class: 'filter-group' },
+  const chips = (key, options) => h('div', { class: 'filter-options' }, options.map(([id, name, lead]) => {
+    const on = draft[key].includes(id)
+    return h('button', {
+      class: `filter-chip option${on ? ' on' : ''}`,
+      type: 'button',
+      'aria-pressed': String(on),
+      'data-filter': `${key}-${id}`,
+      on: { click: ev => { draft = { ...draft, [key]: on ? draft[key].filter(x => x !== id) : [...draft[key], id] }; draw(ev.detail === 0) } }
+    }, lead, h('span', { text: name }))
+  }))
+  const group = (title, key, options, archived = []) => h('section', { class: 'filter-group', 'data-group': key },
     h('h3', { class: 'filter-group-title', text: title }),
-    options.length
-      ? h('div', { class: 'filter-options' }, options.map(([id, name, lead]) => {
-        const on = draft[key].includes(id)
-        return h('button', {
-          class: `filter-chip option${on ? ' on' : ''}`,
-          type: 'button',
-          'aria-pressed': String(on),
-          'data-filter': `${key}-${id}`,
-          on: { click: ev => { draft = { ...draft, [key]: on ? draft[key].filter(x => x !== id) : [...draft[key], id] }; draw(ev.detail === 0) } }
-        }, lead, h('span', { text: name }))
-      }))
-      : h('div', { class: 'muted', text: 'None yet' }))
+    options.length ? chips(key, options) : h('div', { class: 'muted', text: 'None yet' }),
+    archived.length ? [h('h4', { class: 'filter-group-sub', text: 'Archived' }), chips(key, archived)] : null)
   // A chip chosen from the keyboard keeps it; one clicked leaves Enter to Confirm.
   const draw = (keyboard = false) => {
     const focused = document.activeElement?.dataset?.filter
     s.setBody([
       group('Tags', 'tags', w.tags.map(t => [t.id, t.name, h('span', { class: 'tag-dot', style: { background: argb(t.color) } })])),
-      group('Ledgers', 'ledgers', w.ledgers.map(l => [l.id, l.name, coverBubble(l, 22)])),
+      group('Ledgers', 'ledgers', w.ledgersInUse.map(l => [l.id, l.name, coverBubble(l, 22)]), w.archivedLedgers.map(l => [l.id, l.name, coverBubble(l, 22)])),
       group('Accounts', 'accounts', w.accounts.map(a => [a.id, a.name.trim(), accountBubble(a, 22)]))
     ])
     if (focused && keyboard) s.body.querySelector(`[data-filter="${focused}"]`)?.focus()

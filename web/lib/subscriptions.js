@@ -217,16 +217,16 @@ export function dueNotice(s, today) {
 
 /**
  * The Subscriptions page's reading of wallet [w] (lib/wallet.js) and its copy [doc] on [today]: every
- * bill of every ledger, then subscriptionList's list less the tracked ones that have stopped, which
+ * bill of every ledger in use (docs/archived.md), then subscriptionList's list less the tracked ones that have stopped, which
  * are [ended]; [hidden] (those marked Not a subscription); and what the tracked ones cost by
  * subscriptionTotals: [perMonth], [perYear].
  */
 export function subscriptionsOf(w, doc, today) {
-  const bills = w.bills.map(b => ({ id: b.id, type: b.type, categoryId: b.categoryId, amountCents: b.amountCents, currency: b.currency, rate: b.rate, note: b.note, day: localDay(b.atMillis, b.offsetSeconds) }))
+  const bills = w.billsInUse.map(b => ({ id: b.id, type: b.type, categoryId: b.categoryId, amountCents: b.amountCents, currency: b.currency, rate: b.rate, note: b.note, day: localDay(b.atMillis, b.offsetSeconds) }))
   const found = findSubscriptions(bills, today)
   const decisions = Array.isArray(doc?.subscriptions) ? doc.subscriptions : []
   const hidden = found.filter(f => decisionOf(decisions, f.key)?.status === NOT_ONE)
-  const costs = w.bills.map(b => ({ type: b.type, categoryId: b.categoryId, note: b.note, recurringId: b.recurringId ?? null, day: localDay(b.atMillis, b.offsetSeconds), own: ownCents(b) }))
+  const costs = w.billsInUse.map(b => ({ type: b.type, categoryId: b.categoryId, note: b.note, recurringId: b.recurringId ?? null, day: localDay(b.atMillis, b.offsetSeconds), own: ownCents(b) }))
   const totals = subscriptionTotals(decisions, costs, today)
   const stopped = new Set(totals.ended)
   const shown = subscriptionList(found, decisions).list

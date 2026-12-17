@@ -120,7 +120,8 @@ export function openEditor(billId = null, { day = null, template = null, fill: g
     const from = again === null ? null : w.billById.get(again)
     if (from) {
       useTemplate(templateOf(from, w.tagIdsOf(from.id)))
-      if (w.ledgerById.has(from.ledgerId)) e.form.ledgerId = from.ledgerId
+      // Never an archived ledger: a new bill starts in one in use (docs/archived.md).
+      if (w.ledgerInUse(from.ledgerId)) e.form.ledgerId = from.ledgerId
     }
     fixCategory()
     e.sameTime = sameTimeFor(lastEntry, e.at, openedAt)
@@ -150,7 +151,7 @@ function fillWith(given) {
     if (a) f.currency = a.currency
   }
   if (Number.isSafeInteger(given.amountCents) && given.amountCents > 0) e.amount = centsText(given.amountCents)
-  if (!w.ledgerById.has(f.ledgerId)) f.ledgerId = w.newBillLedger(shownLedger())
+  if (!w.ledgerInUse(f.ledgerId)) f.ledgerId = w.newBillLedger(shownLedger())
 }
 
 /** Fills the page from template [t], as BillEditScreen's use() does: the date and photo stay the page's. */
@@ -996,17 +997,23 @@ function currencyPopover(anchor) {
   })), { className: 'list-pop', align: 'end', modal: true })
 }
 
-/** The bill's ledger (LedgerDialog without All ledgers), and New ledger. */
+/**
+ * The bill's ledger (LedgerDialog without All ledgers), and New ledger: the ledgers in use, and a saved
+ * bill's own archived one under "Archived", so it shows and the bill can be moved out (docs/archived.md).
+ */
 function ledgerPopover(anchor) {
   const e = S.editor
   const w = S.wallet
+  const choice = l => {
+    const on = l.id === e.form.ledgerId
+    return h('button', { class: `choice${on ? ' on' : ''}`, type: 'button', role: 'option', 'aria-selected': String(on), 'data-ledger': String(l.id),
+      on: { click: () => { p.close(); if (!on) { e.form.ledgerId = l.id; draw({ focus: 'ed-ledger' }) } } } },
+    coverBubble(l, 30), h('span', { class: 'choice-label', text: l.name }), on ? icon('check', 'icon small accent-text') : null)
+  }
+  const own = w.archivedLedgers.filter(l => l.id === e.original?.ledgerId)
   const p = popover(anchor, h('div', { class: 'choice-list ledger-list', role: 'listbox', 'aria-label': 'Ledger', on: { keydown: ev => arrowFocus(ev, p.el, '.choice') } },
-    w.ledgers.map(l => {
-      const on = l.id === e.form.ledgerId
-      return h('button', { class: `choice${on ? ' on' : ''}`, type: 'button', role: 'option', 'aria-selected': String(on), 'data-ledger': String(l.id),
-        on: { click: () => { p.close(); if (!on) { e.form.ledgerId = l.id; draw({ focus: 'ed-ledger' }) } } } },
-      coverBubble(l, 30), h('span', { class: 'choice-label', text: l.name }), on ? icon('check', 'icon small accent-text') : null)
-    }),
+    w.ledgersInUse.map(choice),
+    own.length ? [h('div', { class: 'choice-head', role: 'presentation', text: 'Archived' }), ...own.map(choice)] : null,
     h('button', { class: 'choice add-choice', type: 'button', on: { click: () => { p.close(); leaveFor('#/ledgers/new') } } }, h('span', { class: 'bubble add-bubble' }, icon('plus', 'icon small')), h('span', { class: 'choice-label', text: 'New ledger' }))),
   { className: 'list-pop', align: 'end', modal: true })
 }
