@@ -71,14 +71,14 @@ object TaxPack {
 
     /**
      * The pack of financial year [year] (the year it starts in). Every ledger's expenses and incomes on
-     * their own day. [readable] says whether a photo can be had for the zip: one that can't gets no
+     * their own day, but an archived ledger's (docs/archived.md). [readable] says whether a photo can be had for the zip: one that can't gets no
      * receipt name, though it still has a photo as far as [Pack.missing] goes.
      */
     fun build(s: Snapshot, year: Int, rules: PeriodRules, readable: (String) -> Boolean = { true }): Pack {
         val range = rules.fyRange(year)
         val kinds = s.taxKinds.sortedWith(compareBy({ it.sort }, { it.id }))
         val known = kinds.mapTo(HashSet()) { it.id }
-        val inYear = s.bills
+        val inYear = s.billsInUse
             .filter { (it.type == BillType.EXPENSE || it.type == BillType.INCOME) && it.date in range }
             .sortedWith(compareBy({ it.date }, { it.id }))
         val labelled = inYear.filter { it.taxId != null && it.taxId in known }

@@ -102,8 +102,9 @@ data class ReportFilter(
 ) {
     val active: Boolean get() = tags.isNotEmpty() || ledgers.isNotEmpty() || accounts.isNotEmpty()
 
+    /** With no ledger picked, every ledger's in use; with some, those, archived or not (docs/archived.md). */
     fun matches(bill: Bill, snapshot: Snapshot): Boolean =
-        (ledgers.isEmpty() || bill.ledgerId in ledgers) &&
+        (if (ledgers.isEmpty()) !snapshot.isArchived(bill.ledgerId) else bill.ledgerId in ledgers) &&
             (accounts.isEmpty() || bill.accountId in accounts || bill.toAccountId in accounts) &&
             (tags.isEmpty() || snapshot.tagIdsOf(bill.id).any { it in tags })
 }
@@ -614,7 +615,11 @@ private fun ReportFilterDialog(initial: ReportFilter, onDismiss: () -> Unit, onA
         Text("Filter", style = MaterialTheme.typography.titleMedium)
         Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState())) {
             ChipGroup("Tags", s.tags.map { it.id to it.name }, filter.tags) { filter = filter.copy(tags = it) }
-            ChipGroup("Ledgers", s.ledgers.map { it.id to it.name }, filter.ledgers) { filter = filter.copy(ledgers = it) }
+            ChipGroup("Ledgers", s.ledgersInUse.map { it.id to it.name }, filter.ledgers) { filter = filter.copy(ledgers = it) }
+            // Archived ledgers come last; picked, they count, so an old ledger can still be looked at.
+            if (s.archivedLedgers.isNotEmpty()) {
+                ChipGroup("Archived", s.ledgersArchived.map { it.id to it.name }, filter.ledgers) { filter = filter.copy(ledgers = it) }
+            }
             ChipGroup("Accounts", s.accounts.map { it.id to it.name.trim() }, filter.accounts) { filter = filter.copy(accounts = it) }
         }
         Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {

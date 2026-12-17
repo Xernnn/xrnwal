@@ -122,7 +122,7 @@ fun HomeScreen() {
     }
     if (pickLedger) {
         LedgerDialog(
-            ledgers = s.ledgers,
+            ledgers = s.ledgersInUse,
             selected = ledgerId,
             allowAll = true,
             onDismiss = { pickLedger = false },

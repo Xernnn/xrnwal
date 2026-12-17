@@ -174,6 +174,15 @@ object SyncTables {
                 t.record(t.keyOf("OLD"), "'$DELETED'") + "; END",
         )
     }
+
+    /**
+     * Drops every trigger [triggers] makes, for a database upgrade that adds a column to a synced
+     * table: the triggers made before it compare only the columns there were, and IF NOT EXISTS keeps
+     * them, so they are dropped and the database's opening makes them again with every column.
+     */
+    fun dropTriggers(): List<String> = all.flatMap { t ->
+        listOf("before_insert", "after_insert", "after_update", "after_delete").map { "DROP TRIGGER IF EXISTS `sync_${t.sql}_$it`" }
+    }
 }
 
 /** What the sync needs of the phone's database: SQL, a transaction at a time. Room's on the phone; a plain SQLite file in tests. */

@@ -73,7 +73,25 @@ data class Ledger(
     val cover: Int = 0,
     val currency: String = "AUD",
     val sort: Int = 0,
+    /**
+     * Kept for the record (docs/archived.md, copy version 5): its bills and recurring rules count
+     * nowhere outside its own page, and its rules record nothing. See [Snapshot.ledgersInUse].
+     */
+    val archived: Boolean = false,
 )
+
+/** The ledgers in use, in their order: all but the archived (docs/archived.md). */
+fun List<Ledger>.inUse(): List<Ledger> = filter { !it.archived }
+
+/**
+ * The steps each of [rules] has due by [now] and not yet recorded, for those that record any
+ * ([Recurring.due]). A rule in an archived ledger records none (docs/archived.md), as one in a ledger
+ * deleted doesn't: its ledger isn't among those in use of [ledgers].
+ */
+fun dueSteps(rules: List<Recurring>, ledgers: List<Ledger>, accounts: Set<Long>, now: LocalDateTime): List<Pair<Recurring, List<LocalDateTime>>> {
+    val recording = ledgers.inUse().mapTo(HashSet()) { it.id }
+    return rules.map { it to it.due(now, recording, accounts) }.filter { it.second.isNotEmpty() }
+}
 
 @Serializable
 @Entity
@@ -216,7 +234,8 @@ data class Recurring(
     /**
      * When the steps due by [now] and not yet recorded fall. None while the rule's ledger isn't among
      * [ledgers], as when it was deleted by an older build that kept its rules: bills recorded there
-     * would count in every total but show in no ledger. None either while an account it names isn't
+     * would count in every total but show in no ledger; or while it is archived ([dueSteps] passes only
+     * the ledgers in use), and the steps come due once it is in use again. None either while an account it names isn't
      * among [accounts] ([accountGone]): a transfer out of a deleted account went on adding money to the
      * other side that left nowhere. Choosing another account starts it again.
      */
