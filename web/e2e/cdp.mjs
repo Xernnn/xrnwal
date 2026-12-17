@@ -158,10 +158,18 @@ export async function launch({ width = 1094, height = 862, startTimeout = 30_000
       async scheme(dark) {
         await call('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: dark ? 'dark' : 'light' }] })
       },
-      async box(selector) {
-        const b = await page.eval(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return null; el.scrollIntoView({ block: 'nearest' }); const r = el.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height } })()`)
-        if (!b) throw new Error(`no ${selector}`)
-        return b
+      // Waits up to 5 s for the element, as a person waits for what they mean to click: the page
+      // draws some things (an Undo, a saved row) only once the server has answered, a moment after a
+      // test that watches the server sees the write, and on a slow machine that moment is long.
+      async box(selector, timeout = 5_000) {
+        const find = `(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return null; el.scrollIntoView({ block: 'nearest' }); const r = el.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height } })()`
+        const until = Date.now() + timeout
+        for (;;) {
+          const b = await page.eval(find)
+          if (b) return b
+          if (Date.now() > until) throw new Error(`no ${selector}`)
+          await new Promise(resolve => setTimeout(resolve, 50))
+        }
       },
       async mouse(x, y, { button = 'left', clicks = 1 } = {}) {
         await call('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y })

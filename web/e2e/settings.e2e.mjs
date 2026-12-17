@@ -123,7 +123,8 @@ test("a preference changed is stored as the phone's setting, and Home's figures 
   await page.click('.colour-sheet .swatch[aria-label="#6c9bef"]')
   await clickText('.colour-sheet .sheet-foot button', 'Confirm')
   await saved(doc => settingsOf(doc).expenseColor === 0xff6c9bef, 'the new colour')
-  assert.equal(await page.eval('getComputedStyle(document.documentElement).getPropertyValue("--expense").trim()'), argb(0xff6c9bef))
+  // The server stores it a moment before the page has its answer and draws it: waited for, not read at once.
+  await page.waitFor(`getComputedStyle(document.documentElement).getPropertyValue("--expense").trim() === ${JSON.stringify(argb(0xff6c9bef))}`, 'the new colour on the page')
   await page.click('[aria-label="Reset colors"]')
   await saved(doc => settingsOf(doc).expenseColor === 0xffff3b30 && settingsOf(doc).incomeArrowColor === 0xff00d639, 'colours reset')
 })
@@ -138,7 +139,7 @@ test("the look is this laptop's own; the accent is the wallet's", async () => {
   await page.waitFor('!document.documentElement.dataset.theme', 'the system look')
   await page.click('[data-accent="1"]')
   await saved(doc => settingsOf(doc).accent === 1, 'the accent')
-  assert.equal(await page.eval('getComputedStyle(document.documentElement).getPropertyValue("--accent").trim()'), '#4F9DFF')
+  await page.waitFor('getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() === "#4F9DFF"', 'the accent on the page')
   assert.equal(settingsOf(stored()).themeMode, phoneTheme, "the phone's own look is left alone")
 })
 
