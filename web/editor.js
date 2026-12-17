@@ -7,6 +7,8 @@
 // Split shares an expense or income out over categories, each part's amount typed (sums too) with
 // what is left to place; Share puts what people owe you of an expense you paid; and the account
 // picker has the people too: who paid an expense, or either side of a transfer.
+// A bill in another currency is saved at its day's rate (rates.js), which a click on the ≈ estimate
+// lets the owner type instead.
 // It sits over the page as a layer (components.js) and takes the keyboard while open: digits type
 // the amount, Enter saves, Ctrl+Enter saves and starts the next bill, Alt+1/2/3 switch the tabs.
 
@@ -19,7 +21,10 @@ import { canShare, canSplit, cleanParts, cleanShares, evenShares, leftToPlace, m
 import { browserOffset, localMinutes, shortDay, timeText, uses24Hour } from './lib/periods.js'
 import { TAG_COLORS } from './lib/seed.js'
 import { argb, billDay, billMinutes, CREDIT, EXPENSE, INCOME, PERSON, TRANSFER } from './lib/wallet.js'
+import { editorRate } from './lib/rates.js'
+import { parseRate, rateInput } from './lib/settings.js'
 import { coverBubble } from './parts.js'
+import { ensureDay, serverRateOn } from './rates.js'
 import { accountBubble, againToday, deleteWithUndo } from './rows.js'
 import { api, billStart, go, hooks, recorded, S, shown, shownLedger, today, write } from './state.js'
 import { bubble, glyph, h, icon, toast } from './ui.js'
@@ -90,6 +95,10 @@ export function openEditor(billId = null, { day = null, template = null, fill: g
     // The bill as stored, or as a swap of its accounts left it: saving keeps its rate and fixed amount where they still fit.
     basis: existing,
     swappedBasis: false,
+    // The day the basis is of: a saved bill keeps its own rate while on it (lib/rates.js's editorRate).
+    basisDay: existing ? billDay(existing) : null,
+    // A rate typed for this bill, {currency, rate}, which stays through a change of day.
+    typedRate: null,
     // Split: the parts ({categoryId, text}: the amount as typed, sums too) and the one the grid sets; null when not split.
     parts,
     partAt: parts ? 0 : null,
@@ -189,7 +198,7 @@ function draft(cents) {
     toAccountId: transfer ? f.toAccountId : null,
     amountCents: cents,
     currency: f.currency,
-    rate: e.basis && e.basis.currency === f.currency ? e.basis.rate : w.rate(f.currency),
+    rate: billRate(),
     feeCents: transfer ? f.feeCents : 0,
     note: f.note.trim(),
     photo: f.photo,
@@ -249,13 +258,33 @@ export function editorDirty() {
   if (e.busy || e.uploading) return true
   const form = currentForm()
   if (!e.existing) return e.amount !== '0' || form.note.trim() !== '' || form.tagIds.length > 0 || form.photo !== null || form.parts.length > 0 || form.shares.length > 0
-  return Object.keys(changes(plain(e.original), form)).length > 0 || moved(e)
+  return Object.keys(changes(plain(e.original), form)).length > 0 || moved(e) || billRate() !== e.existing.rate
 }
 
-/** The rate the bill will be saved at, for its ≈ estimate: its own while in its currency. */
+/**
+ * The rate the bill will be saved at (lib/rates.js's editorRate): one typed for it, its own while in
+ * its currency on its own day, else its day's from the server, else its own or the copy's.
+ */
+function billRate() {
+  const e = S.editor
+  const w = S.wallet
+  return editorRate({ currency: e.form.currency, day: e.at.day, base: w.base, typed: e.typedRate, basis: e.basis, basisDay: e.basisDay, serverRateOf: serverRateOn, copyRateOf: code => w.rate(code) })
+}
+
+/** The rate for the ≈ estimate: none for a currency the wallet has no rate for, unless the bill has its own. */
 const savedRate = () => {
   const e = S.editor
-  return e.basis && e.basis.currency === e.form.currency ? e.basis.rate : S.wallet.knownRate(e.form.currency)
+  const own = e.typedRate?.currency === e.form.currency || (e.basis && e.basis.currency === e.form.currency)
+  return own || S.wallet.knownRate(e.form.currency) !== null ? billRate() : null
+}
+
+/** The day's rate of the bill's currency, asked of the server when the page doesn't know it; the estimate follows. */
+function askDayRate() {
+  const e = S.editor
+  if (!e || e.form.currency === S.wallet.base) return
+  ensureDay(e.at.day, [e.form.currency]).then(known => {
+    if (known && S.editor === e) drawAmount()
+  })
 }
 
 // ---- what the page does -----------------------------------------------------------------------
@@ -554,12 +583,13 @@ function swapAccounts() {
     e.form.feeCents = turned.feeCents
   }
   e.basis = turned
+  e.basisDay = e.at.day
   e.swappedBasis = true
   draw({ focus: 'ed-swap' })
 }
 
 /** What a swapped basis carries into its edit: only what saving against it reads. */
-const basisOf = b => ({ type: b.type, currency: b.currency, rate: b.rate, accountId: b.accountId, toAccountId: b.toAccountId, amountCents: b.amountCents, toAmountCents: b.toAmountCents ?? null })
+const basisOf = (b, rate = b.rate) => ({ type: b.type, currency: b.currency, rate, accountId: b.accountId, toAccountId: b.toAccountId, amountCents: b.amountCents, toAmountCents: b.toAmountCents ?? null })
 
 async function saveEditor({ again = false } = {}) {
   const e = S.editor
@@ -588,9 +618,11 @@ async function saveEditor({ again = false } = {}) {
   }
   if (form.shares.some(([, c]) => !Number.isSafeInteger(c) || c < 0) || form.shares.reduce((sum, [, c]) => sum + c, 0) > form.amountCents) return toast(PROBLEMS.shares)
   form.when = moved(e) ? { ...e.at } : null
+  const rate = billRate()
   let edit
   if (e.existing) {
     const changed = changes(plain(e.original), form)
+    if (rate !== e.existing.rate) changed.rate = rate
     if (!Object.keys(changed).length) {
       closeEditor()
       if (again) openNext(form, e)
@@ -598,9 +630,9 @@ async function saveEditor({ again = false } = {}) {
     }
     edit = { kind: 'update', id: e.existing.id, changed }
   } else {
-    edit = { kind: 'add', form, at: e.openedAt }
+    edit = { kind: 'add', form: { ...form, rate }, at: e.openedAt }
   }
-  if (e.swappedBasis) edit = { kind: 'batch', edits: [edit, { kind: 'bill.basis', id: e.existing?.id ?? null, basis: basisOf(e.basis) }] }
+  if (e.swappedBasis) edit = { kind: 'batch', edits: [edit, { kind: 'bill.basis', id: e.existing?.id ?? null, basis: basisOf(e.basis, e.basis.currency === form.currency ? rate : e.basis.rate) }] }
   e.busy = true
   draw()
   const made = await write(edit)
@@ -913,6 +945,38 @@ function feePopover(anchor) {
   }
   const p = popover(anchor, h('div', { class: 'fee-pop' }, h('div', { class: 'tag-head', text: 'Fee' }),
     h('div', { class: 'fee-row' }, h('span', { class: 'fee-code', text: e.form.currency }), input, h('button', { class: 'solid', type: 'button', text: 'OK', on: { click: ok } }))), { className: 'fee-popover', modal: true })
+  requestAnimationFrame(() => { input.focus(); input.select() })
+}
+
+/**
+ * "1 USD in AUD": the rate this bill is saved at, typed (a comma is a point), as the Currencies page
+ * takes one. It stays with the bill through a change of day; Day's rate gives the bill its day's again.
+ */
+function ratePopover(anchor) {
+  const e = S.editor
+  const w = S.wallet
+  const code = e.form.currency
+  if (code === w.base) return
+  const title = `1 ${code} in ${w.base}`
+  const problem = h('div', { class: 'field-problem', role: 'alert' })
+  const input = h('input', { class: 'field-input bill-rate-input', type: 'text', inputmode: 'decimal', 'aria-label': title, value: rateInput(billRate()), maxlength: '24',
+    on: { keydown: ev => { if (ev.key === 'Enter' && !ev.isComposing) { ev.preventDefault(); ev.stopPropagation(); ok() } } } })
+  const ok = () => {
+    const rate = parseRate(input.value)
+    if (rate === null) {
+      problem.textContent = 'Please enter a rate'
+      return input.focus()
+    }
+    if (rate !== billRate()) e.typedRate = { currency: code, rate }
+    p.close()
+    draw({ focus: 'ed-rate' })
+  }
+  const typed = e.typedRate?.currency === code
+  const p = popover(anchor, h('div', { class: 'fee-pop rate-pop' }, h('div', { class: 'tag-head', text: title }),
+    h('div', { class: 'fee-row' }, input, h('span', { class: 'fee-code', text: w.base }), h('button', { class: 'solid', type: 'button', text: 'OK', on: { click: ok } })),
+    problem,
+    typed ? h('button', { class: 'text-button day-rate', type: 'button', text: "Day's rate", on: { click: () => { e.typedRate = null; p.close(); draw({ focus: 'ed-rate' }) } } }) : null),
+  { className: 'fee-popover', modal: true, align: 'end' })
   requestAnimationFrame(() => { input.focus(); input.select() })
 }
 
@@ -1269,7 +1333,7 @@ function amountBox() {
     file, photo, h('span', { class: 'note-line' }), icon('edit', 'icon tiny muted note-pen'), note,
     h('div', { class: 'amount-side' },
       h('div', { class: 'amount-text', 'aria-label': 'Amount', role: 'status' }),
-      h('div', { class: 'amount-sub' }, h('span', { class: 'estimate' }),
+      h('div', { class: 'amount-sub' }, h('button', { class: 'estimate', type: 'button', hidden: true, title: 'Rate', 'data-focus': 'ed-rate', on: { click: ev => ratePopover(ev.currentTarget) } }),
         h('button', { class: 'currency-button', type: 'button', 'aria-haspopup': 'listbox', 'aria-label': `Currency: ${form.currency}`, title: 'Currency', 'data-focus': 'ed-currency', text: form.currency,
           on: { click: ev => currencyPopover(ev.currentTarget) } }))))
 }
@@ -1437,6 +1501,7 @@ function draw({ focus = null, select = false } = {}) {
   }
   veil.replaceChildren(sheetEl)
   drawAmount()
+  askDayRate()
   for (const [k, top, left] of scrolls) {
     const el = sheetEl.querySelector(`[data-scroll="${k}"]`)
     if (el) {
@@ -1475,7 +1540,10 @@ function drawAmount() {
     return text.scrollWidth <= text.clientWidth + 0.5
   })
   const estimate = baseEstimate(e.amount, e.form.currency, w.base, savedRate())
-  box.querySelector('.estimate').textContent = estimate === null ? '' : `≈ ${w.money(estimate)}`
+  const shownEstimate = box.querySelector('.estimate')
+  shownEstimate.textContent = estimate === null ? '' : `≈ ${w.money(estimate)}`
+  shownEstimate.hidden = estimate === null
+  shownEstimate.setAttribute('aria-label', estimate === null ? 'Rate' : `≈ ${w.money(estimate)}, rate ${rateInput(billRate())} ${w.base}`)
   const ok = document.querySelector('.editor .key-ok')
   if (ok) {
     ok.textContent = hasPendingSum(e.amount) ? '=' : '✓'
