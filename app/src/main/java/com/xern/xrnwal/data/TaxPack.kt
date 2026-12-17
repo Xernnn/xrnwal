@@ -55,15 +55,11 @@ object TaxPack {
     }
 
     /**
-     * What a labelled bill counts for: an expense, what it cost less what people owe for it (its shares,
-     * only when it wasn't paid from a person); an income, its whole amount taken off.
+     * What a labelled bill counts for, in the base currency: an expense its whole amount, an income its
+     * whole amount taken off. The bill as it is recorded: its parts and shares don't change it.
      */
-    fun counted(bill: Bill, sharedCents: Long, paidByPerson: Boolean): Long =
-        if (bill.type == BillType.INCOME) {
-            -toBase(bill.amountCents, bill.rate)
-        } else {
-            toBase(bill.amountCents - if (paidByPerson) 0 else sharedCents, bill.rate)
-        }
+    fun counted(bill: Bill): Long =
+        if (bill.type == BillType.INCOME) -toBase(bill.amountCents, bill.rate) else toBase(bill.amountCents, bill.rate)
 
     /** "xrnwal-tax-2026-27", or "xrnwal-tax-2026" when the year starts in January. */
     fun fileName(label: String): String = "xrnwal-tax-" + label.removePrefix("FY ").replace('–', '-')
@@ -77,9 +73,6 @@ object TaxPack {
         val range = rules.fyRange(year)
         val kinds = s.taxKinds.sortedWith(compareBy({ it.sort }, { it.id }))
         val known = kinds.mapTo(HashSet()) { it.id }
-        val persons = (s.people + s.accounts).filter { it.kind == AccountKind.PERSON }.mapTo(HashSet()) { it.id }
-        val shares = HashMap<Long, Long>()
-        s.billShares.forEach { shares[it.billId] = (shares[it.billId] ?: 0L) + it.amountCents }
         val inYear = s.bills
             .filter { (it.type == BillType.EXPENSE || it.type == BillType.INCOME) && it.date in range }
             .sortedWith(compareBy({ it.date }, { it.id }))
@@ -92,8 +85,7 @@ object TaxPack {
             Label(
                 kind,
                 bills.map { bill ->
-                    val counts = counted(bill, shares[bill.id] ?: 0L, bill.accountId != null && bill.accountId in persons)
-                    Line(bill, counts, receiptName(s, bill, readable, taken))
+                    Line(bill, counted(bill), receiptName(s, bill, readable, taken))
                 },
             )
         }

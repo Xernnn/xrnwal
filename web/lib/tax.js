@@ -19,15 +19,12 @@ export function taxKindsOf(doc) {
 export const taxKindOf = (doc, id) => (id === null || id === undefined ? null : taxKindsOf(doc).find(t => t.id === id) ?? null)
 
 /**
- * What a labelled bill counts for: an expense your own part, what it cost less what people owe for
- * it (docs/cases/allocation.json's ownBase: shares count only on one paid from your own account),
- * an income its whole amount, taken off. In the base currency.
+ * What a labelled bill counts for, in the base currency: an expense its whole amount, an income its
+ * whole amount taken off. The bill as it is recorded: its parts and shares don't change it.
  */
-export function counted(bill, sharesOf, isPerson) {
-  if (bill.type === INCOME) return -toBase(bill.amountCents, bill.rate ?? 1)
-  const paidByPerson = bill.accountId !== null && bill.accountId !== undefined && isPerson(bill.accountId)
-  const shared = paidByPerson ? 0 : sharesOf(bill.id)
-  return toBase(bill.amountCents - shared, bill.rate ?? 1)
+export function counted(bill) {
+  const cents = toBase(bill.amountCents, bill.rate ?? 1)
+  return bill.type === INCOME ? -cents : cents
 }
 
 /**
@@ -39,15 +36,11 @@ export function taxPack(w, doc, year) {
   const range = fyRange(year, w.rules)
   const kinds = taxKindsOf(doc)
   const known = new Set(kinds.map(k => k.id))
-  const persons = new Set((Array.isArray(doc?.accounts) ? doc.accounts : []).filter(a => a.kind === 2).map(a => a.id))
-  const shares = new Map()
-  for (const s of Array.isArray(doc?.billShares) ? doc.billShares : []) shares.set(s.billId, (shares.get(s.billId) ?? 0) + s.amountCents)
   const inYear = w.bills.filter(b => (b.type === EXPENSE || b.type === INCOME) && billDay(b) >= range.start && billDay(b) <= range.end)
     .sort((a, b) => billDay(a) - billDay(b) || a.id - b.id)
   const labelled = inYear.filter(b => b.taxId !== null && known.has(b.taxId))
-  const count = b => counted(b, id => shares.get(id) ?? 0, id => persons.has(id))
   const labels = kinds.map(kind => {
-    const bills = labelled.filter(b => b.taxId === kind.id).map(bill => ({ bill, counted: count(bill) }))
+    const bills = labelled.filter(b => b.taxId === kind.id).map(bill => ({ bill, counted: counted(bill) }))
     return { kind, bills, total: bills.reduce((s, x) => s + x.counted, 0) }
   }).filter(l => l.bills.length)
   const byCategory = new Map()

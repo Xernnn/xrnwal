@@ -70,6 +70,13 @@ test('the pack counts each label in its order, leaves out transfers, other years
   const before = taxPack(w, doc, CASE.input.year - 1)
   assert.deepEqual(before.labels.map(l => l.bills.map(x => x.bill.id)), [[1]])
   assert.equal(before.name, 'FY 2024–25')
+  // A shared bill counts whole: the pack is the bills as recorded.
+  const shared = CASE.input.billShares.map(x => x.billId).filter(id => ids.includes(id))
+  assert.ok(shared.length > 0)
+  for (const id of shared) {
+    const line = pack.labels.flatMap(l => l.bills).find(x => x.bill.id === id)
+    assert.equal(line.counted, Math.round(line.bill.amountCents * line.bill.rate))
+  }
 })
 
 test('a calendar financial year names its files by the year alone', () => {

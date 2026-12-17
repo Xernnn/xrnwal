@@ -3,7 +3,7 @@
     "The tax pack of a financial year (docs/next.md part 4): the same on the phone and the laptop page, checked against this case.",
     "A bill: {id, type, day, categoryId, accountId, amountCents, currency, rate, note, photo, taxId}; day is its own local day. settings give the base currency and fyStartMonth; year is the year the financial year starts in.",
     "Counted: expenses (type 0) and incomes (type 1) whose day is in the financial year (fyRange) and whose taxId names a tax label; transfers never; every ledger.",
-    "counted(bill): an expense is round((amountCents - the sum of its billShares) * rate), half away from zero, the shares only when the bill was not paid from a person (an account of kind 2); an income is -round(amountCents * rate). In the base currency.",
+    "counted(bill): the bill as recorded, its parts and shares (billShares) making no difference: an expense is round(amountCents * rate), half away from zero; an income is -round(amountCents * rate). In the base currency.",
     "labels: the tax labels by sort then id, only those with bills; each one's bills by day then id, and total, the sum of counted.",
     "missing: the labelled bills whose photo is null or empty.",
     "income: every income in the year, labelled or not, round(amountCents * rate) summed under its category's top-level category (\"Uncategorised\" for none); by cents, largest first, then name.",
@@ -366,12 +366,12 @@
         ],
         "counted": [
           18900,
-          3000,
+          9000,
           1875,
           1875,
           -18900
         ],
-        "total": 6750
+        "total": 12750
       },
       {
         "name": "Donations",
@@ -431,6 +431,6 @@
         "2026-03-11 25.00 Shelter.png"
       ]
     ],
-    "csv": "﻿Kind,Label,Date,Category,Note,Amount,Currency,Counted,Receipt\r\nBill,Study,2025-12-24,Food,\"Textbooks/stationery for the semester, from the campus shop at the north gate\",40.00,AUD,40.00,\"2025-12-24 40.00 Textbooks stationery for the semester, from the campus shop.jpg\"\r\nBill,Study,2026-01-10,Education,Book,10.00,AUD,10.00,\r\nBill,Study,2026-02-01,Education,,349.00,AUD,349.00,2026-02-01 349.00 Education.webp\r\nTotal,Study,,,,,,399.00,\r\nBill,Work,2025-07-01,Transport,Train to conference,189.00,AUD,189.00,2025-07-01 189.00 Train to conference.jpg\r\nBill,Work,2025-09-15,Food,Client dinner,90.00,AUD,30.00,2025-09-15 90.00 Client dinner.png\r\nBill,Work,2025-09-15,Transport,Train to conference,12.50,USD,18.75,2025-09-15 12.50 Train to conference.jpg\r\nBill,Work,2025-09-15,Transport,Train to conference,12.50,USD,18.75,2025-09-15 12.50 Train to conference (2).jpg\r\nBill,Work,2026-04-01,Salary,Reimbursement,189.00,AUD,-189.00,\r\nTotal,Work,,,,,,67.50,\r\nBill,Donations,2026-03-10,Charity,\"Food bank: \"\"winter\"\" appeal\",50.00,AUD,50.00,\r\nBill,Donations,2026-03-11,Charity,Shelter,25.00,AUD,25.00,2026-03-11 25.00 Shelter.png\r\nTotal,Donations,,,,,,75.00,\r\nIncome,,,Salary,,,,5389.00,\r\nIncome,,,Uncategorised,,,,50.00,\r\nIncome,,,Interest,,,,12.34,\r\n"
+    "csv": "﻿Kind,Label,Date,Category,Note,Amount,Currency,Counted,Receipt\r\nBill,Study,2025-12-24,Food,\"Textbooks/stationery for the semester, from the campus shop at the north gate\",40.00,AUD,40.00,\"2025-12-24 40.00 Textbooks stationery for the semester, from the campus shop.jpg\"\r\nBill,Study,2026-01-10,Education,Book,10.00,AUD,10.00,\r\nBill,Study,2026-02-01,Education,,349.00,AUD,349.00,2026-02-01 349.00 Education.webp\r\nTotal,Study,,,,,,399.00,\r\nBill,Work,2025-07-01,Transport,Train to conference,189.00,AUD,189.00,2025-07-01 189.00 Train to conference.jpg\r\nBill,Work,2025-09-15,Food,Client dinner,90.00,AUD,90.00,2025-09-15 90.00 Client dinner.png\r\nBill,Work,2025-09-15,Transport,Train to conference,12.50,USD,18.75,2025-09-15 12.50 Train to conference.jpg\r\nBill,Work,2025-09-15,Transport,Train to conference,12.50,USD,18.75,2025-09-15 12.50 Train to conference (2).jpg\r\nBill,Work,2026-04-01,Salary,Reimbursement,189.00,AUD,-189.00,\r\nTotal,Work,,,,,,127.50,\r\nBill,Donations,2026-03-10,Charity,\"Food bank: \"\"winter\"\" appeal\",50.00,AUD,50.00,\r\nBill,Donations,2026-03-11,Charity,Shelter,25.00,AUD,25.00,2026-03-11 25.00 Shelter.png\r\nTotal,Donations,,,,,,75.00,\r\nIncome,,,Salary,,,,5389.00,\r\nIncome,,,Uncategorised,,,,50.00,\r\nIncome,,,Interest,,,,12.34,\r\n"
   }
 }
