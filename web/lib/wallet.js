@@ -148,6 +148,11 @@ export class Wallet {
     this.reminders = [...list('reminders')].sort((a, b) => a.id - b.id)
     this.templates = [...list('templates')].sort(bySortThenId)
     this.shops = list('shops')
+    // Holdings with their lots, values and prices (docs/next.md part 6), read by lib/holdings.js.
+    this.holdings = [...list('holdings')].map(x => ({ kind: 0, symbol: '', currency: 'AUD', includeInTotal: true, archived: false, sort: 0, note: '', ...x })).sort(bySortThenId)
+    this.lots = [...list('lots')]
+    this.valuations = [...list('valuations')]
+    this.prices = [...list('prices')]
     this.base = this.settings.baseCurrency
     this.rules = periodRules(this.settings)
     this.format = moneyFormat(this.settings.separators, this.settings.decimals)
