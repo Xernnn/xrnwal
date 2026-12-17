@@ -3,12 +3,14 @@ package com.xern.xrnwal
 import android.content.SharedPreferences
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import com.xern.xrnwal.data.BillType
 import com.xern.xrnwal.data.Settings
 import com.xern.xrnwal.data.SettingsStore
 import com.xern.xrnwal.data.Stats
 import com.xern.xrnwal.ui.CategoryColours
 import com.xern.xrnwal.ui.categoryColoursDark
 import com.xern.xrnwal.ui.categoryColoursLight
+import com.xern.xrnwal.ui.filterRoute
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -133,5 +135,15 @@ class ReportsTest {
                 assertTrue(labelled.size <= room)
             }
         }
+    }
+
+    @Test
+    fun aRankedCategoryOpensTheFilterWithItsTypeAsANumber() {
+        val route = filterRoute(4, LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 31), BillType.INCOME)
+        assertEquals("filter?category=4&start=20788&end=20818&type=1", route)
+        // Every value is a number, as the Filter's route in App.kt reads them; "$view.rankType" once
+        // put the holder's name there, which matched no route.
+        val values = route.substringAfter('?').split('&').map { it.substringAfter('=') }
+        assertTrue(values.all { it.toLongOrNull() != null })
     }
 }

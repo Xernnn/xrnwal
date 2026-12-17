@@ -129,6 +129,13 @@ private class ReportView {
     var expanded by mutableStateOf(false)
 }
 
+/**
+ * The Filter page showing the bills of a ranked category: [categoryId] (0 for bills with none), from
+ * [start] to [end], of [type]. The Filter's route in App.kt reads each as a number.
+ */
+internal fun filterRoute(categoryId: Long, start: LocalDate, end: LocalDate, type: Int): String =
+    "filter?category=$categoryId&start=${start.toEpochDay()}&end=${end.toEpochDay()}&type=$type"
+
 @Composable
 fun ReportsScreen() {
     val s = snap()
@@ -263,11 +270,7 @@ private fun ReportPage(period: Period, bills: List<Bill>, view: ReportView, with
                     val shown = if (view.expanded) ranks else ranks.take(5)
                     shown.forEachIndexed { index, rank ->
                         RankRow(index, rank, view.rankType) {
-                            val id = rank.category?.id ?: 0
-                            nav.navigate(
-                                "filter?category=$id&start=${range.start.toEpochDay()}" +
-                                    "&end=${range.endInclusive.toEpochDay()}&type=$view.rankType",
-                            )
+                            nav.navigate(filterRoute(rank.category?.id ?: 0, range.start, range.endInclusive, view.rankType))
                         }
                     }
                     if (ranks.size > 5) {
