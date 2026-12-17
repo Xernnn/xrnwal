@@ -228,8 +228,8 @@ class CopyVersion4Test {
         val s = Snapshot(accounts = all.ownAccounts(), people = all.personAccounts(), bills = listOf(bill))
         assertEquals(listOf(everyday), s.accounts)
         assertFalse(101L in s.accountById)
-        // Net assets are what they were before people: Sam's 30.00 counts nowhere yet.
-        assertEquals(Snapshot(accounts = listOf(everyday), bills = listOf(bill)).netAssets(), s.netAssets())
-        assertEquals(41_000, s.netAssets().net)
+        // Net assets count people (docs/next.md part 3): Sam's 30.00 is owed to you, an asset.
+        assertEquals(Snapshot(accounts = listOf(everyday), bills = listOf(bill)).netAssets().assets + 3_000, s.netAssets().assets)
+        assertEquals(44_000, s.netAssets().net)
     }
 }

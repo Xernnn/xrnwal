@@ -142,7 +142,7 @@ fun LedgerDetailScreen(id: Long) {
         return
     }
     val bills = remember(s, id) { s.bills.filter { it.ledgerId == id } }
-    val totals = remember(bills) { bills.totals() }
+    val totals = remember(bills, s.allocations) { bills.totals(s.allocations) }
     Page(
         ledger.name,
         actions = {

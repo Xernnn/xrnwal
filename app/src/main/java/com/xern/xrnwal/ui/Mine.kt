@@ -73,7 +73,7 @@ fun MineScreen() {
     val repo = LocalRepo.current
     val sync = syncManager()
     val scope = rememberCoroutineScope()
-    val totals = remember(s) { s.bills.totals() }
+    val totals = remember(s) { s.bills.totals(s.allocations) }
     val records = remember(s) { s.bills.count { it.type != BillType.TRANSFER } }
     var editName by remember { mutableStateOf(false) }
     var editAvatar by remember { mutableStateOf(false) }

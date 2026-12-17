@@ -25,7 +25,8 @@ const floorDiv = (a, b) => {
  * and [shares] ([[personAccountId, cents]]), as it counts: {byCategory, people, own, ownBase}.
  *
  * - Only expenses and incomes count; a transfer gives nothing.
- * - No parts is one part, the bill's own category with the whole amount.
+ * - No parts is one part, the bill's own category with the whole amount; so are parts that can't be
+ *   trusted (trustedParts): the totals stay right where the split can't be.
  * - Shares count only on an expense paid from one of your own accounts: own = amount - shares, in
  *   the bill's currency; ownBase = round(own * rate), once.
  * - ownBase is shared out over the parts in proportion: each takes floor(ownBase * part / amount),
@@ -45,7 +46,7 @@ export function allocate(bill, parts = [], shares = [], isPerson = () => false) 
   const own = amount - counted.reduce((s, [, cents]) => s + cents, 0)
   const ownBase = toBase(own, rate)
 
-  const list = parts.length ? parts : [[bill.categoryId ?? null, amount]]
+  const list = trustedParts(parts, amount) ?? [[bill.categoryId ?? null, amount]]
   let byCategory
   if (amount === 0) {
     byCategory = list.map(([id]) => [id, 0])
@@ -73,6 +74,25 @@ export function allocate(bill, parts = [], shares = [], isPerson = () => false) 
   for (const [id, cents] of counted) add(id, toBase(cents, rate))
   if (paidByPerson) add(bill.accountId, -toBase(amount, rate))
   return { byCategory, people: [...people].sort((a, b) => a[0] - b[0]), own, ownBase }
+}
+
+/**
+ * [parts] with the same category merged, or null when they can't be trusted to share out [amount]: none
+ * at all, a part that isn't a whole number of cents or is below 0, parts that don't add up to the bill,
+ * or a bill of nothing or less. The bill then counts whole in its own category, as xrnhub's
+ * allocation.py counts a copy damaged on the way, so the totals stay right where the split can't be.
+ */
+function trustedParts(parts, amount) {
+  if (!parts.length || !(amount > 0)) return null
+  const merged = new Map()
+  let sum = 0
+  for (const [id, cents] of parts) {
+    if (!Number.isSafeInteger(cents) || cents < 0) return null
+    const key = id ?? null
+    merged.set(key, (merged.get(key) ?? 0) + cents)
+    sum += cents
+  }
+  return sum === amount ? [...merged] : null
 }
 
 /** null (no category) before every id, then ids in order. */

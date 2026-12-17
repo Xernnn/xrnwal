@@ -4,6 +4,9 @@
 // in the budget, note recommendations, a photo, the note, the amount with its ≈ base estimate and the
 // currency, the time with the other bills' times of the day, and the keypad with + − × ÷ and the date.
 // Editing a bill adds Add again today and Delete, each with Undo; Save as template is always there.
+// Split shares an expense or income out over categories, each part's amount typed (sums too) with
+// what is left to place; Share puts what people owe you of an expense you paid; and the account
+// picker has the people too: who paid an expense, or either side of a transfer.
 // It sits over the page as a layer (components.js) and takes the keyboard while open: digits type
 // the amount, Enter saves, Ctrl+Enter saves and starts the next bill, Alt+1/2/3 switch the tabs.
 
@@ -12,9 +15,10 @@ import { problemText, SignedOut } from './lib/api.js'
 import { amountOf, changes, formOf, PROBLEMS } from './lib/doc.js'
 import { baseEstimate, fill, fittingSize, minuteStops, newTagColour, noteSuggestions, photoFileName, photoSize, sameTimeFor, stepMinute, swapped, templateLabel, templateOf, timesOn, typedMinutes } from './lib/editor.js'
 import { backspace, centsText, currencyName, display, evaluate, flag, hasPendingSum, keypadText, parseMoney, press, sumCents, wholeUnits } from './lib/money.js'
+import { canShare, canSplit, cleanParts, cleanShares, evenShares, leftToPlace, mainCategory, owesLabel } from './lib/splits.js'
 import { browserOffset, localMinutes, shortDay, timeText, uses24Hour } from './lib/periods.js'
 import { TAG_COLORS } from './lib/seed.js'
-import { argb, billDay, billMinutes, CREDIT, EXPENSE, INCOME, TRANSFER } from './lib/wallet.js'
+import { argb, billDay, billMinutes, CREDIT, EXPENSE, INCOME, PERSON, TRANSFER } from './lib/wallet.js'
 import { coverBubble } from './parts.js'
 import { accountBubble, againToday, deleteWithUndo } from './rows.js'
 import { api, billStart, go, hooks, recorded, S, shown, shownLedger, today, write } from './state.js'
@@ -49,8 +53,12 @@ export function openEditor(billId = null, { day = null, template = null, fill: g
   if (billId !== null && !existing) return
   const openedAt = Date.now()
   let form
+  let parts = null
+  let shares = []
   if (existing) {
     form = formOf(w, existing)
+    if (form.parts.length > 1) parts = form.parts.map(([categoryId, cents]) => ({ categoryId, text: centsText(cents) }))
+    shares = form.shares.map(([personId, cents]) => ({ personId, text: centsText(cents) }))
   } else {
     const start = billStart()
     form = {
@@ -82,6 +90,11 @@ export function openEditor(billId = null, { day = null, template = null, fill: g
     // The bill as stored, or as a swap of its accounts left it: saving keeps its rate and fixed amount where they still fit.
     basis: existing,
     swappedBasis: false,
+    // Split: the parts ({categoryId, text}: the amount as typed, sums too) and the one the grid sets; null when not split.
+    parts,
+    partAt: parts ? 0 : null,
+    // Share: what each person owes of it ({personId, text}).
+    shares,
     sameTime: null,
     timeBefore: null,
     busy: false,
@@ -123,7 +136,7 @@ function fillWith(given) {
   for (const k of ['type', 'categoryId', 'accountId', 'toAccountId', 'currency', 'feeCents', 'note', 'inBudget', 'ledgerId']) if (k in given) f[k] = given[k]
   if (Array.isArray(given.tagIds)) f.tagIds = given.tagIds.filter(id => w.tagById.has(id))
   if ('accountId' in given && !('currency' in given)) {
-    const a = w.accountById.get(given.accountId)
+    const a = w.accountOrPerson(given.accountId)
     if (a) f.currency = a.currency
   }
   if (Number.isSafeInteger(given.amountCents) && given.amountCents > 0) e.amount = centsText(given.amountCents)
@@ -147,6 +160,9 @@ function useTemplate(t) {
   f.tagIds = page.tagIds
   e.basis = null
   e.swappedBasis = false
+  e.parts = null
+  e.partAt = null
+  e.shares = []
   fixCategory()
 }
 
@@ -185,16 +201,44 @@ function draft(cents) {
   return bill
 }
 
-/** A form as saving reads it: a transfer has no category, the others no second account and no fee. */
+/**
+ * A form as saving reads it: a transfer has no category, parts or shares, the others no second
+ * account and no fee.
+ */
 function plain(form) {
   const transfer = form.type === TRANSFER
-  return { ...form, categoryId: transfer ? null : form.categoryId, toAccountId: transfer ? form.toAccountId : null, feeCents: transfer ? form.feeCents : 0, tagIds: [...form.tagIds] }
+  return {
+    ...form,
+    categoryId: transfer ? null : form.categoryId,
+    toAccountId: transfer ? form.toAccountId : null,
+    feeCents: transfer ? form.feeCents : 0,
+    tagIds: [...form.tagIds],
+    parts: transfer ? [] : (form.parts ?? []).map(p => [...p]),
+    shares: transfer ? [] : (form.shares ?? []).map(p => [...p])
+  }
 }
 
-/** The editor's fields as a bill's: what Save would record. */
+/** A part's or share's typed amount in cents: NaN for a sum that can't be worked out. */
+const typedCents = text => sumCents(text) ?? NaN
+
+/**
+ * The editor's fields as a bill's: what Save would record. Parts of 0 go, the same category together;
+ * one left is a plain bill of its category, two or more give the bill the largest's. Shares only on
+ * an expense paid from your own account.
+ */
 function currentForm() {
   const e = S.editor
-  return plain({ ...e.form, amountCents: sumCents(e.amount) ?? 0 })
+  const form = { ...e.form, amountCents: sumCents(e.amount) ?? 0, parts: [], shares: [] }
+  if (e.parts && canSplit(form.type)) {
+    const list = cleanParts(e.parts.map(p => [p.categoryId, typedCents(p.text)]))
+    if (list.length === 1) form.categoryId = list[0][0]
+    else if (list.length > 1) {
+      form.parts = list
+      form.categoryId = mainCategory(list)
+    }
+  }
+  if (canShare(S.wallet, form.type, form.accountId)) form.shares = cleanShares(e.shares.map(x => [x.personId, typedCents(x.text)]))
+  return plain(form)
 }
 
 const moved = e => (e.existing ? e.at.day !== billDay(e.existing) || e.at.minutes !== billMinutes(e.existing) : e.timeTouched)
@@ -204,7 +248,7 @@ export function editorDirty() {
   if (!e) return false
   if (e.busy || e.uploading) return true
   const form = currentForm()
-  if (!e.existing) return e.amount !== '0' || form.note.trim() !== '' || form.tagIds.length > 0 || form.photo !== null
+  if (!e.existing) return e.amount !== '0' || form.note.trim() !== '' || form.tagIds.length > 0 || form.photo !== null || form.parts.length > 0 || form.shares.length > 0
   return Object.keys(changes(plain(e.original), form)).length > 0 || moved(e)
 }
 
@@ -219,7 +263,14 @@ const savedRate = () => {
 function setType(type, focusTab = false) {
   const e = S.editor
   if (e.form.type === type) return
+  // A part's category is of its tab, and only an expense is shared.
+  if (e.parts) e.form.categoryId = e.parts[e.partAt]?.categoryId ?? e.form.categoryId
+  e.parts = null
+  e.partAt = null
+  if (type !== EXPENSE) e.shares = []
   e.form.type = type
+  // A person pays only an expense, and is on a transfer's sides; not an income's account.
+  if (type === INCOME && S.wallet.personById.has(e.form.accountId)) e.form.accountId = billStart().accountId
   fixCategory()
   draw(focusTab ? { focus: `ed-tab-${type}` } : {})
 }
@@ -244,9 +295,250 @@ function clearAmount() {
 
 function pickCategory(id, focus = null) {
   const e = S.editor
-  if (S.wallet.topCategory(id)?.id !== S.wallet.topCategory(e.form.categoryId)?.id) e.bounce = S.wallet.topCategory(id)?.id ?? null
+  const w = S.wallet
+  if (e.parts) return pickPartCategory(id, focus)
+  if (w.topCategory(id)?.id !== w.topCategory(e.form.categoryId)?.id) e.bounce = w.topCategory(id)?.id ?? null
   e.form.categoryId = id
   draw(focus ? { focus } : {})
+}
+
+// ---- Split and Share ---------------------------------------------------------------------------
+
+/** What a part's or a share's field holds, as the keypad would have typed it: digits, one point, + − × ÷. */
+function keypadOf(raw) {
+  let text = '0'
+  for (const c of String(raw)) {
+    if (/\d/.test(c)) text = press(text, c)
+    else if (c === '.' || c === ',') text = press(text, '.')
+    else if (KEY_OPS[c] || c === '×' || c === '÷') text = press(text, KEY_OPS[c] ?? c)
+  }
+  return text
+}
+
+/** The bill's amount in cents as typed so far, 0 for none or a sum that can't be worked out. */
+const billCents = () => Math.max(sumCents(S.editor.amount) ?? 0, 0)
+
+/** The bill keeps its largest part's category while split, as saving gives it. */
+function syncMain() {
+  const e = S.editor
+  if (!e.parts) return
+  const main = mainCategory(cleanParts(e.parts.map(p => [p.categoryId, sumCents(p.text) ?? 0])))
+  e.form.categoryId = main ?? e.parts[e.partAt]?.categoryId ?? e.form.categoryId
+}
+
+/** The first of the tab's categories no part has yet, for a new part. */
+function unusedCategory() {
+  const e = S.editor
+  const w = S.wallet
+  const used = new Set((e.parts ?? []).map(p => w.topCategory(p.categoryId)?.id))
+  const tops = topCategories(e.form.type)
+  return (tops.find(c => !used.has(c.id)) ?? tops[0])?.id ?? null
+}
+
+/** Split: the bill's category holds the whole amount, and a second part, chosen, waits for its own. */
+function startSplit() {
+  const e = S.editor
+  e.parts = [{ categoryId: e.form.categoryId, text: centsText(billCents()) }]
+  e.parts.push({ categoryId: unusedCategory(), text: '0' })
+  e.partAt = 1
+  e.bounce = S.wallet.topCategory(e.parts[1].categoryId)?.id ?? null
+  draw({ focus: 'ed-part-1', select: true })
+}
+
+/** Back to one category: the largest part's. */
+function endSplit() {
+  const e = S.editor
+  syncMain()
+  e.parts = null
+  e.partAt = null
+  draw({ focus: 'ed-split' })
+}
+
+function addPart() {
+  const e = S.editor
+  const left = leftToPlace(billCents(), e.parts.map(p => [p.categoryId, sumCents(p.text) ?? 0]))
+  e.parts.push({ categoryId: unusedCategory(), text: centsText(Math.max(left, 0)) })
+  e.partAt = e.parts.length - 1
+  e.bounce = S.wallet.topCategory(e.parts[e.partAt].categoryId)?.id ?? null
+  syncMain()
+  draw({ focus: `ed-part-${e.partAt}`, select: true })
+}
+
+function removePart(at) {
+  const e = S.editor
+  e.parts.splice(at, 1)
+  if (e.parts.length < 2) {
+    e.form.categoryId = e.parts[0]?.categoryId ?? e.form.categoryId
+    e.parts = null
+    e.partAt = null
+    return draw({ focus: 'ed-split' })
+  }
+  e.partAt = Math.min(e.partAt >= at && e.partAt > 0 ? e.partAt - 1 : e.partAt, e.parts.length - 1)
+  syncMain()
+  draw({ focus: `ed-part-${e.partAt}` })
+}
+
+/** Rest: the chosen part takes what is left to place. */
+function restToPart() {
+  const e = S.editor
+  const part = e.parts?.[e.partAt]
+  if (!part) return
+  const others = e.parts.filter(p => p !== part).map(p => [p.categoryId, sumCents(p.text) ?? 0])
+  const rest = leftToPlace(billCents(), others)
+  if (rest < 0) return toast(PROBLEMS.split)
+  part.text = centsText(rest)
+  syncMain()
+  draw({ focus: `ed-part-${e.partAt}` })
+}
+
+function choosePart(at, focus = null) {
+  const e = S.editor
+  if (e.partAt === at && !focus) return
+  e.partAt = at
+  draw(focus ? { focus } : {})
+}
+
+/**
+ * A category tile or pill while split: one another part has already is that part chosen; any other
+ * goes to the chosen part.
+ */
+function pickPartCategory(id, focus) {
+  const e = S.editor
+  const w = S.wallet
+  const isTop = w.topCategory(id)?.id === id
+  const other = isTop ? e.parts.findIndex((p, i) => i !== e.partAt && w.topCategory(p.categoryId)?.id === id) : -1
+  if (other >= 0) {
+    e.partAt = other
+  } else {
+    const part = e.parts[e.partAt]
+    if (w.topCategory(id)?.id !== w.topCategory(part.categoryId)?.id) e.bounce = w.topCategory(id)?.id ?? null
+    part.categoryId = id
+    syncMain()
+  }
+  draw(focus ? { focus } : {})
+}
+
+/** What is left to place, drawn on each key without the rest. */
+function drawLeft() {
+  const e = S.editor
+  const el = document.querySelector('.editor .parts-left')
+  if (!e?.parts || !el) return
+  const left = leftToPlace(billCents(), e.parts.map(p => [p.categoryId, sumCents(p.text) ?? 0]))
+  el.hidden = left === 0
+  el.classList.toggle('expense', left < 0)
+  el.querySelector('.parts-left-amount').textContent = S.wallet.money(left, e.form.currency)
+}
+
+/** The people who can share a bill: those not archived, and any already on it. */
+function sharePeople() {
+  const e = S.editor
+  return S.wallet.people.filter(p => !p.archived || e.shares.some(x => x.personId === p.id))
+}
+
+/** Share (expense, paid from your own account): what each person owes you of it, Split evenly, and a new person made in place. */
+function sharePopover(anchor) {
+  const e = S.editor
+  const w = S.wallet
+  const box = h('div', { class: 'share-pick' })
+  const list = h('div', { class: 'share-list', role: 'group', 'aria-label': 'Share' })
+  const yours = h('span', { class: 'share-yours-amount' })
+  const drawYours = () => {
+    const owed = e.shares.reduce((s, x) => s + (sumCents(x.text) ?? 0), 0)
+    const mine = billCents() - owed
+    yours.textContent = w.money(mine, e.form.currency)
+    yours.classList.toggle('expense', mine < 0)
+  }
+  const evenly = ids => {
+    const each = new Map(evenShares(billCents(), ids))
+    e.shares = ids.map(id => ({ personId: id, text: centsText(each.get(id)) }))
+  }
+  function drawList(focus = null) {
+    const people = sharePeople()
+    list.replaceChildren(...people.map(p => {
+      const share = e.shares.find(x => x.personId === p.id)
+      const on = !!share
+      const field = h('input', { class: 'field-input share-amount', type: 'text', inputmode: 'decimal', 'aria-label': `${p.name.trim()}'s share`, placeholder: '0',
+        value: on ? display(share.text, '', w.format.decimal) : '', 'data-share': String(p.id),
+        on: {
+          input: ev => {
+            const text = keypadOf(ev.target.value)
+            const kept = e.shares.find(x => x.personId === p.id)
+            if (kept) kept.text = text
+            else e.shares.push({ personId: p.id, text })
+            row.classList.add('on')
+            toggle.setAttribute('aria-checked', 'true')
+            drawYours()
+            drawPart('chips')
+          },
+          keydown: ev => {
+            if (ev.key !== 'Enter' || ev.isComposing) return
+            ev.preventDefault()
+            ev.stopPropagation()
+            const kept = e.shares.find(x => x.personId === p.id)
+            if (kept && hasPendingSum(kept.text)) {
+              const v = evaluate(kept.text)
+              if (v) kept.text = keypadText(v)
+              drawList(p.id)
+              drawYours()
+              return
+            }
+            p0.close()
+          }
+        } })
+      const toggle = h('button', { class: `choice share-person${on ? ' on' : ''}`, type: 'button', role: 'checkbox', 'aria-checked': String(on), 'data-person': String(p.id),
+        on: { click: () => {
+          if (on) e.shares = e.shares.filter(x => x.personId !== p.id)
+          else evenly([...e.shares.map(x => x.personId), p.id])
+          drawList()
+          list.querySelector(`.share-person[data-person="${p.id}"]`)?.focus()
+          drawYours()
+          drawPart('chips')
+        } } },
+      accountBubble(p, 28), h('span', { class: 'choice-label', text: p.name.trim() }), on ? icon('check', 'icon small accent-text') : null)
+      const row = h('div', { class: `share-row${on ? ' on' : ''}` }, toggle, field)
+      return row
+    }))
+    if (!people.length) list.append(h('div', { class: 'tag-none muted', text: 'No people yet' }))
+    if (focus !== null) list.querySelector(`[data-share="${focus}"]`)?.focus()
+  }
+  const name = h('input', { class: 'field-input tag-name', type: 'text', placeholder: 'New person', 'aria-label': 'New person', maxlength: '60',
+    on: { keydown: ev => { if (ev.key === 'Enter' && !ev.isComposing) { ev.preventDefault(); ev.stopPropagation(); make() } }, input: () => { add.disabled = !name.value.trim() } } })
+  const add = h('button', { class: 'solid tag-add', type: 'button', text: 'Add', disabled: true, on: { click: () => make() } })
+  async function make() {
+    const text = name.value.trim()
+    if (!text) return
+    const same = S.wallet.people.find(p => p.name.trim().toLowerCase() === text.toLowerCase())
+    let id = same?.id ?? null
+    if (id === null) {
+      add.disabled = true
+      id = await write({ kind: 'person.save', name: text })
+      if (id === null) return
+    }
+    if (S.editor !== e) return
+    if (!e.shares.some(x => x.personId === id)) evenly([...e.shares.map(x => x.personId), id])
+    name.value = ''
+    add.disabled = true
+    drawList()
+    drawYours()
+    drawPart('chips')
+    name.focus()
+  }
+  box.append(
+    h('div', { class: 'share-head' }, h('span', { class: 'tag-head', text: 'Share' }),
+      h('button', { class: 'text-button share-even', type: 'button', text: 'Split evenly', on: { click: () => {
+        const ids = e.shares.length ? e.shares.map(x => x.personId) : sharePeople().map(p => p.id)
+        evenly(ids)
+        drawList()
+        drawYours()
+        drawPart('chips')
+      } } })),
+    list,
+    h('div', { class: 'share-yours' }, h('span', { class: 'muted', text: 'Yours' }), yours),
+    h('div', { class: 'tag-new' }, h('div', { class: 'tag-new-row' }, name, add)))
+  drawList()
+  drawYours()
+  const p0 = popover(anchor, box, { className: 'tag-pop share-pop', modal: true, onClose: () => { if (S.editor === e) draw({ focus: 'ed-share' }) } })
+  requestAnimationFrame(() => (list.querySelector('.share-person') ?? name).focus())
 }
 
 /** Swaps a transfer's accounts; the currency and what was fixed go with them (Snapshot.swapped). */
@@ -286,6 +578,15 @@ async function saveEditor({ again = false } = {}) {
     if (form.accountId === null || form.toAccountId === null) return toast(PROBLEMS.accounts)
     if (form.accountId === form.toAccountId) return toast(PROBLEMS.same)
   }
+  // While split, every cent placed; the shares no more than the bill.
+  if (e.parts && canSplit(form.type)) {
+    const typed = e.parts.map(p => [p.categoryId, typedCents(p.text)])
+    if (typed.some(([, c]) => !Number.isSafeInteger(c) || c < 0) || leftToPlace(form.amountCents, typed) !== 0) {
+      document.querySelector('.editor .parts-left')?.classList.add('shake')
+      return toast(PROBLEMS.split)
+    }
+  }
+  if (form.shares.some(([, c]) => !Number.isSafeInteger(c) || c < 0) || form.shares.reduce((sum, [, c]) => sum + c, 0) > form.amountCents) return toast(PROBLEMS.shares)
   form.when = moved(e) ? { ...e.at } : null
   let edit
   if (e.existing) {
@@ -478,14 +779,18 @@ function accountSheet(target) {
   const w = S.wallet
   const selected = target === 'to' ? e.form.toAccountId : e.form.accountId
   const usable = w.accounts.filter(a => !a.archived)
+  // People: who paid an expense, or either side of a transfer; never an income's account.
+  const people = target === 'account' && e.form.type !== EXPENSE ? [] : w.people.filter(p => !p.archived || p.id === selected)
   const pick = id => {
     s.close()
     if (target === 'to') {
       e.form.toAccountId = id
     } else {
       e.form.accountId = id
-      const a = w.accountById.get(id)
+      const a = w.accountOrPerson(id)
       if (a && (target === 'from' || e.form.type !== TRANSFER)) e.form.currency = a.currency
+      // A bill a person paid is all yours to owe them: no one shares it.
+      if (a?.kind === PERSON) e.shares = []
     }
     draw({ focus: `ed-${target}` })
   }
@@ -493,14 +798,26 @@ function accountSheet(target) {
     accountBubble(a, 44),
     h('span', { class: 'account-card-name', text: a.name.trim() }),
     h('span', { class: 'account-card-balance' }, h('span', { class: 'account-card-label', text: 'Balance' }), h('span', { class: 'account-card-amount', text: shown(w.money(w.balance(a), a.currency)) })))
+  const personCard = p => {
+    const cents = w.balance(p)
+    return h('button', { class: `account-card person-card${p.id === selected ? ' on' : ''}`, type: 'button', 'data-person': String(p.id), 'aria-pressed': String(p.id === selected), on: { click: () => pick(p.id) } },
+      accountBubble(p, 44),
+      h('span', { class: 'account-card-name', text: p.name.trim() }),
+      h('span', { class: 'account-card-balance' }, h('span', { class: 'account-card-label', text: owesLabel(cents) }),
+        cents !== 0 ? h('span', { class: `account-card-amount ${cents > 0 ? 'income' : 'expense'}`, text: shown(w.money(Math.abs(cents), p.currency)) }) : null))
+  }
   const groups = [[false, 'Savings Account'], [true, 'Credit Account']].map(([credit, title]) => {
     const list = usable.filter(a => (a.kind === CREDIT) === credit)
     return list.length ? h('section', { class: 'account-group' }, h('h3', { class: 'section-title', text: title }), h('div', { class: 'account-cards' }, list.map(card))) : null
   })
+  if (people.length) {
+    groups.push(h('section', { class: 'account-group', 'data-group': 'people' }, h('h3', { class: 'section-title', text: target === 'account' ? 'Paid by' : 'People' }),
+      h('div', { class: 'account-cards' }, people.map(personCard))))
+  }
   const none = target === 'account'
     ? h('button', { class: `no-account${selected === null ? ' on' : ''}`, type: 'button', on: { click: () => pick(null) } }, h('span', { class: 'struck' }, icon('accounts', 'icon small')), h('span', { text: 'Do not bind personal accounts' }))
     : null
-  const body = h('div', { class: 'account-pick', on: { keydown: ev => arrowFocus(ev, body, '.account-card, .no-account') } }, groups, none)
+  const body = h('div', { class: 'account-pick', on: { keydown: ev => arrowFocus(ev, body, '.account-card, .no-account') } }, groups.slice(0, 2), none, groups.slice(2))
   const s = sheet({
     title: 'Select Account',
     size: 'medium',
@@ -723,7 +1040,10 @@ function categoryPick() {
   const w = S.wallet
   const form = e.form
   const tops = topCategories(form.type)
-  const chosenTop = w.topCategory(form.categoryId)?.id ?? null
+  // While split the tiles of every part are on, the chosen part's the one the arrows and pills move.
+  const chosenId = e.parts ? e.parts[e.partAt]?.categoryId ?? null : form.categoryId
+  const chosenTop = w.topCategory(chosenId)?.id ?? null
+  const partTops = new Set((e.parts ?? []).map(p => w.topCategory(p.categoryId)?.id))
   const stop = tops.some(c => c.id === chosenTop) ? chosenTop : tops[0]?.id
   const size = matchMedia('(max-width: 900px)').matches ? 48 : 56
   const grid = h('div', { class: 'category-grid', role: 'radiogroup', 'aria-label': 'Category',
@@ -738,13 +1058,13 @@ function categoryPick() {
       const next = tiles[Math.max(0, Math.min(tiles.length - 1, at + step))]
       pickCategory(Number(next.dataset.category), next.dataset.focus)
     } } },
-  tops.map(c => h('button', { class: `category${c.id === chosenTop ? ' on' : ''}${c.id === e.bounce ? ' pop' : ''}`, type: 'button', role: 'radio', 'aria-checked': String(c.id === chosenTop), tabindex: c.id === stop ? '0' : '-1',
+  tops.map(c => h('button', { class: `category${c.id === chosenTop || partTops.has(c.id) ? ' on' : ''}${e.parts && c.id === chosenTop ? ' chosen' : ''}${c.id === e.bounce ? ' pop' : ''}`, type: 'button', role: 'radio', 'aria-checked': String(c.id === chosenTop), tabindex: c.id === stop ? '0' : '-1',
     'data-category': String(c.id), 'data-focus': `ed-cat-${c.id}`, on: { click: () => pickCategory(c.id, `ed-cat-${c.id}`) } },
   bubble(c.icon, size), h('span', { class: 'category-name', text: c.name }))),
   form.type === INCOME ? h('button', { class: 'category edit-tile', type: 'button', 'data-focus': 'ed-cat-edit', on: { click: () => leaveFor('#/categories') } },
     h('span', { class: 'bubble edit-bubble', style: { width: `${size}px`, height: `${size}px` } }, icon('edit')), h('span', { class: 'category-name', text: 'Edit' })) : null)
   e.bounce = null
-  const parent = w.topCategory(form.categoryId)
+  const parent = w.topCategory(chosenId)
   const subs = parent ? w.categories.filter(c => c.parentId === parent.id && c.active) : []
   const choices = parent ? [parent, ...subs] : []
   const subRow = subs.length ? h('div', { class: 'sub-row', role: 'radiogroup', 'aria-label': 'Subcategory',
@@ -752,13 +1072,86 @@ function categoryPick() {
       const step = { ArrowRight: 1, ArrowLeft: -1 }[ev.key]
       if (!step) return
       ev.preventDefault()
-      const at = choices.findIndex(c => c.id === form.categoryId)
+      const at = choices.findIndex(c => c.id === chosenId)
       const next = choices[(at + step + choices.length) % choices.length]
-      pickCategory(next.id, `ed-sub-${next.id}`)
+      pickSub(next.id, `ed-sub-${next.id}`)
     } } },
-  choices.map(c => h('button', { class: `pill${c.id === form.categoryId ? ' on' : ''}`, type: 'button', role: 'radio', 'aria-checked': String(c.id === form.categoryId), tabindex: c.id === form.categoryId ? '0' : '-1',
-    'data-category': String(c.id), 'data-focus': `ed-sub-${c.id}`, on: { click: () => pickCategory(c.id, `ed-sub-${c.id}`) } }, glyph(c.icon, 18), h('span', { text: c.name })))) : null
-  return h('div', { class: 'categories' }, grid, subRow)
+  choices.map(c => h('button', { class: `pill${c.id === chosenId ? ' on' : ''}`, type: 'button', role: 'radio', 'aria-checked': String(c.id === chosenId), tabindex: c.id === chosenId ? '0' : '-1',
+    'data-category': String(c.id), 'data-focus': `ed-sub-${c.id}`, on: { click: () => pickSub(c.id, `ed-sub-${c.id}`) } }, glyph(c.icon, 18), h('span', { text: c.name })))) : null
+  return h('div', { class: 'categories', 'data-part': 'cats' }, grid, subRow)
+}
+
+/** A subcategory pill: the bill's category, or while split the chosen part's. */
+function pickSub(id, focus) {
+  const e = S.editor
+  if (!e.parts) return pickCategory(id, focus)
+  e.parts[e.partAt].categoryId = id
+  syncMain()
+  draw({ focus })
+}
+
+/**
+ * Split's parts, over the grid: each its category (the chosen one the grid and pills set) and its
+ * amount, typed as on the keypad, sums too; what is left to place until nothing is; Rest, which the
+ * chosen part takes; and Add part.
+ */
+function partsPanel() {
+  const e = S.editor
+  const w = S.wallet
+  const left = leftToPlace(billCents(), e.parts.map(p => [p.categoryId, sumCents(p.text) ?? 0]))
+  const rows = e.parts.map((p, i) => {
+    const c = w.categoryById.get(p.categoryId)
+    const name = c ? w.categoryLabel(c.id) : 'No category'
+    const on = i === e.partAt
+    const amount = h('input', { class: 'field-input part-amount', type: 'text', inputmode: 'decimal', placeholder: '0', 'aria-label': `${name} amount`, 'data-focus': `ed-part-${i}`, maxlength: '40',
+      value: p.text === '0' ? '' : display(p.text, '', w.format.decimal),
+      on: {
+        focus: () => {
+          if (e.partAt === i) return
+          e.partAt = i
+          markChosen()
+          drawPart('cats')
+        },
+        input: ev => {
+          p.text = keypadOf(ev.target.value)
+          const shownText = p.text === '0' && !/\d/.test(ev.target.value) ? '' : display(p.text, '', w.format.decimal)
+          if (ev.target.value !== shownText) ev.target.value = shownText
+          syncMain()
+          drawLeft()
+        },
+        keydown: ev => {
+          if (ev.key !== 'Enter' || ev.isComposing || !hasPendingSum(p.text)) return
+          ev.preventDefault()
+          ev.stopPropagation()
+          const v = evaluate(p.text)
+          if (v) p.text = keypadText(v)
+          syncMain()
+          draw({ focus: `ed-part-${i}` })
+        }
+      } })
+    return h('div', { class: `part-row${on ? ' on' : ''}`, 'data-part-at': String(i) },
+      h('button', { class: 'part-pick', type: 'button', role: 'radio', 'aria-checked': String(on), 'aria-label': name, 'data-focus': `ed-partcat-${i}`, on: { click: () => choosePart(i, `ed-partcat-${i}`) } },
+        bubble(c?.icon ?? '⭐', 32), h('span', { class: 'part-name', text: name })),
+      amount,
+      h('button', { class: 'icon-button part-remove', type: 'button', 'aria-label': `Remove ${name}`, title: 'Remove', 'data-focus': `ed-partdel-${i}`, on: { click: () => removePart(i) } }, icon('close', 'icon small')))
+  })
+  return h('div', { class: 'panel parts', role: 'group', 'aria-label': 'Split', 'data-part': 'parts' },
+    h('div', { class: 'parts-list', role: 'radiogroup', 'aria-label': 'Parts' }, rows),
+    h('div', { class: 'parts-foot' },
+      h('span', { class: `parts-left${left < 0 ? ' expense' : ''}`, role: 'status', hidden: left === 0 }, h('span', { class: 'muted', text: 'Left' }), h('span', { class: 'parts-left-amount', text: w.money(left, e.form.currency) })),
+      h('span', { class: 'chips-gap' }),
+      h('button', { class: 'text-button parts-rest', type: 'button', text: 'Rest', title: 'Rest', 'data-focus': 'ed-rest', on: { click: restToPart } }),
+      h('button', { class: 'text-button parts-add', type: 'button', 'data-focus': 'ed-addpart', on: { click: addPart } }, icon('plus', 'icon small'), h('span', { text: 'Add part' }))))
+}
+
+/** The chosen part marked on its row, without drawing the rest. */
+function markChosen() {
+  const e = S.editor
+  for (const row of document.querySelectorAll('.editor .part-row')) {
+    const on = Number(row.dataset.partAt) === e.partAt
+    row.classList.toggle('on', on)
+    row.querySelector('.part-pick')?.setAttribute('aria-checked', String(on))
+  }
 }
 
 /** A transfer (TransferForm): Payment and Receive accounts side by side, each a square with its logo, a swap between. */
@@ -766,8 +1159,8 @@ function transferPick() {
   const e = S.editor
   const w = S.wallet
   const form = e.form
-  const from = form.accountId === null ? null : w.accountById.get(form.accountId) ?? null
-  const to = form.toAccountId === null ? null : w.accountById.get(form.toAccountId) ?? null
+  const from = w.accountOrPerson(form.accountId)
+  const to = w.accountOrPerson(form.toAccountId)
   const side = (target, label, account) => h('button', { class: `transfer-pick${account ? '' : ' empty'}`, type: 'button', 'data-focus': `ed-${target}`, 'aria-label': account ? `${label}: ${account.name.trim()}` : `Choose the ${label.toLowerCase()}`, title: label,
     on: { click: () => accountSheet(target) } }, account ? accountBubble(account, 54) : icon('plus'))
   return h('div', { class: 'panel transfer-card' },
@@ -784,7 +1177,7 @@ function transferPick() {
 function landsText() {
   const e = S.editor
   const w = S.wallet
-  const to = e.form.toAccountId === null ? null : w.accountById.get(e.form.toAccountId) ?? null
+  const to = w.accountOrPerson(e.form.toAccountId)
   if (!to || to.currency === e.form.currency) return to && to.currency !== w.base ? to.currency : ''
   const cents = Math.max(sumCents(e.amount) ?? 0, 0)
   const lands = cents > 0 ? w.fixedAmount(draft(cents), e.basis) : null
@@ -797,12 +1190,19 @@ function chips() {
   const w = S.wallet
   const form = e.form
   const transfer = form.type === TRANSFER
-  const account = form.accountId === null ? null : w.accountById.get(form.accountId) ?? null
+  const account = w.accountOrPerson(form.accountId)
+  const paidBy = account?.kind === PERSON
   const tags = form.tagIds.map(id => w.tagById.get(id)).filter(Boolean)
   const taken = e.sameTime && e.sameTime.day === e.at.day && e.sameTime.minutes === e.at.minutes
+  const sharers = e.shares.map(x => w.personById.get(x.personId)?.name?.trim()).filter(Boolean)
+  const accountText = paidBy ? `Paid by ${account.name.trim()}` : account?.name?.trim() ?? 'No account'
   return h('div', { class: 'chips', 'data-part': 'chips' },
-    transfer ? null : h('button', { class: 'accent-chip account-chip', type: 'button', 'aria-haspopup': 'dialog', 'aria-label': `Account: ${account?.name?.trim() ?? 'No account'}`, title: 'Account', 'data-focus': 'ed-account',
-      on: { click: () => accountSheet('account') } }, account ? accountBubble(account, 22) : null, h('span', { class: 'chip-text', text: account?.name?.trim() ?? 'No account' })),
+    transfer ? null : h('button', { class: 'accent-chip account-chip', type: 'button', 'aria-haspopup': 'dialog', 'aria-label': paidBy ? accountText : `Account: ${accountText}`, title: paidBy ? 'Paid by' : 'Account', 'data-focus': 'ed-account',
+      on: { click: () => accountSheet('account') } }, account ? accountBubble(account, 22) : null, h('span', { class: 'chip-text', text: accountText })),
+    canSplit(form.type) ? h('button', { class: `icon-chip split-chip${e.parts ? ' on' : ''}`, type: 'button', 'aria-pressed': String(!!e.parts), 'aria-label': 'Split', title: 'Split', 'data-focus': 'ed-split',
+      on: { click: () => (e.parts ? endSplit() : startSplit()) } }, icon('split', 'icon small'), e.parts ? h('span', { class: 'chip-text', text: String(e.parts.length) }) : null) : null,
+    canShare(w, form.type, form.accountId) ? h('button', { class: `icon-chip share-chip${sharers.length ? ' on' : ''}`, type: 'button', 'aria-haspopup': 'dialog', 'aria-label': sharers.length ? `Shared with ${sharers.join(', ')}` : 'Share', title: 'Share', 'data-focus': 'ed-share',
+      on: { click: ev => sharePopover(ev.currentTarget) } }, icon('share', 'icon small'), sharers.length ? h('span', { class: 'chip-text', text: sharers.join(', ') }) : null) : null,
     h('button', { class: `icon-chip tags-chip${tags.length ? ' on' : ''}`, type: 'button', 'aria-haspopup': 'dialog', 'aria-label': tags.length ? `Tags: ${tags.map(t => t.name).join(', ')}` : 'Tags', title: 'Tags', 'data-focus': 'ed-tags',
       on: { click: ev => tagPopover(ev.currentTarget) } }, icon('tag', 'icon small'),
     tags.map(t => h('span', { class: 'tag-chip', text: t.name, style: { color: argb(t.color), background: argb(t.color, 0.2) } }))),
@@ -977,7 +1377,7 @@ function keypad() {
       on: { click: () => (hasPendingSum(e.amount) ? equals() : saveEditor()) } }, '✓'))
 }
 
-const PARTS = { head, templates: templateRow, chips, notes: suggestions, amount: amountBox, when, keypad }
+const PARTS = { head, templates: templateRow, parts: () => (S.editor.parts ? partsPanel() : null), cats: categoryPick, chips, notes: suggestions, amount: amountBox, when, keypad }
 
 /** Draws one part of the editor again, keeping the keyboard where it was. */
 function drawPart(name) {
@@ -1009,7 +1409,7 @@ function draw({ focus = null, select = false } = {}) {
   const sheetEl = h('div', { class: `editor${e.busy ? ' busy' : ''}${transfer ? ' is-transfer' : ''}${pointerMode ? ' pointer' : ''}`, role: 'dialog', 'aria-modal': 'true', 'aria-label': e.existing ? 'Edit bill' : 'Add bill', tabindex: '-1' },
     head(),
     h('div', { class: 'editor-body' },
-      h('div', { class: 'editor-pick', 'data-scroll': 'pick' }, templateRow(), transfer ? transferPick() : categoryPick()),
+      h('div', { class: 'editor-pick', 'data-scroll': 'pick' }, templateRow(), transfer ? transferPick() : [e.parts ? partsPanel() : null, categoryPick()]),
       h('div', { class: 'editor-entry' }, chips(), suggestions(), h('div', { class: 'entry-surface' }, amountBox(), when(), keypad()))))
 
   if (!veil) {
@@ -1081,9 +1481,10 @@ function drawAmount() {
     ok.textContent = hasPendingSum(e.amount) ? '=' : '✓'
     ok.setAttribute('aria-label', hasPendingSum(e.amount) ? 'Equals' : 'Save')
   }
-  // A transfer's received amount follows the amount typed.
+  // A transfer's received amount follows the amount typed, and what is left to place a split's.
   const lands = document.querySelector('.editor .transfer-lands')
   if (lands) lands.textContent = landsText()
+  drawLeft()
 }
 
 // ---- keys -------------------------------------------------------------------------------------

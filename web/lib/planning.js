@@ -130,7 +130,7 @@ export const payingChoices = (wallet, plan) => wallet.accounts.filter(a => !a.ar
 /** An account's name as a rule's card reads it: none, its name, or Deleted (Snapshot.accountName). */
 export function accountName(wallet, id) {
   if (id === null || id === undefined) return null
-  return wallet.accountById.get(id)?.name?.trim() ?? 'Deleted'
+  return wallet.accountOrPerson(id)?.name?.trim() ?? 'Deleted'
 }
 
 /** [count] of the rule's bills as one figure: an expense with its minus, income and transfers without. */

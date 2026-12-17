@@ -51,11 +51,11 @@ data class WidgetFigures(val today: Totals, val month: Totals, val balance: Long
             val range = period.range(rules)
             val ledgerBills = s.inLedger(s.activeLedger(settings))
             val counted = if (settings.includeFuture) ledgerBills else ledgerBills.filter { it.date <= today }
-            val month = counted.inRange(range).totals()
+            val month = counted.inRange(range).totals(s.allocations)
             return WidgetFigures(
-                today = counted.filter { it.date == today }.totals(),
+                today = counted.filter { it.date == today }.totals(s.allocations),
                 month = month,
-                balance = if (settings.carryover) Stats.carriedBalance(counted, range.endInclusive) else month.balance,
+                balance = if (settings.carryover) Stats.carriedBalance(counted, range.endInclusive, s.allocations) else month.balance,
                 monthName = period.label(rules, today),
                 dayName = today.format(days),
             )

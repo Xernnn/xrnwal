@@ -162,8 +162,10 @@ registerEdit('import.rows', (doc, edit, ctx) => {
   const billTags = rows(doc, 'billTags')
   // As the phone's associateBy: a later row of the same name answers for it.
   const ledgerBy = new Map([...ledgers].sort((a, b) => a.id - b.id).map(l => [String(l.name).toLowerCase(), l]))
-  // People (kind 2) aren't accounts a file's rows go to, as on the phone (ownAccounts).
+  // Your own accounts by name first. A name no account has but a person has is that person, as Export
+  // writes a bill a person paid; a person is never made into an account.
   const accountBy = new Map([...accounts].filter(a => a.kind !== PERSON).sort((a, b) => a.id - b.id).map(a => [String(a.name).trim().toLowerCase(), a]))
+  const personBy = new Map([...accounts].filter(a => a.kind === PERSON).sort((a, b) => a.id - b.id).map(a => [String(a.name).trim().toLowerCase(), a]))
   const tagBy = new Map([...tags].sort((a, b) => a.id - b.id).map(t => [String(t.name).toLowerCase(), t]))
   const stored = new AlreadyStored(w.bills.map(storedFingerprint))
   const currencyOf = accountCurrencies(list, base)
@@ -183,6 +185,7 @@ registerEdit('import.rows', (doc, edit, ctx) => {
   const accountFor = name => {
     if (!/\S/.test(name)) return null
     const key = name.trim().toLowerCase()
+    if (!accountBy.has(key) && personBy.has(key)) return personBy.get(key)
     if (!accountBy.has(key)) {
       const row = { id: newId(), name: name.trim(), kind: 0, icon: '💳', color: 0xff3a3a3f, currency: currencyOf.get(key) ?? base, openingCents: 0, note: '', includeInTotal: true, archived: false, sort: 0 }
       accounts.push(row)
