@@ -4,22 +4,22 @@
 /* ---- the bar and the filter ---- */
 .report-bar { gap: 10px; }
 .filter-button .icon { margin-left: -2px; }
-.filter-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: -4px 0 14px; }
-.filter-chip { display: inline-flex; align-items: center; gap: 6px; border-radius: 999px; background: var(--surface); color: var(--text); border: 1px solid var(--outline); font-weight: 500; }
-.filter-chip.on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+.reports .filter-chips, .filter-sheet .filter-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: -4px 0 14px; }
+.reports .filter-chip, .filter-sheet .filter-chip { display: inline-flex; align-items: center; gap: 6px; min-height: 0; padding: 0; border-radius: 999px; background: var(--surface); color: var(--text); border: 1px solid var(--outline); font-weight: 500; }
+.reports .filter-chip.on, .filter-sheet .filter-chip.on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
 .filter-chip-name { display: inline-flex; align-items: center; gap: 6px; padding: 4px 2px 4px 5px; border: 0; background: none; color: inherit; font-weight: inherit; }
 .filter-chip-drop { display: grid; place-items: center; width: 24px; height: 24px; margin-right: 3px; padding: 0; border: 0; border-radius: 50%; background: none; color: inherit; }
 .filter-chip-drop:hover { background: rgb(0 0 0 / 0.12); }
-.filter-chip .bubble, .filter-chip .logo-bubble { flex: none; }
-.filter-reset { padding: 4px 10px; }
-.tag-dot { display: inline-block; width: 10px; height: 10px; margin: 0 2px 0 4px; border-radius: 50%; flex: none; }
+.reports .filter-chip .bubble, .filter-sheet .filter-chip .bubble, .reports .filter-chip .logo-bubble, .filter-sheet .filter-chip .logo-bubble { flex: none; }
+.reports .filter-reset { padding: 4px 10px; }
+.reports .tag-dot, .filter-sheet .tag-dot { display: inline-block; width: 10px; height: 10px; margin: 0 2px 0 4px; border-radius: 50%; flex: none; }
 .filter-sheet .sheet-body { gap: 18px; }
 .filter-group { display: flex; flex-direction: column; gap: 8px; }
 .filter-group-title { margin: 0; font-size: 13px; font-weight: 600; color: var(--muted); }
 .filter-options { display: flex; flex-wrap: wrap; gap: 6px; }
-.filter-chip.option { padding: 4px 13px 4px 5px; }
-.filter-chip.option:has(.tag-dot) { padding-left: 8px; }
-.filter-chip.option:hover:not(.on) { background: var(--variant); }
+.reports .filter-chip.option, .filter-sheet .filter-chip.option { padding: 4px 13px 4px 5px; }
+.reports .filter-chip.option:has(.tag-dot), .filter-sheet .filter-chip.option:has(.tag-dot) { padding-left: 8px; }
+.reports .filter-chip.option:hover:not(.on), .filter-sheet .filter-chip.option:hover:not(.on) { background: var(--variant); }
 
 /* ---- the layout ---- */
 .report-totals { margin-bottom: 14px; }

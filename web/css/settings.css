@@ -20,8 +20,8 @@
 .list-row.on { background: var(--variant); }
 .drag-handle { display: grid; place-items: center; width: 26px; height: 40px; flex: none; color: var(--muted); cursor: grab; touch-action: none; opacity: 0.55; }
 .drag-handle:hover { opacity: 1; }
-.sorting, .sorting * { cursor: grabbing !important; user-select: none; }
-.dragging { position: relative; z-index: 2; background: var(--surface); box-shadow: var(--shadow); border-radius: 14px; }
+.set-page .sorting, .set-page .sorting * { cursor: grabbing !important; user-select: none; }
+.set-page .dragging { position: relative; z-index: 2; background: var(--surface); box-shadow: var(--shadow); border-radius: 14px; }
 .flag { display: inline-grid; place-items: center; flex: none; min-width: 32px; }
 
 /* ---- the summary card, as Home draws it in each style ---- */
@@ -140,7 +140,7 @@
 .reminder-row.off .reminder-time, .reminder-row.off .row-label { color: var(--muted); }
 .reminder-form { display: flex; flex-direction: column; gap: 14px; }
 .form-line { display: flex; flex-wrap: wrap; gap: 14px; }
-.time-field { width: 130px; }
+.set-page .time-field { width: 130px; }
 .day-line { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
 .weekday-pick .segment { padding: 6px 9px; }
 .day-pill { min-width: 52px; justify-content: center; }
@@ -151,8 +151,8 @@
 .notice-text { display: flex; flex-direction: column; flex: 1; min-width: 0; }
 .notice-title { font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .notice-body { color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.form-actions { display: flex; align-items: center; gap: 8px; }
-.form-actions .text-button, .copy-actions .text-button { color: var(--text); font-weight: 600; }
+.set-page .form-actions { display: flex; align-items: center; gap: 8px; }
+.set-page .form-actions .text-button, .copy-actions .text-button { color: var(--text); font-weight: 600; }
 
 /* ---- Shops ---- */
 .shop-row { gap: 12px; }
