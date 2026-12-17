@@ -6,6 +6,7 @@
 import { anyLayer, closeLayers, layerKey, typingIn } from './components.js'
 import { closeEditor, editorDirty, openEditor } from './editor.js'
 import { LockedOut, problemText, SignedOut } from './lib/api.js'
+import { updateRates } from './rates.js'
 import { api, hooks, openEditor as openViaHook, READ_ONLY, S, setCopy, theme, today, VERSION } from './state.js'
 import { h, icon, toast } from './ui.js'
 import * as accounts from './views/accounts.js'
@@ -72,6 +73,8 @@ async function start() {
   setCopy(copy)
   if (!S.wallet) return gate('Nothing synced yet', true, true)
   render()
+  // Today's exchange rates, when the phone hasn't put them in the copy for a day (rates.js).
+  updateRates()
 }
 
 const tile = size => h('img', { class: 'tile', src: '/xrnwal/icon.svg', width: size, height: size, alt: 'xrnwal' })
@@ -266,6 +269,7 @@ setInterval(() => {
   if (today() !== shownDay) {
     shownDay = today()
     if (!S.editor && !anyLayer()) render()
+    updateRates()
   }
 }, 60_000)
 

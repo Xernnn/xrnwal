@@ -124,6 +124,26 @@ export function makeApi({ base = '/xrnwal/', auth = null, fetch = globalThis.fet
       if (res.status === 404) return null
       await ok(res)
       return res.blob()
+    },
+
+    // ---- each day's exchange rates (lib/rates.js; docs/feature-spec.md "Exchange rates and prices") ----
+
+    /**
+     * The rates of [day] ("2026-12-11") for [codes] (every currency kept when empty) in [base]:
+     * {day, from, base, rates}, or null when the server keeps none in [base] by then.
+     */
+    async rates({ day, codes = [], base }) {
+      const q = new URLSearchParams({ day, base })
+      if (codes.length) q.set('codes', codes.join(','))
+      const res = await call(`rates?${q}`)
+      if (res.status === 404) return null
+      return (await ok(res)).json()
+    },
+
+    /** One currency's rates in [base] from [from] to [to]: {code, base, from, to, rates: [{day, rate}]}. */
+    async rateSeries({ code, from, to, base }) {
+      const q = new URLSearchParams({ code, from, to, base })
+      return (await ok(await call(`rates/series?${q}`))).json()
     }
   }
 }
