@@ -302,6 +302,46 @@ test('a bill takes a label in the editor, a category gives one to its new bills,
   assert.deepEqual(page.errors, [])
 })
 
+test('a crowded chip row shortens the tax label, then shows only its icon, and never the account', async () => {
+  const course = stored().bills.find(b => b.note === 'Online course')
+  await open('#/filter/q=Online course', `document.querySelector('.filter-results .bill-row[data-bill="${course.id}"]')`)
+  await page.click(`.filter-results .bill-row[data-bill="${course.id}"]`)
+  await opened()
+  await page.waitFor('document.querySelector(".tax-chip.on .chip-text")', 'its label on the chip')
+  const state = () => page.eval(`(() => {
+    const row = document.querySelector('.editor .chips')
+    const account = row.querySelector('.account-chip .chip-text')
+    const chip = row.querySelector('.tax-chip')
+    const text = chip.querySelector('.chip-text')
+    const out = text.getBoundingClientRect().top >= chip.getBoundingClientRect().bottom
+    const lines = new Set([...row.querySelectorAll(':scope > button')].map(c => Math.round(c.getBoundingClientRect().top)))
+    return { overflow: row.scrollWidth > row.clientWidth, account: account.scrollWidth > account.clientWidth, lines: lines.size, tax: out ? 'icon' : text.scrollWidth > text.clientWidth ? 'short' : 'full' }
+  })()`)
+  const RANK = { full: 0, short: 1, icon: 2 }
+  const seen = []
+  try {
+    // The hub window's size, then a narrow window ever narrower, down to where one line still holds them.
+    for (const width of [1094, ...Array.from({ length: 63 }, (_, i) => 640 - i * 4)]) {
+      await page.call('Emulation.setDeviceMetricsOverride', { width, height: 862, deviceScaleFactor: 1, mobile: false })
+      await pause(20)
+      const s = await state()
+      assert.equal(s.account, false, `the account chip at ${width}`)
+      assert.equal(s.overflow, false, `no overflow at ${width}`)
+      if (s.lines > 1) break
+      if (width <= 640) {
+        if (seen.length) assert.ok(RANK[s.tax] >= RANK[seen[seen.length - 1]], `${s.tax} after ${seen[seen.length - 1]} at ${width}`)
+        if (seen[seen.length - 1] !== s.tax) seen.push(s.tax)
+      }
+    }
+  } finally {
+    await page.call('Emulation.setDeviceMetricsOverride', { width: 1094, height: 862, deviceScaleFactor: 1, mobile: false })
+  }
+  assert.deepEqual(seen, ['full', 'short', 'icon'])
+  assert.equal(await page.eval('document.querySelector(".tax-chip").title'), `Tax label: ${await one('.tax-chip .chip-text')}`)
+  await page.press('Escape')
+  await closed()
+})
+
 test('the tax pack adds up each label, and Save pack downloads its CSV and receipts byte for byte', async () => {
   const doc = stored()
   const w = new Wallet(doc)

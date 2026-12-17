@@ -1,7 +1,16 @@
 /* Tax labels, the tax pack and subscriptions (docs/next.md parts 4 and 5). */
 
 /* ---- the editor's chip and the period picker's financial years ---- */
-.editor .tax-chip .chip-text { max-width: 120px; }
+/* When the chip row is crowded the tax chip gives way first, and the account chip never does: the tax
+   chip grows from its icon alone up to its whole name, which shortens with an ellipsis, and with no
+   room left for a few letters wraps out of sight (the chip is one line high), leaving the icon. Only
+   when even that doesn't fit (a long account name in a narrow window) does the row take a second line. */
+.editor .chips { flex-wrap: wrap; row-gap: 8px; }
+.editor .chips > .account-chip { flex-shrink: 0; }
+.editor .chips > .budget-chip { margin-left: auto; } /* at the right on a second line too */
+.editor .chips > .tax-chip { flex: 1000 0 40px; min-width: 40px; max-width: max-content; height: 34px; flex-wrap: wrap; align-content: flex-start; overflow: hidden; }
+.editor .tax-chip > .icon { margin-block: 8px; }
+.editor .tax-chip > .chip-text { flex: 1 1 1.75em; min-width: 1.75em; max-width: 120px; line-height: 34px; }
 .pp-fys .pp-month { white-space: nowrap; font-size: 13.5px; }
 .pp-kinds:has(> .segment:nth-child(5)) .segment { padding-inline: 4px; }
 
