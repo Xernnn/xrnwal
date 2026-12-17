@@ -1,7 +1,11 @@
 package com.xern.xrnwal
 
+import com.xern.xrnwal.data.DayAnswer
 import com.xern.xrnwal.data.DeviceLogin
+import com.xern.xrnwal.data.RateSource
 import com.xern.xrnwal.data.Refusal
+import com.xern.xrnwal.data.RefusalsNoted
+import com.xern.xrnwal.data.SeriesAnswer
 import com.xern.xrnwal.data.ServerAddress
 import com.xern.xrnwal.data.ServerFailure
 import com.xern.xrnwal.data.ServerLogin
@@ -14,8 +18,10 @@ import com.xern.xrnwal.data.sha256
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.LocalDate
 
 /** The login, the address and what the phone keeps of the sync, apart from the changes ([ChangeSyncTest]). */
 class SyncStoreTest {
@@ -127,5 +133,24 @@ class SyncStoreTest {
         // Past the server's 8 MB, every upload got 413 and the app said only "answered 413".
         assertEquals("Too large for the home server.", ServerFailure(413).message)
         assertFalse(ServerFailure(413).temporary)
+    }
+
+    @Test fun aRateRequestTurnedDownHoldsTheSyncBackToo() {
+        // Each try with a wrong password counts on the server, rates' as much as the sync's.
+        val store = SyncStore(MemoryPrefs())
+        var status = 401
+        val server = object : RateSource {
+            override fun day(day: LocalDate, codes: Collection<String>, base: String): DayAnswer? = throw ServerFailure(status)
+            override fun series(code: String, from: LocalDate, to: LocalDate, base: String): SeriesAnswer = throw ServerFailure(status)
+        }
+        val rates = RefusalsNoted(server, store) { 1_000L }
+        assertEquals(401, assertThrows(ServerFailure::class.java) { rates.day(LocalDate.of(2026, 12, 1), listOf("USD"), "AUD") }.status)
+        assertEquals(Refusal(401, 1_000L), store.refusal)
+        assertTrue(store.holdsBack(2_000L))
+        // A server that can't be reached says nothing about the login.
+        store.refusal = null
+        status = 0
+        assertThrows(ServerFailure::class.java) { rates.series("USD", LocalDate.of(2026, 11, 1), LocalDate.of(2026, 12, 1), "AUD") }
+        assertNull(store.refusal)
     }
 }

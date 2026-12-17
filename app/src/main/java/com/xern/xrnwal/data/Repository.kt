@@ -243,7 +243,8 @@ class Repository(
     private fun rateSource(): RateSource? {
         val sync = SyncStore(context)
         if (sync.holdsBack(System.currentTimeMillis())) return null
-        return sync.login()?.takeUnless { it.incomplete }?.let(::RateServer)
+        // A login the server turns down holds the sync back too (SyncStore.refusal).
+        return sync.login()?.takeUnless { it.incomplete }?.let { RefusalsNoted(RateServer(it), sync) }
     }
 
     val snapshot: StateFlow<Snapshot> = run {

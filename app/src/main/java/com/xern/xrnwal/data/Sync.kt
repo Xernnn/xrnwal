@@ -4,6 +4,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 import java.io.File
 import java.security.MessageDigest
+import java.time.LocalDate
 
 /** The server copy this phone last matched, and what may have reached it since. */
 data class SyncMeta(
@@ -98,6 +99,28 @@ data class Refusal(val status: Int, val at: Long) {
 
         fun of(failure: Exception?, now: Long): Refusal? =
             (failure as? ServerFailure)?.status?.takeIf { it == 401 || it == 429 }?.let { Refusal(it, now) }
+    }
+}
+
+/**
+ * [source], remembering a login the server turned down ([Refusal]) as the sync does, so neither the
+ * sync nor the rates send it again by themselves until it is entered again: each try would count as
+ * one more wrong password.
+ */
+class RefusalsNoted(
+    private val source: RateSource,
+    private val store: SyncStore,
+    private val clock: () -> Long = System::currentTimeMillis,
+) : RateSource {
+    override fun day(day: LocalDate, codes: Collection<String>, base: String) = noted { source.day(day, codes, base) }
+
+    override fun series(code: String, from: LocalDate, to: LocalDate, base: String) = noted { source.series(code, from, to, base) }
+
+    private inline fun <T> noted(ask: () -> T): T = try {
+        ask()
+    } catch (e: ServerFailure) {
+        Refusal.of(e, clock())?.let { store.refusal = it }
+        throw e
     }
 }
 
