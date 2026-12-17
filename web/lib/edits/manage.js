@@ -5,7 +5,7 @@
 // phone writes, in its order. A reorder gives the rows named the places 0, 1, 2... and leaves the
 // others where they were, as ReorderGrid's onMove saves only the group dragged in.
 
-import { addProblems, EditProblem, nameOf, putSettings, registerEdit, remove, reorder, rowOf, rows, safeCents, settingsOf } from '../edits.js'
+import { addProblems, EditProblem, freshId, nameOf, putSettings, registerEdit, remove, reorder, rowOf, rows, safeCents, settingsOf } from '../edits.js'
 import { canDeleteLedger, categoryInUse, changeCurrency, correction } from '../manage.js'
 import { browserOffset } from '../periods.js'
 import { ALL_LEDGERS, CREDIT, EXPENSE, INCOME, SAVINGS } from '../wallet.js'
@@ -21,7 +21,7 @@ addProblems({
 /** Adds [row] (its id first, as the phone writes it) under the next id; returns the id. */
 function add(doc, key, row) {
   const list = rows(doc, key)
-  const id = list.reduce((m, r) => Math.max(m, typeof r.id === 'number' ? r.id : 0), 0) + 1
+  const id = freshId(doc, key)
   list.push({ ...row, id })
   list.sort((a, b) => a.id - b.id)
   return id

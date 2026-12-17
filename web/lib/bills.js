@@ -3,7 +3,7 @@
 // rule's passed dates, a template, an import, Add again today.
 
 import { browserOffset } from './periods.js'
-import { EditProblem, nextId, rows } from './edits.js'
+import { EditProblem, freshId, rows } from './edits.js'
 import { TRANSFER } from './wallet.js'
 
 /** Puts [tagIds] on bill [billId] in place of its own, leaving out tags the wallet doesn't have. */
@@ -60,7 +60,7 @@ export function checkBill(wallet, bill, ledger = true) {
 /** Adds a bill made from [fields] with [tagIds] to [doc] under the next id, checked; returns the id. */
 export function addBill(doc, wallet, fields, tagIds = [], { check = true } = {}) {
   const bills = rows(doc, 'bills')
-  const id = nextId(bills)
+  const id = freshId(doc, 'bills')
   const row = billRow(wallet, fields, id)
   if (check) checkBill(wallet, row)
   bills.push(row)

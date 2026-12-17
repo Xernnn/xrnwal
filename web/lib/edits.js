@@ -51,8 +51,42 @@ export function rows(doc, key) {
   return doc[key]
 }
 
-/** The id a new row of [list] takes: one past the largest, as the phone's own counter would give. */
+/** One past the largest id of [list]: for a row nothing else names (see freshId). */
 export const nextId = list => list.reduce((m, r) => Math.max(m, typeof r.id === 'number' ? r.id : 0), 0) + 1
+
+const named = (list, ...keys) => (Array.isArray(list) ? list : []).flatMap(r => keys.map(k => r?.[k]))
+const namedInText = (list, key) => (Array.isArray(list) ? list : []).flatMap(r => String(r?.[key] ?? '').split(',').map(t => Number(t.trim())))
+
+/**
+ * The ids each table's rows are named by elsewhere. The phone deletes a row and leaves these as they
+ * are (a deleted account's plans, rules, templates and shops keep its id, and read it as gone), and
+ * its counter (AUTOINCREMENT) never gives an id out twice. So a new row must not take an id that is
+ * still named anywhere, or what named the old row would come back to life on it.
+ */
+const NAMED = {
+  accounts: d => [...named(d.bills, 'accountId', 'toAccountId'), ...named(d.adjustments, 'accountId'), ...named(d.recurring, 'accountId', 'toAccountId'),
+    ...named(d.plans, 'accountId', 'fromAccountId'), ...named(d.deposits, 'fromAccountId'), ...named(d.templates, 'accountId', 'toAccountId'),
+    ...named(d.shops, 'otherAccountId'), settingsOf(d).lastAccountId],
+  categories: d => [...named(d.categories, 'parentId'), ...named(d.bills, 'categoryId'), ...named(d.recurring, 'categoryId'), ...named(d.templates, 'categoryId'),
+    ...named(d.budgets, 'categoryId'), ...namedInText(d.shops, 'recent')],
+  tags: d => [...named(d.billTags, 'tagId'), ...namedInText(d.recurring, 'tagIds'), ...namedInText(d.templates, 'tagIds'), ...namedInText(d.shops, 'tagIds')],
+  recurring: d => named(d.bills, 'recurringId'),
+  ledgers: d => [...named(d.bills, 'ledgerId'), ...named(d.recurring, 'ledgerId'), settingsOf(d).homeLedger, settingsOf(d).activeLedger],
+  plans: d => named(d.deposits, 'planId'),
+  checklists: d => named(d.checklistItems, 'checklistId'),
+  bills: d => named(d.billTags, 'billId')
+}
+
+/** The id a new row of [doc]'s [key] takes: past every id the table holds and every id that names one of its rows. */
+export function freshId(doc, key) {
+  let top = 0
+  const see = v => {
+    if (Number.isSafeInteger(v) && v > top) top = v
+  }
+  for (const r of rows(doc, key)) see(r.id)
+  for (const v of NAMED[key]?.(doc) ?? []) see(v)
+  return top + 1
+}
 
 /** The row of [list] with [id], or EditProblem('gone'). */
 export function rowOf(list, id) {
@@ -67,7 +101,7 @@ export const byId = list => list.sort((a, b) => a.id - b.id)
 /** Adds [row] to [doc]'s [key] under the next id and returns that id. */
 export function insert(doc, key, row) {
   const list = rows(doc, key)
-  const id = nextId(list)
+  const id = freshId(doc, key)
   list.push({ ...row, id })
   byId(list)
   return id

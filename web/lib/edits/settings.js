@@ -2,7 +2,7 @@
 // Repository and pages save them. See lib/edits.js for how a handler works.
 
 import { AlreadyStored, accountCurrencies, missingRates, storedFingerprint } from '../csv.js'
-import { addProblems, EditProblem, nameOf, nextId, putSettings, registerEdit, remove, rowOf, rows } from '../edits.js'
+import { addProblems, EditProblem, freshId, nameOf, nextId, putSettings, registerEdit, remove, rowOf, rows } from '../edits.js'
 import { browserOffset, parseMonth } from '../periods.js'
 import { iconFor } from '../seed.js'
 import { copyProblem, currencyInUse, rebased } from '../settings.js'
@@ -162,7 +162,7 @@ registerEdit('import.rows', (doc, edit, ctx) => {
   const tagBy = new Map([...tags].sort((a, b) => a.id - b.id).map(t => [String(t.name).toLowerCase(), t]))
   const stored = new AlreadyStored(w.bills.map(storedFingerprint))
   const currencyOf = accountCurrencies(list, base)
-  const ids = { ledger: nextId(ledgers), account: nextId(accounts), category: nextId(categories), tag: nextId(tags), bill: nextId(bills) }
+  const ids = { ledger: freshId(doc, 'ledgers'), account: freshId(doc, 'accounts'), category: freshId(doc, 'categories'), tag: freshId(doc, 'tags'), bill: freshId(doc, 'bills') }
 
   const ledgerFor = name => {
     const n = name || 'General'
