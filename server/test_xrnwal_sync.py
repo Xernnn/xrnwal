@@ -361,6 +361,13 @@ class SyncServerTest(ServerCase):
         self.assertEqual((status, json.loads(body)["bills"][0]["note"]), (200, "one"))
         self.assertTrue(headers["X-Content-SHA256"])
 
+    def test_each_earlier_copy_is_listed_with_its_tag(self):
+        # A phone updating from 1.7.2 finds the copy it last had by its version and tag.
+        tags = [self.put(document(n), f'"{i}"')[2]["X-Tag"] for i, n in enumerate(("one", "two", "three"))]
+        earlier = json.loads(self.call("GET", "/versions")[1])
+        self.assertEqual([(e["version"], e["tag"]) for e in earlier], [(2, tags[1]), (1, tags[0])])
+        self.assertTrue(all(tags))
+
     def test_a_copy_past_the_history_is_still_there_in_the_daily_folder(self):
         self.put(document("first of the day"), '"0"')
         for i in range(1, srv.KEEP_VERSIONS + 3):

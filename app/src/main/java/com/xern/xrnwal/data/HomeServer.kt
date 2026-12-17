@@ -278,6 +278,8 @@ class SyncStore(private val prefs: SharedPreferences) : SyncMetaStore {
         syncedAt = prefs.getLong(SYNCED_AT, 0),
         tag = prefs.getString(TAG, null).orEmpty(),
         owed = prefs.getBoolean(OWED, false),
+        // A version kept by an app that never wrote BY_CHANGES: 1.7.2 or earlier, before this update.
+        fromWholeCopies = prefs.contains(VERSION) && !prefs.contains(BY_CHANGES),
     )
 
     // commit, not apply: this has to be on disk before the upload it describes leaves the phone.
@@ -289,6 +291,7 @@ class SyncStore(private val prefs: SharedPreferences) : SyncMetaStore {
         edit.putLong(SYNCED_AT, meta.syncedAt)
         edit.putString(TAG, meta.tag.ifEmpty { null })
         if (meta.owed) edit.putBoolean(OWED, true) else edit.remove(OWED)
+        if (meta.fromWholeCopies) edit.remove(BY_CHANGES) else edit.putBoolean(BY_CHANGES, true)
         edit.commit()
     }
 
@@ -304,6 +307,7 @@ class SyncStore(private val prefs: SharedPreferences) : SyncMetaStore {
         const val SYNCED_AT = "syncedAt"
         const val TAG = "tag"
         const val OWED = "owed"
+        const val BY_CHANGES = "byChanges"
         const val REFUSED = "refused"
         const val REFUSED_AT = "refusedAt"
     }

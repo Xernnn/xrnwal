@@ -23,6 +23,12 @@ data class SyncMeta(
      * next sync puts it over the server's copy whole, which the server files under Earlier copies.
      */
     val owed: Boolean = false,
+    /**
+     * This phone last synced as 1.7.2 and earlier did, whole copies, which recorded no changes: what
+     * changed here since that sync is in no pendingChanges row. The next sync finds it by comparing
+     * the wallet with the copy this phone last had (ChangeSync.adopt).
+     */
+    val fromWholeCopies: Boolean = false,
 )
 
 data class ServerCopy(
@@ -41,7 +47,7 @@ sealed interface PushResult {
 }
 
 @Serializable
-data class EarlierCopy(val id: String, val version: Long, val updated: String, val by: String = "", val bills: Int = 0)
+data class EarlierCopy(val id: String, val version: Long, val updated: String, val by: String = "", val bills: Int = 0, val tag: String = "")
 
 sealed interface SyncOutcome {
     data object UpToDate : SyncOutcome

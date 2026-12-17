@@ -825,6 +825,8 @@ def earlier_copies(user):
                     "updated": doc.get("updated", ""),
                     "by": doc.get("by", ""),
                     "bills": len(bills_of(doc)),
+                    # With its version, names the copy a device last had (a phone updating from 1.7.2).
+                    "tag": doc.get("tag", ""),
                 }
     return sorted(found.values(), key=lambda e: (str(e["updated"]), e["version"]), reverse=True)
 

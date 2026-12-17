@@ -322,6 +322,18 @@ class SettingsStore(private val prefs: SharedPreferences, private val clock: () 
         shareHomeLedger()
     }
 
+    @Synchronized
+    override fun changedSince(text: String) {
+        // Read as a copy is: a key the copy lacks has its default.
+        val base = runCatching { json.decodeFromString<Settings>(text) }.getOrNull() ?: return
+        val was = shared(base)
+        val now = shared(state.value)
+        val changed = (was.keys + now.keys).filter { was[it] != now[it] }
+        if (changed.isEmpty()) return
+        val at = clock()
+        save(state.value, waitingKeys.value + changed.associateWith { at })
+    }
+
     private companion object {
         const val KEY = "settings"
         const val WAITING = "syncWaiting"

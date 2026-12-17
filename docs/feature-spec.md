@@ -528,6 +528,7 @@ No situation asks which copy to keep:
 | All data deleted on this phone | Nothing is sent: the server's copy comes back at the next sync |
 | A backup restored from a file | It goes over the server's copy whole, for every device; the server keeps the one it replaces under Earlier copies |
 | Going back to an earlier copy | The phone's waiting changes go up first, then that copy goes over the server's whole and comes down to every device |
+| The first sync after the update from 1.7.2 or earlier, which recorded no changes | The phone compares its wallet with the copy it last had (the server's, or the earlier copy with that version and tag) and sends each difference as a change, so what it hadn't synced yet still goes up, over what other devices did meanwhile. Without that copy, only the rows the server lacks go up, and the server's copy is taken for the rest |
 
 A whole copy goes up only over the version the phone last had (`If-Match`), except for a restore,
 which was asked for. An upload whose answer was lost is recognised by its hash.

@@ -41,6 +41,9 @@ interface SyncSettings {
 
     /** Just before changes go up: they name the ledger Home shows ([Settings.homeLedger]). */
     fun beforeSending()
+
+    /** Marks each key whose value here differs from [text], a copy's settings, as changed here now and not sent. */
+    fun changedSince(text: String)
 }
 
 /** What the app does once changes from the server are in: drafts whose bills went wait again, reminders are set again. */
@@ -62,7 +65,8 @@ interface SyncHooks {
  *
  * The whole copy is still sent or taken where changes can't say it: the first sync with a server (a
  * new phone, a reinstalled one, one whose data was all deleted), a server that lost its log (410) or
- * had a part of its copy replaced whole, and a restore, which replaces every device's wallet. None of
+ * had a part of its copy replaced whole, and a restore, which replaces every device's wallet. (The
+ * first sync after the update from 1.7.2, which recorded no changes, finds them instead: [adopt].) None of
  * them overwrites the server's copy unless it is the version this phone last had (If-Match), or the
  * owner restored one, and the server files each copy it replaces under Earlier copies.
  */
@@ -107,6 +111,10 @@ class ChangeSync(
             when {
                 state.version == null -> return firstSync().also { fetchMissingPhotos() }
                 state.owed -> putWhole(state)
+                state.fromWholeCopies -> {
+                    adopt(state)
+                    return@repeat
+                }
                 !sendWaiting(state) -> return (if (sent) SyncOutcome.Uploaded else catchUp(state)).also { fetchMissingPhotos() }
             }
             sent = true
@@ -124,7 +132,7 @@ class ChangeSync(
      */
     fun hear(from: SyncMeta, waitSeconds: Int): Heard? {
         val version = from.version ?: return null
-        if (from.owed) return null
+        if (from.owed || from.fromWholeCopies) return null
         return server.changesAfter(version, from.tag, waitSeconds)
     }
 
@@ -134,7 +142,7 @@ class ChangeSync(
      */
     suspend fun take(heard: Heard, from: SyncMeta): SyncOutcome {
         val state = meta.load()
-        if (state.version != from.version || state.tag != from.tag || state.owed) return SyncOutcome.UpToDate
+        if (state.version != from.version || state.tag != from.tag || state.owed || state.fromWholeCopies) return SyncOutcome.UpToDate
         return when (heard) {
             Heard.Nothing -> {
                 meta.save(state.copy(syncedAt = clock()))
@@ -306,6 +314,72 @@ class ChangeSync(
         settings.replace(backup.settings, keepWaiting = true)
         meta.save(SyncMeta(copy.version, copy.hash, syncedAt = clock(), tag = copy.tag))
         hooks.landed(effects.goneBills, effects.reminders)
+    }
+
+    // The update from whole copies.
+
+    /**
+     * The first sync after the update from 1.7.2 or earlier, which synced whole copies and recorded no
+     * changes: what changed here since that sync waits in no pendingChanges row. This phone's wallet is
+     * compared with the copy it last had, and each row and setting that differs is recorded as changed
+     * here, to go up as changes over whatever the server has had since. That copy is the server's own
+     * while nothing came since, otherwise an earlier copy the server kept with its version and tag.
+     * Without it, only the rows the server lacks are recorded, as made here, and the server's copy is
+     * taken for the rest. A server with no copy takes this phone's whole, as from a new phone.
+     */
+    private suspend fun adopt(state: SyncMeta) {
+        val copy = server.current()
+        if (copy.version == 0L) {
+            meta.save(SyncMeta(syncedAt = state.syncedAt))
+            return
+        }
+        val base = if (copy.version == state.version && copy.tag == state.tag) {
+            copy.body
+        } else {
+            server.earlierCopies().firstOrNull { it.version == state.version && it.tag.isNotEmpty() && it.tag == state.tag }
+                ?.let { server.earlierCopy(it.id) }
+        }
+        if (base != null) {
+            val backup = BackupReader.read(base)
+            db.transaction { sql -> recordSince(sql, backup) }
+            settings.changedSince(backup.settings)
+            meta.save(state.copy(fromWholeCopies = false))
+            return
+        }
+        db.transaction { sql ->
+            val before = lastSeq(sql)
+            recordSince(sql, BackupReader.read(copy.body))
+            sql.execute("DELETE FROM pendingChanges WHERE seq > ? AND fields <> ?", before, SyncTables.MADE)
+        }
+        recover()
+    }
+
+    /**
+     * Records how this phone's wallet differs from [base] as changes made here, inside a transaction
+     * already open: the tables are filled from [base], what that recorded is dropped, and this phone's
+     * rows are put back, those [base] has and this phone doesn't deleted, so the triggers record each
+     * row made, deleted or edited, as they record the app's own writes.
+     */
+    private fun recordSince(sql: SyncSql, base: Backup) {
+        val mine = SyncTables.all.associateWith { rows.readAll(sql, it) }
+        val before = lastSeq(sql)
+        replaceAll(sql, base)
+        sql.execute("DELETE FROM pendingChanges WHERE seq > ?", before)
+        for (table in SyncTables.all.asReversed()) {
+            val kept = mine.getValue(table).mapNotNullTo(HashSet()) { keyOfRow(table, it) }
+            for (row in rows.readAll(sql, table)) {
+                val key = keyOfRow(table, row) ?: continue
+                if (key !in kept) rows.delete(sql, table, key)
+            }
+        }
+        // Rows already here go up as they are, as every other change of this phone's does.
+        for (table in SyncTables.all) mine.getValue(table).forEach { rows.write(sql, table, it, checked = false) }
+    }
+
+    /** The values of [row]'s key, as [SyncRows.keyOf] gives them. */
+    private fun keyOfRow(table: SyncTable<*>, row: JsonObject): List<Any>? {
+        val id = if (table.keys.size == 1) row[table.keys.single()] ?: return null else JsonObject(table.keys.associateWith { row[it] ?: return null })
+        return rows.keyOf(table, id)
     }
 
     /** Every synced table emptied and filled from [backup], inside a transaction already open. */

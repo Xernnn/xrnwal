@@ -241,13 +241,15 @@ The eight changes of `docs/next.md`: copy version 4, syncing a change at a time 
 exchange rate, split bills and people, the financial year and tax labels, subscriptions, holdings in
 net worth, and Analysis on the laptop. Tested with made-up wallets only:
 
-- 450 tests of the phone's code, among them the database moving from version 8 to 9, the triggers that
-  record each change, and both phones' syncing against the real server (25 cases and a random run of
-  two phones editing, deleting and going offline).
-- 565 tests of the page's code, among them every edit the page makes sent as changes and checked
+- 453 tests of the phone's code, among them the database moving from version 8 to 9, the triggers that
+  record each change, both phones' syncing against the real server (25 cases and a random run of
+  two phones editing, deleting and going offline), and the first sync after the update from 1.7.2:
+  what was changed on the phone and not yet synced still goes up, over what another device did
+  meanwhile (1.7.2 recorded no changes, so only comparing the wallet with its last copy finds them).
+- 566 tests of the page's code, among them every edit the page makes sent as changes and checked
   against what the server stores, and 115 runs in headless Chromium, two pages at once for the live
-  sync.
-- 155 tests of the server, among them a random run of a phone sending changes beside an older one
+  sync. Run in UTC as well as in Sydney's time, as GitHub runs them.
+- 156 tests of the server, among them a random run of a phone sending changes beside an older one
   putting whole copies.
 - The rules several apps must agree on are case files in `docs/cases/` (how a split or shared bill
   counts, holdings' values, subscriptions and their totals, the tax pack), run by the phone, the page

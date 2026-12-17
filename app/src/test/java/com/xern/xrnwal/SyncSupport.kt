@@ -226,7 +226,8 @@ class Line(private val server: SyncServer) : SyncServer {
 class TestPhone(server: PythonServer, name: String, private val photos: Boolean = false) : AutoCloseable {
     val db = JdbcSyncDatabase()
     val settings = SettingsStore(MemoryPrefs())
-    val meta = SyncStore(MemoryPrefs())
+    val prefs = MemoryPrefs()
+    val meta = SyncStore(prefs)
     val photoFolder: File = Files.createTempDirectory("photos").toFile()
     val line = Line(HomeServer(server.login, name))
     val rows = SyncRows(photoFolder)

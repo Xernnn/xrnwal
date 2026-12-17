@@ -278,17 +278,17 @@ class SyncRows(private val photoFolder: File) {
     }
 
     /**
-     * Writes [row], a whole row as the copy has it, in place of any with its key. Checked first, so a
+     * Writes [row], a whole row as the copy has it, in place of any with its key. [checked] first, so a
      * row this app can't use is refused before anything changes. A photo is kept by its file name
      * in [photoFolder]; one that isn't a plain file name is left off.
      */
-    fun write(sql: SyncSql, table: SyncTable<*>, row: JsonObject) {
+    fun write(sql: SyncSql, table: SyncTable<*>, row: JsonObject, checked: Boolean = true) {
         val photo = (row["photo"] as? JsonPrimitive)?.takeIf { table.name == "bills" && it.isString }?.content
         val local = if (photo == null) row else {
             val name = File(photo).name
             JsonObject(row + ("photo" to if (isSafePhotoName(name)) JsonPrimitive(File(photoFolder, name).path) else JsonNull))
         }
-        val values = encode(table, decode(table, local))
+        val values = encode(table, decode(table, local, checked))
         val columns = table.columns
         sql.execute(
             "INSERT OR REPLACE INTO ${q(table.sql)} (${columns.joinToString { q(it.name) }}) VALUES (${columns.joinToString { "?" }})",
