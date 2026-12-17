@@ -7,6 +7,7 @@ import com.xern.xrnwal.data.BillPart
 import com.xern.xrnwal.data.BillShare
 import com.xern.xrnwal.data.BillType
 import com.xern.xrnwal.data.Category
+import com.xern.xrnwal.data.CurrencyRate
 import com.xern.xrnwal.data.HomeServer
 import com.xern.xrnwal.data.Ledger
 import com.xern.xrnwal.data.ServerFailure
@@ -358,6 +359,27 @@ class ChangeSyncTest {
         assertEquals(JsonObject(mapOf("rolloverFrom" to JsonNull)), posted(a).single()["settings"])
         b.listen()
         assertNull(b.settings.settings.value.rolloverFrom)
+        assertSame(a, b)
+    }
+
+    @Test
+    fun ratesTypedByHandAndTheDailyUpdateGoUpAsRowsAndSettings() {
+        // As Repository.typeRate, setManual and updateRates write them.
+        val (a, b) = twoPhones()
+        a.put("rates", CurrencyRate("USD", 1.52))
+        a.settings.update { it.copy(ratesManual = "USD", ratesUpdatedAt = 1_797_000_000_000) }
+        a.sync()
+        assertEquals(setOf("rates"), posted(a).mapNotNull { it["table"]?.jsonPrimitive?.content }.toSet())
+        assertEquals(setOf("ratesManual", "ratesUpdatedAt"), posted(a).firstNotNullOf { it["settings"] }.jsonObject.keys)
+        b.listen()
+        assertEquals(listOf(CurrencyRate("USD", 1.52)), b.wallet().rates)
+        assertEquals("USD", b.settings.settings.value.ratesManual)
+        b.put("rates", CurrencyRate("USD", 1.55))
+        b.settings.update { it.copy(ratesAuto = false) }
+        b.sync()
+        a.listen()
+        assertEquals(1.55, a.wallet().rates.single().rate, 0.0)
+        assertFalse(a.settings.settings.value.ratesAuto)
         assertSame(a, b)
     }
 

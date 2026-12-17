@@ -192,6 +192,20 @@ class SyncTriggersTest {
     }
 
     @Test
+    fun everyTableOfTheCopyIsRecordedWithEveryColumn() {
+        // A table or column added to the database and left out here would never reach the server.
+        val local = setOf("Draft", "pendingChanges", "sqlite_sequence")
+        val tables = db.write { it.query("SELECT name FROM sqlite_master WHERE type = 'table'") }.map { it["name"] as String }.toSet()
+        assertEquals(tables - local, SyncTables.all.map { it.sql }.toSet())
+        val triggers = db.write { it.query("SELECT tbl_name FROM sqlite_master WHERE type = 'trigger'") }.groupingBy { it["tbl_name"] as String }.eachCount()
+        for (table in SyncTables.all) {
+            assertEquals(table.sql, 4, triggers[table.sql])
+            val columns = db.write { it.query("PRAGMA table_info(`${table.sql}`)") }.map { it["name"] as String }
+            assertEquals(table.sql, columns.toSet(), table.columns.map { it.name }.toSet())
+        }
+    }
+
+    @Test
     fun aChangeTakesTheTimeItWasMade() {
         val before = System.currentTimeMillis()
         put("bills", bill)
