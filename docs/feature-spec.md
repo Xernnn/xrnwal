@@ -715,7 +715,7 @@ a phone (below).
   or every ledger (docs/default-ledger.md); Expenses, Income and Balance in the card style chosen, with
   Balance Carryover; the budget card with the next recurring expense; the open checklists; the bills
   by day with each day's totals, Today with nothing yet, and Upcoming: the recurring bills of the
-  next seven days. Search over every bill, and the Filter from it. ← → step the period, T goes to
+  next seven days. Search over the ledger Home shows, and the Filter from it. ← → step the period, T goes to
   today's, F opens the Filter, `/` searches.
 - **Calendar:** the accounting month's grid with each day's expense and income, the month's figures,
   and the day picked with its bills and +. Arrows move the day, PageUp, PageDown, `[` and `]` the
