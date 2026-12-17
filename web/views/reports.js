@@ -6,7 +6,7 @@
 
 import { anyLayer, emptyNote, periodSwitcher, segmented, sheet, typingIn } from '../components.js'
 import {
-  average, averageUnits, budgetAt, categoryBills, daily, dearestDay, filterActive, flows as monthFlows, focusMonth, inRange, liveFilter, mix,
+  average, averageUnits, budgetAt, categoryBills, categorySum, daily, dearestDay, filterActive, flows as monthFlows, focusMonth, inRange, liveFilter, mix,
   monthWindow, NO_FILTER, pace, pointTitle, reportBills, shadeCuts, thenAt, topBills, trend, trendScale, weekdayAverages
 } from '../lib/insights.js'
 import { percent } from '../lib/money.js'
@@ -463,9 +463,9 @@ function categoryView(args) {
   const inPeriod = inRange(reportBills(w, u.filter, t), range)
   const mine = categoryBills(w, inPeriod, type, category ? id : null, topLevel)
   const all = totals(inPeriod)[sideOf(type)]
-  const sum = totals(mine)[sideOf(type)]
-  // At the top level, the subcategories under it, each opening its own bills.
-  const subs = topLevel && category ? w.ranking(mine, type, false).filter(r => r.category) : []
+  const sum = categorySum(w, mine, type, category ? id : null, topLevel)
+  // At the top level, the subcategories under it, each opening its own bills; not the other parts of a split bill.
+  const subs = topLevel && category ? w.ranking(mine, type, false).filter(r => r.category && w.rankKey(r.category.id, true) === id) : []
   return h('div', { class: 'reports category-bills' },
     h('div', { class: 'topbar page-head category-head' },
       h('a', { class: 'icon-button', href: '#/reports', 'aria-label': 'Back', title: 'Back (Esc)' }, icon('back')),

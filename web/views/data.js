@@ -125,7 +125,7 @@ function exportView() {
   }, { expense: 0, income: 0 })
   const newestFirst = [...bills].reverse().map(b => ({
     day: isoDay(Math.floor((b.atMillis + b.offsetSeconds * 1000) / 86_400_000)),
-    what: b.type === TRANSFER ? `${w.accountById.get(b.accountId)?.name.trim() ?? '–'} → ${w.accountById.get(b.toAccountId)?.name.trim() ?? '–'}` : w.categoryLabel(b.categoryId),
+    what: b.type === TRANSFER ? `${w.accountOrPerson(b.accountId)?.name.trim() ?? '–'} → ${w.accountOrPerson(b.toAccountId)?.name.trim() ?? '–'}` : w.categoryLabel(b.categoryId),
     note: b.note,
     type: b.type,
     amount: w.money(b.amountCents, b.currency)

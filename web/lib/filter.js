@@ -63,7 +63,8 @@ export function applyQuery(w, q) {
   const tags = new Set(q.tags)
   return w.bills.filter(b => {
     if (types.size && !types.has(b.type)) return false
-    if (cats.size && !cats.has(b.categoryId)) return false
+    // A split bill is found by any of its parts' categories.
+    if (cats.size && !cats.has(b.categoryId) && !w.partsOf(b.id).some(([id]) => cats.has(id))) return false
     if (ledgers.size && !ledgers.has(b.ledgerId)) return false
     if (accounts.size && !accounts.has(b.accountId) && !accounts.has(b.toAccountId)) return false
     if (tags.size && !w.tagIdsOf(b.id).some(t => tags.has(t))) return false

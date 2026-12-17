@@ -91,10 +91,10 @@ export function fill(w, template) {
   }
 }
 
-/** Snapshot.accountName: "Deleted" for one that is gone, null for none. */
+/** Snapshot.accountName: a person by name too, "Deleted" for one that is gone, null for none. */
 export function accountName(w, id) {
   if (id === null || id === undefined) return null
-  return w.accountById.get(id)?.name?.trim() ?? 'Deleted'
+  return w.accountOrPerson(id)?.name?.trim() ?? 'Deleted'
 }
 
 /** A template's name on its chip: its note, else the accounts of a transfer, else its category. */

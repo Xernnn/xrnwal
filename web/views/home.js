@@ -202,12 +202,12 @@ function upcomingRow(u) {
   const bill = upcomingBill(w, u)
   let middle
   if (bill.type === TRANSFER) {
-    middle = [h('div', { class: 'row-title', text: w.accountById.get(bill.accountId)?.name ?? 'No account' }),
+    middle = [h('div', { class: 'row-title', text: w.accountOrPerson(bill.accountId)?.name ?? 'No account' }),
       icon('down2', 'icon tiny accent-text'),
-      h('div', { class: 'row-title', text: w.accountById.get(bill.toAccountId)?.name ?? 'No account' }),
+      h('div', { class: 'row-title', text: w.accountOrPerson(bill.toAccountId)?.name ?? 'No account' }),
       bill.note ? h('div', { class: 'row-detail', text: bill.note }) : null]
   } else {
-    const account = s.showAccountOnCard ? w.accountById.get(bill.accountId)?.name?.trim() : null
+    const account = s.showAccountOnCard ? w.accountOrPerson(bill.accountId)?.name?.trim() : null
     const detail = [account, bill.note || null].filter(Boolean).join('  ')
     middle = [h('div', { class: 'row-title', text: w.categoryLabel(bill.categoryId) }), detail ? h('div', { class: 'row-detail', text: detail }) : null]
   }
