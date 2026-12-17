@@ -10,7 +10,7 @@ import { after, before, test } from 'node:test'
 import { toBase } from '../lib/allocation.js'
 import { applyQuery, emptyQuery } from '../lib/filter.js'
 import { NO_FILTER, pointTitle, reportBills, trend } from '../lib/insights.js'
-import { fyLabel, fyOf, fyRange, isoDay, periodRange, periodRules } from '../lib/periods.js'
+import { fyLabel, fyOf, fyRange, isoDay, periodRange, periodRules, plusMonths } from '../lib/periods.js'
 import { NOT_ONE, subscriptionsOf, TRACKED } from '../lib/subscriptions.js'
 import { packCsv, packName, receiptNames, taxPack } from '../lib/tax.js'
 import { crc32 } from '../lib/zip.js'
@@ -425,5 +425,39 @@ test('Subscriptions: the price-up mark, Not a subscription with Undo, Track, and
   assert.equal(await page.eval('document.querySelector(".pl-amount-input")?.value'), '12.99')
   await open('#/subscriptions', 'document.querySelector(".subs-row[data-sub=\'music\'] .subs-recurring")')
   assert.equal(await page.eval('document.querySelector(".subs-row[data-sub=\'music\'] .subs-recurring").getAttribute("href")'), `#/recurring/${id}`)
+  assert.deepEqual(page.errors, [])
+})
+
+test('Subscriptions: one tracked but two charges late is listed under Ended, counts in neither figure, and can still be let go', async () => {
+  // The phone writes a newer copy: a magazine tracked monthly, its last of six charges four months ago.
+  const doc = structuredClone(stored())
+  const top = Math.max(...doc.bills.map(b => b.id), ...doc.subscriptions.map(s => s.id))
+  const noon = day => (day * 86400 - 10 * 3600 + 12 * 3600) * 1000
+  for (let back = 9; back >= 4; back--) {
+    const magazine = { ...doc.bills.find(b => b.note === 'Music'), id: top + 10 - back, atMillis: noon(plusMonths(today, -back)), offsetSeconds: 36000, amountCents: 850, note: 'Magazine', recurringId: null }
+    delete magazine.taxId
+    doc.bills.push(magazine)
+  }
+  doc.subscriptions.push({ id: top + 20, key: 'magazine', name: 'Magazine', categoryId: 9, cadence: 'MONTHLY', status: TRACKED, recurringId: null })
+  const cur = server.stored()
+  await server.phonePut(doc, `"${cur.version}"`, cur.tag)
+  await page.goto('about:blank')
+  await page.goto(server.base + '#/subscriptions')
+  await page.waitFor('document.querySelector(".subs-ended .subs-row[data-sub=\'magazine\']")', 'Magazine under Ended')
+
+  const w = new Wallet(stored())
+  const now = subscriptionsOf(w, stored(), today)
+  assert.deepEqual(now.ended.map(s => s.key), ['magazine'])
+  assert.equal(await one('.subs-ended .section-title'), 'Ended')
+  assert.ok(!(await has('.subs-tracked .subs-row[data-sub="magazine"]')))
+  assert.equal(await one('[data-figure=month]'), w.money(now.perMonth))
+  assert.equal(await one('[data-figure=year]'), w.money(now.perYear))
+  const without = { ...stored(), subscriptions: stored().subscriptions.filter(s => s.key !== 'magazine') }
+  assert.equal(now.perYear, subscriptionsOf(new Wallet(without), without, today).perYear)
+
+  // Its choices stay: Not a subscription moves it out of Ended.
+  await fromMenu('.subs-ended .subs-row[data-sub="magazine"]', 'Not a subscription')
+  await storedWhen(d => d.subscriptions.some(s => s.key === 'magazine' && s.status === NOT_ONE), 'Magazine let go')
+  await page.waitFor('!document.querySelector(".subs-ended") && document.querySelector("[data-hidden=\'magazine\']")', 'out of Ended')
   assert.deepEqual(page.errors, [])
 })

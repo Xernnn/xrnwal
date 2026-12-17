@@ -4,7 +4,7 @@
     "Every subscriptions row with status 0 (tracked; Make recurring tracks one too) counts, each row on its own. Rows with status 1 (not a subscription) and subscriptions found but not decided count not.",
     "A row's bills: the expenses (type 0) of every ledger, ahead of today too. With a recurringId, that recurring rule's bills (bills.recurringId), whatever their note or category. Without one, the bills in its categoryId (in any category when it has none) whose note, trimmed and case-folded (Python's casefold: lower case, ß as ss), is its name or its key, trimmed and case-folded.",
     "Its cost a year: its newest bill (the latest day; on one day, the larger amount) at your own part in the base currency, by the allocation rule (docs/cases/allocation.json), times 52 (WEEKLY), 12 (MONTHLY) or 1 (YEARLY). A row with no bill costs 0.",
-    "Whether its charges have stopped doesn't matter: a tracked row counts until it is marked otherwise.",
+    "One has stopped (two charges missed) when today is more than 3 days after its newest bill's day plus two steps, each step 7 days (WEEKLY), or java.time's plusMonths of 1 (MONTHLY) or 12 (YEARLY) taken one after the other: it counts nothing and is left out of count and items, and the Subscriptions page lists it under Ended. One with no bill hasn't.",
     "perYear: the sum of the rows' costs a year. perMonth: perYear / 12, rounded half to even (Python's round)."
   ],
   "input": {
@@ -591,6 +591,102 @@
       {
         "id": 44,
         "type": 0,
+        "day": "2026-07-14",
+        "categoryId": 1,
+        "accountId": 1,
+        "amountCents": 899,
+        "currency": "AUD",
+        "rate": 1,
+        "note": "Language app",
+        "recurringId": null
+      },
+      {
+        "id": 45,
+        "type": 0,
+        "day": "2026-08-14",
+        "categoryId": 1,
+        "accountId": 1,
+        "amountCents": 899,
+        "currency": "AUD",
+        "rate": 1,
+        "note": "Language app",
+        "recurringId": null
+      },
+      {
+        "id": 46,
+        "type": 0,
+        "day": "2026-09-14",
+        "categoryId": 1,
+        "accountId": 1,
+        "amountCents": 899,
+        "currency": "AUD",
+        "rate": 1,
+        "note": "Language app",
+        "recurringId": null
+      },
+      {
+        "id": 47,
+        "type": 0,
+        "day": "2026-10-14",
+        "categoryId": 1,
+        "accountId": 1,
+        "amountCents": 899,
+        "currency": "AUD",
+        "rate": 1,
+        "note": "Language app",
+        "recurringId": null
+      },
+      {
+        "id": 48,
+        "type": 0,
+        "day": "2026-07-13",
+        "categoryId": 1,
+        "accountId": 1,
+        "amountCents": 599,
+        "currency": "AUD",
+        "rate": 1,
+        "note": "Podcast",
+        "recurringId": null
+      },
+      {
+        "id": 49,
+        "type": 0,
+        "day": "2026-08-13",
+        "categoryId": 1,
+        "accountId": 1,
+        "amountCents": 599,
+        "currency": "AUD",
+        "rate": 1,
+        "note": "Podcast",
+        "recurringId": null
+      },
+      {
+        "id": 50,
+        "type": 0,
+        "day": "2026-09-13",
+        "categoryId": 1,
+        "accountId": 1,
+        "amountCents": 599,
+        "currency": "AUD",
+        "rate": 1,
+        "note": "Podcast",
+        "recurringId": null
+      },
+      {
+        "id": 51,
+        "type": 0,
+        "day": "2026-10-13",
+        "categoryId": 1,
+        "accountId": 1,
+        "amountCents": 599,
+        "currency": "AUD",
+        "rate": 1,
+        "note": "Podcast",
+        "recurringId": null
+      },
+      {
+        "id": 52,
+        "type": 0,
         "day": "2026-11-26",
         "categoryId": 5,
         "accountId": 1,
@@ -601,7 +697,7 @@
         "recurringId": null
       },
       {
-        "id": 45,
+        "id": 53,
         "type": 0,
         "day": "2026-12-03",
         "categoryId": 5,
@@ -613,7 +709,7 @@
         "recurringId": null
       },
       {
-        "id": 46,
+        "id": 54,
         "type": 0,
         "day": "2026-12-10",
         "categoryId": 5,
@@ -625,7 +721,7 @@
         "recurringId": null
       },
       {
-        "id": 47,
+        "id": 55,
         "type": 0,
         "day": "2026-10-03",
         "categoryId": 1,
@@ -637,7 +733,7 @@
         "recurringId": null
       },
       {
-        "id": 48,
+        "id": 56,
         "type": 0,
         "day": "2026-11-03",
         "categoryId": 1,
@@ -649,7 +745,7 @@
         "recurringId": null
       },
       {
-        "id": 49,
+        "id": 57,
         "type": 0,
         "day": "2026-12-03",
         "categoryId": 1,
@@ -661,7 +757,7 @@
         "recurringId": null
       },
       {
-        "id": 50,
+        "id": 58,
         "type": 0,
         "day": "2027-01-03",
         "categoryId": 1,
@@ -673,7 +769,7 @@
         "recurringId": null
       },
       {
-        "id": 51,
+        "id": 59,
         "type": 0,
         "day": "2026-12-01",
         "categoryId": 1,
@@ -685,7 +781,7 @@
         "recurringId": null
       },
       {
-        "id": 52,
+        "id": 60,
         "type": 0,
         "day": "2026-12-08",
         "categoryId": 1,
@@ -697,7 +793,7 @@
         "recurringId": null
       },
       {
-        "id": 53,
+        "id": 61,
         "type": 0,
         "day": "2026-12-15",
         "categoryId": 1,
@@ -709,7 +805,7 @@
         "recurringId": null
       },
       {
-        "id": 54,
+        "id": 62,
         "type": 0,
         "day": "2026-07-01",
         "categoryId": 3,
@@ -721,7 +817,7 @@
         "recurringId": null
       },
       {
-        "id": 55,
+        "id": 63,
         "type": 0,
         "day": "2026-08-01",
         "categoryId": 3,
@@ -733,7 +829,7 @@
         "recurringId": null
       },
       {
-        "id": 56,
+        "id": 64,
         "type": 0,
         "day": "2026-09-01",
         "categoryId": 3,
@@ -745,7 +841,7 @@
         "recurringId": null
       },
       {
-        "id": 57,
+        "id": 65,
         "type": 0,
         "day": "2026-10-01",
         "categoryId": 3,
@@ -757,7 +853,7 @@
         "recurringId": null
       },
       {
-        "id": 58,
+        "id": 66,
         "type": 0,
         "day": "2026-11-01",
         "categoryId": 3,
@@ -769,7 +865,7 @@
         "recurringId": null
       },
       {
-        "id": 59,
+        "id": 67,
         "type": 0,
         "day": "2026-12-01",
         "categoryId": 3,
@@ -887,13 +983,31 @@
         "cadence": "WEEKLY",
         "status": 1,
         "recurringId": null
+      },
+      {
+        "id": 12,
+        "key": "language app",
+        "name": "Language app",
+        "categoryId": 1,
+        "cadence": "MONTHLY",
+        "status": 0,
+        "recurringId": null
+      },
+      {
+        "id": 13,
+        "key": "podcast",
+        "name": "Podcast",
+        "categoryId": 1,
+        "cadence": "MONTHLY",
+        "status": 0,
+        "recurringId": null
       }
     ]
   },
   "expected": {
     "count": 10,
-    "perYear": 396150,
-    "perMonth": 33012,
+    "perYear": 402150,
+    "perMonth": 33512,
     "items": [
       {
         "id": 1,
@@ -926,11 +1040,6 @@
         "yearCents": 18264
       },
       {
-        "id": 7,
-        "lastCents": 399,
-        "yearCents": 4788
-      },
-      {
         "id": 8,
         "lastCents": 1200,
         "yearCents": 62400
@@ -944,7 +1053,16 @@
         "id": 10,
         "lastCents": null,
         "yearCents": 0
+      },
+      {
+        "id": 12,
+        "lastCents": 899,
+        "yearCents": 10788
       }
+    ],
+    "ended": [
+      7,
+      13
     ]
   }
 }
