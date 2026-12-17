@@ -14,11 +14,15 @@ export const CREDIT = 1
 
 /** The settings the page reads, with the phone's defaults for any a copy lacks. */
 export const DEFAULT_SETTINGS = {
+  nickname: 'Me',
+  avatar: '🦊',
+  themeMode: 1,
   accent: 0,
   activeLedger: 0,
   baseCurrency: 'AUD',
   budgetEnabled: true,
   showTagsOnCard: true,
+  checklistOnHome: true,
   startDay: 1,
   weekendRule: 0,
   belonging: 0,
@@ -28,6 +32,7 @@ export const DEFAULT_SETTINGS = {
   decimals: 0,
   firstDayOfWeek: 1,
   cardStyle: 1,
+  noteSuggestions: false,
   showAccountOnCard: true,
   expenseColor: 0xffff3b30,
   incomeColor: 0xff00d639,
@@ -35,6 +40,9 @@ export const DEFAULT_SETTINGS = {
   incomeArrowColor: 0xff00d639,
   arrowsReversed: false,
   includeFuture: true,
+  welcomeSeen: false,
+  ratesUpdatedAt: 0,
+  trendScroll: false,
   lastAccountId: null,
   homeLedger: 0,
   rolloverFrom: null

@@ -154,7 +154,7 @@ export const ledgerCover = ledger => (ledger ? LEDGER_COVERS[ledger.cover] ?? LE
 /** The ledger Home shows: the one picked on this page, else the one the phone last showed. */
 export function shownLedger() {
   const w = S.wallet
-  const picked = uiOf('home').ledger ?? null
+  const picked = S.ui.home?.ledger ?? null
   if (picked !== null && (picked === ALL_LEDGERS || w.ledgerById.has(picked))) return picked
   return w.homeLedger()
 }

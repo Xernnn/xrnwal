@@ -31,7 +31,9 @@ const KEYS = {
   ArrowUp: { code: 'ArrowUp', keyCode: 38 },
   ArrowDown: { code: 'ArrowDown', keyCode: 40 },
   Home: { code: 'Home', keyCode: 36 },
-  End: { code: 'End', keyCode: 35 }
+  End: { code: 'End', keyCode: 35 },
+  PageUp: { code: 'PageUp', keyCode: 33 },
+  PageDown: { code: 'PageDown', keyCode: 34 }
 }
 const MODS = { Alt: 1, Control: 2, Meta: 4, Shift: 8 }
 
