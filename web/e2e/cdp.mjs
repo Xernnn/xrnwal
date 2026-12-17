@@ -38,11 +38,26 @@ const KEYS = {
 const MODS = { Alt: 1, Control: 2, Meta: 4, Shift: 8 }
 
 /**
+ * Starts Chromium, and once more, with twice the time, if the first one didn't come up: on a busy
+ * CI machine two browsers starting at once each once took over 30 s, and every test of both files
+ * failed without having run.
+ */
+export async function launch(options = {}) {
+  try {
+    return await launchOnce(options)
+  } catch (e) {
+    if (!/^Chromium didn't (start|answer)/.test(e.message)) throw e
+    console.error(`# ${e.message.split(':')[0]}; starting it again`)
+    return await launchOnce({ ...options, startTimeout: 2 * (options.startTimeout ?? 30_000) })
+  }
+}
+
+/**
  * Starts Chromium, or throws once [startTimeout] ms pass without it: then the browser is killed, so
  * nothing it started keeps the test run waiting. (A CI run once timed out here at 10 s, and the
  * browser left running held the suite open until the job's 30-minute limit.)
  */
-export async function launch({ width = 1094, height = 862, startTimeout = 30_000 } = {}) {
+async function launchOnce({ width = 1094, height = 862, startTimeout = 30_000 } = {}) {
   const exe = findChrome()
   if (!exe) throw new Error('no Chromium found (set XRNWAL_CHROME)')
   const profile = mkdtempSync(join(tmpdir(), 'xrnwal-chrome-'))
