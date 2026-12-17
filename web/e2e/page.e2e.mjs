@@ -248,7 +248,7 @@ test("the xrnhub window's device login opens the page straight on Home, with no 
 
 test('a copy from a newer phone is shown and never written', async () => {
   const cur = server.stored()
-  const newer = { ...cur.data, version: 4 }
+  const newer = { ...cur.data, version: 5 }
   await server.phonePut(newer, `"${cur.version}"`, cur.tag)
   await page.goto(server.base)
   await page.waitFor('document.querySelector(".banner")', 'the banner')

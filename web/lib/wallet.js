@@ -11,6 +11,8 @@ export const TRANSFER = 2
 export const ALL_LEDGERS = 0
 export const SAVINGS = 0
 export const CREDIT = 1
+/** An account of kind 2 is a person (docs/next.md part 3): kept out of [Wallet.accounts], in [Wallet.people]. */
+export const PERSON = 2
 
 /** The settings the page reads, with the phone's defaults for any a copy lacks. */
 export const DEFAULT_SETTINGS = {
@@ -45,7 +47,10 @@ export const DEFAULT_SETTINGS = {
   trendScroll: false,
   lastAccountId: null,
   homeLedger: 0,
-  rolloverFrom: null
+  rolloverFrom: null,
+  fyStartMonth: 7,
+  ratesAuto: true,
+  ratesManual: ''
 }
 
 const bySortThenId = (a, b) => (a.sort ?? 0) - (b.sort ?? 0) || a.id - b.id
@@ -90,7 +95,11 @@ export class Wallet {
     this.settings = { ...DEFAULT_SETTINGS, ...(settings && typeof settings === 'object' ? settings : {}) }
     const list = key => (Array.isArray(doc[key]) ? doc[key] : [])
     this.ledgers = [...list('ledgers')].sort(bySortThenId)
-    this.accounts = [...list('accounts')].map(a => ({ kind: SAVINGS, icon: '💳', color: 0xff3a3a3f, currency: 'AUD', openingCents: 0, includeInTotal: true, archived: false, sort: 0, ...a })).sort(bySortThenId)
+    const accounts = [...list('accounts')].map(a => ({ kind: SAVINGS, icon: '💳', color: 0xff3a3a3f, currency: 'AUD', openingCents: 0, includeInTotal: true, archived: false, sort: 0, ...a })).sort(bySortThenId)
+    // As the phone's Snapshot (ownAccounts): the people are kept out of the accounts, so no list,
+    // picker or figure that reads them shows or counts one, until a page does on purpose from people.
+    this.accounts = accounts.filter(a => a.kind !== PERSON)
+    this.people = accounts.filter(a => a.kind === PERSON)
     this.categories = [...list('categories')].map(c => ({ parentId: null, active: true, sort: 0, ...c })).sort(bySortThenId)
     this.tags = [...list('tags')].map(t => ({ color: 0xffffb300, sort: 0, ...t })).sort(bySortThenId)
     // As the phone's list: newest first, then the larger id.

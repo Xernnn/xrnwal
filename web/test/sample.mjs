@@ -237,6 +237,123 @@ export function richDoc(today, options = {}) {
   return doc
 }
 
+/**
+ * The made-up wallet as copy version 4 holds it (docs/next.md, "New data"), on top of richDoc: two
+ * people (accounts of kind 2) with bills shared with them, paid by one and settled; bills split over
+ * categories; holdings of every kind, with lots, values and a year of daily prices; two decisions
+ * about subscriptions; three tax labels on bills and a category; and one saved view. Every new row
+ * has an id by version 4's rule, made "this morning", so each [today] gives the same ones. For the
+ * pages that read version 4's tables; richDoc and sampleDoc stay as the older tests know them.
+ */
+export function nextDoc(today, options = {}) {
+  const doc = richDoc(today, options)
+  doc.version = 4
+  doc.settings = JSON.stringify({ ...JSON.parse(doc.settings), fyStartMonth: 7, ratesAuto: true, ratesManual: 'VND', ...(options.settings ?? {}) })
+  // Ids by version 4's rule (lib/edits.js newId), as made one after another at 07:00 today.
+  let last = Math.max((at(today, 7 * 60) - Date.UTC(2026, 0, 1)) * 128, 2 ** 32)
+  const nid = () => ++last
+  const bill = (d, minutes, fields) => ({
+    id: nid(), ledgerId: 1, type: 0, categoryId: null, accountId: 2, toAccountId: null, amountCents: 0, currency: 'AUD', rate: 1.0,
+    feeCents: 0, toAmountCents: null, note: '', photo: null, atMillis: at(d, minutes), inBudget: true, recurringId: null, offsetSeconds: OFFSET, ...fields
+  })
+
+  // Tax labels, and a category that gives one to its new bills.
+  const work = { id: nid(), name: 'Work', sort: 0 }
+  const study = { id: nid(), name: 'Study', sort: 1 }
+  const donations = { id: nid(), name: 'Donations', sort: 2 }
+  doc.taxKinds = [work, study, donations]
+  const household = { id: nid(), type: 0, name: 'Household', icon: '🧺', parentId: null, active: true, sort: 7 }
+  const charity = { id: nid(), type: 0, name: 'Charity', icon: '🎗', parentId: null, active: true, sort: 8, taxId: donations.id }
+  doc.categories.push(household, charity)
+
+  // Two people: what they owe you is their balance.
+  const sam = { id: nid(), name: 'Sam', kind: 2, icon: '🧑', color: 0xff5c6bc0, currency: 'AUD', openingCents: 0, note: '', includeInTotal: true, archived: false, sort: 0 }
+  const riley = { id: nid(), name: 'Riley', kind: 2, icon: '👩', color: 0xffef6c00, currency: 'AUD', openingCents: 0, note: '', includeInTotal: true, archived: false, sort: 1 }
+  doc.accounts.push(sam, riley)
+
+  const more = []
+  // Split over two categories: the bill's own category is its largest part.
+  const supermarket = bill(today - 3, 17 * 60, { categoryId: 1, amountCents: 12480, note: 'Supermarket' })
+  // Dinner for three, paid by you, shared evenly.
+  const dinner = bill(today - 6, 20 * 60, { categoryId: 1, amountCents: 9000, note: 'Dinner' })
+  // Split and shared: Sam owes a third of the groceries.
+  const groceries = bill(today - 10, 11 * 60, { categoryId: 1, amountCents: 6000, note: 'Groceries' })
+  // Paid by Riley for you: you owe it.
+  const present = bill(today - 12, 15 * 60, { categoryId: 7, accountId: riley.id, amountCents: 4500, note: 'Present for Mum' })
+  // Sam settles up part of what they owe.
+  const settle = bill(today - 2, 9 * 60, { type: 2, accountId: sam.id, toAccountId: 2, amountCents: 3000, note: 'Settle up' })
+  more.push(supermarket, dinner, groceries, present, settle)
+  doc.billParts = [
+    { billId: supermarket.id, categoryId: 1, amountCents: 9000, note: '' },
+    { billId: supermarket.id, categoryId: household.id, amountCents: 3480, note: 'Cleaning' },
+    { billId: groceries.id, categoryId: 1, amountCents: 4000, note: '' },
+    { billId: groceries.id, categoryId: household.id, amountCents: 2000, note: '' }
+  ]
+  doc.billShares = [
+    { billId: dinner.id, accountId: sam.id, amountCents: 3000 },
+    { billId: dinner.id, accountId: riley.id, amountCents: 3000 },
+    { billId: groceries.id, accountId: sam.id, amountCents: 2000 }
+  ]
+
+  // Tax labels on bills: work travel and the design jobs, a course, gifts to charity; some with receipts.
+  for (const b of doc.bills) if (b.note === 'Design job') b.taxId = work.id
+  const course = bill(today - 20, 10 * 60, { categoryId: 1, amountCents: 34900, note: 'Online course', taxId: study.id, photo: 'receipt-1.png' })
+  const gift = bill(today - 25, 12 * 60, { categoryId: charity.id, amountCents: 5000, note: 'Food bank', taxId: donations.id })
+  const conference = bill(today - 40, 8 * 60, { categoryId: 3, amountCents: 18900, note: 'Train to conference', taxId: work.id, photo: 'receipt-1.png' })
+  more.push(course, gift, conference)
+
+  // Music, monthly for a year, its price up three months ago; and coffee, which isn't a subscription.
+  for (let back = 11; back >= 0; back--) {
+    const day = Math.min(monthStart(today, back) + 4, today)
+    more.push(bill(day, 6 * 60, { categoryId: 9, amountCents: back < 3 ? 1299 : 1199, note: 'Music' }))
+  }
+  doc.subscriptions = [
+    { id: nid(), key: 'music', name: 'Music', categoryId: 9, cadence: 'MONTHLY', status: 0, recurringId: null },
+    { id: nid(), key: 'flat white', name: 'Flat white', categoryId: 2, cadence: 'WEEKLY', status: 1, recurringId: null }
+  ]
+  doc.bills = [...doc.bills, ...more].sort((a, b) => a.id - b.id)
+
+  // Holdings of every kind: two priced by symbol with lots, four valued now and then.
+  const fund = { id: nid(), name: 'Index fund', kind: 0, symbol: 'VAS.AX', currency: 'AUD', includeInTotal: true, archived: false, sort: 0, note: '' }
+  const coin = { id: nid(), name: 'Bitcoin', kind: 1, symbol: 'BTC', currency: 'AUD', includeInTotal: true, archived: false, sort: 1, note: '' }
+  const pension = { id: nid(), name: 'Super', kind: 2, symbol: '', currency: 'AUD', includeInTotal: true, archived: false, sort: 2, note: '' }
+  const flat = { id: nid(), name: 'Flat', kind: 3, symbol: '', currency: 'AUD', includeInTotal: true, archived: false, sort: 3, note: 'Half share' }
+  const car = { id: nid(), name: 'Car', kind: 4, symbol: '', currency: 'AUD', includeInTotal: true, archived: false, sort: 4, note: '' }
+  const watch = { id: nid(), name: 'Watch', kind: 5, symbol: '', currency: 'AUD', includeInTotal: false, archived: false, sort: 5, note: '' }
+  doc.holdings = [fund, coin, pension, flat, car, watch]
+  doc.lots = [
+    { id: nid(), holdingId: fund.id, epochDay: today - 330, units: '20', cents: 190000, billId: null },
+    { id: nid(), holdingId: fund.id, epochDay: today - 120, units: '10.5', cents: 105000, billId: null },
+    { id: nid(), holdingId: fund.id, epochDay: today - 30, units: '-5', cents: -52000, billId: null },
+    { id: nid(), holdingId: coin.id, epochDay: today - 200, units: '0.015', cents: 150000, billId: null }
+  ]
+  doc.valuations = [
+    ...[330, 240, 150, 60].map((back, i) => ({ holdingId: pension.id, epochDay: today - back, valueCents: 8500000 + i * 210000 })),
+    { holdingId: flat.id, epochDay: today - 300, valueCents: 42000000 },
+    { holdingId: flat.id, epochDay: today - 90, valueCents: 43500000 },
+    { holdingId: car.id, epochDay: today - 350, valueCents: 1800000 },
+    { holdingId: car.id, epochDay: today - 10, valueCents: 1550000 },
+    { holdingId: watch.id, epochDay: today - 200, valueCents: 120000 }
+  ].sort((a, b) => a.holdingId - b.holdingId || a.epochDay - b.epochDay)
+  // A year of closing prices: the fund on weekdays only, the coin every day. A seeded walk.
+  let seed = 11
+  const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647)
+  const prices = []
+  let fundPrice = 95
+  let coinPrice = 98000
+  for (let d = today - 365; d < today; d++) {
+    fundPrice = Math.max(80, fundPrice * (1 + (rand() - 0.47) * 0.012))
+    coinPrice = Math.max(40000, coinPrice * (1 + (rand() - 0.48) * 0.04))
+    const weekday = ((d % 7) + 7 + 3) % 7 // 0 Monday ... 6 Sunday (1970-01-01 was a Thursday)
+    if (weekday < 5) prices.push({ symbol: 'VAS.AX', epochDay: d, price: Math.round(fundPrice * 100) / 100, currency: 'AUD' })
+    prices.push({ symbol: 'BTC', epochDay: d, price: Math.round(coinPrice), currency: 'AUD' })
+  }
+  doc.prices = prices.sort((a, b) => (a.symbol < b.symbol ? -1 : a.symbol > b.symbol ? 1 : a.epochDay - b.epochDay))
+
+  doc.views = [{ id: nid(), name: 'Spending by category', spec: JSON.stringify({ rows: 'category', columns: 'month', measure: 'spending', filter: {} }), sort: 0 }]
+  return doc
+}
+
 /** [day] moved by [n] months, kept within the month. */
 function plusMonthsDay(day, n) {
   const d = new Date(day * 86400000)

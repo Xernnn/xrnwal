@@ -5,8 +5,8 @@ import { AlreadyStored, accountCurrencies, missingRates, storedFingerprint } fro
 import { addProblems, EditProblem, freshId, nameOf, newId, nextId, putSettings, registerEdit, remove, rowOf, rows } from '../edits.js'
 import { browserOffset, parseMonth } from '../periods.js'
 import { iconFor } from '../seed.js'
-import { copyProblem, currencyInUse, rebased } from '../settings.js'
-import { EXPENSE, INCOME, TRANSFER } from '../wallet.js'
+import { copyProblem, currencyInUse, MANUAL_RATES, rebased } from '../settings.js'
+import { EXPENSE, INCOME, PERSON, TRANSFER } from '../wallet.js'
 
 /**
  * The synced settings the page may change, each with what it must be (Settings.problem). The app
@@ -44,7 +44,11 @@ export const SETTING_RULES = {
   includeFuture: bool,
   welcomeSeen: bool,
   // "2026-12", or undefined to take it out (rollover off).
-  rolloverFrom: v => v === undefined || parseMonth(v) !== null
+  rolloverFrom: v => v === undefined || parseMonth(v) !== null,
+  fyStartMonth: int(1, 12),
+  ratesAuto: bool,
+  // "USD,VND": the currencies whose rate was typed by hand (Settings.MANUAL_RATES).
+  ratesManual: v => typeof v === 'string' && MANUAL_RATES.test(v)
 }
 
 addProblems({ setting: "That setting can't be changed here" })
@@ -158,7 +162,8 @@ registerEdit('import.rows', (doc, edit, ctx) => {
   const billTags = rows(doc, 'billTags')
   // As the phone's associateBy: a later row of the same name answers for it.
   const ledgerBy = new Map([...ledgers].sort((a, b) => a.id - b.id).map(l => [String(l.name).toLowerCase(), l]))
-  const accountBy = new Map([...accounts].sort((a, b) => a.id - b.id).map(a => [String(a.name).trim().toLowerCase(), a]))
+  // People (kind 2) aren't accounts a file's rows go to, as on the phone (ownAccounts).
+  const accountBy = new Map([...accounts].filter(a => a.kind !== PERSON).sort((a, b) => a.id - b.id).map(a => [String(a.name).trim().toLowerCase(), a]))
   const tagBy = new Map([...tags].sort((a, b) => a.id - b.id).map(t => [String(t.name).toLowerCase(), t]))
   const stored = new AlreadyStored(w.bills.map(storedFingerprint))
   const currencyOf = accountCurrencies(list, base)

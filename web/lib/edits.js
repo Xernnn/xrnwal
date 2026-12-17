@@ -132,6 +132,11 @@ export function freshId(doc, key) {
   return ids.past(top)
 }
 
+/** Takes the rows [gone] picks out of [doc]'s list [key], when it has one: a copy without the list stays without. */
+export function removeWhere(doc, key, gone) {
+  if (Array.isArray(doc[key])) doc[key] = doc[key].filter(r => !gone(r))
+}
+
 /** The row of [list] with [id], or EditProblem('gone'). */
 export function rowOf(list, id) {
   const row = list.find(r => r.id === id)

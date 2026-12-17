@@ -172,7 +172,7 @@ test('going back to an earlier copy replaces the wallet with it, and refuses one
     refusal(() => applyEdit(now, { kind: 'copy.restore', doc }), text)
   }
   bad(d => delete d.bills, 'This copy has no bills list')
-  bad(d => (d.version = 4), 'This copy was made by a newer version of the app')
+  bad(d => (d.version = 5), 'This copy was made by a newer version of the app')
   bad(d => (d.settings = '{not json'), "This copy's settings can't be read")
   bad(d => (d.settings = JSON.stringify({ separators: 3 })), "This copy's settings are out of range")
   bad(d => (d.settings = JSON.stringify({ startDay: 32 })), "This copy's settings are out of range")

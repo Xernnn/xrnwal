@@ -3,7 +3,7 @@
 // phone's own pages do, and keeps everything else, keys it doesn't know included, as it came.
 
 import { addBill, checkBill, putTags } from './bills.js'
-import { EditProblem, PROBLEMS, handlerOf, rows } from './edits.js'
+import { EditProblem, PROBLEMS, handlerOf, removeWhere, rows, settingsOf } from './edits.js'
 import './edits/index.js'
 import { centsOrNull, Dec } from './money.js'
 import { browserMillis, browserOffset } from './periods.js'
@@ -12,7 +12,27 @@ import { TRANSFER, Wallet, billOf } from './wallet.js'
 export { EditProblem, PROBLEMS }
 
 /** The newest copy format the page understands, as the phone's BACKUP_VERSION. */
-export const VERSION = 3
+export const VERSION = 4
+
+/** The lists copy version 4 added (docs/next.md, "New data"), each a table of the phone's. */
+export const VERSION_4_LISTS = ['billParts', 'billShares', 'holdings', 'lots', 'valuations', 'prices', 'subscriptions', 'taxKinds', 'views']
+
+/** The settings copy version 4 added. */
+export const VERSION_4_SETTINGS = ['fyStartMonth', 'ratesAuto', 'ratesManual']
+
+/**
+ * Whether [doc] holds anything only copy version 4 has: a row of one of its lists, a tax label on a
+ * bill or category, a person (an account of kind 2), or one of its settings. A phone from before it
+ * would take such a copy marked 3 and send it back without them, so the page marks it 4, which that
+ * phone refuses instead.
+ */
+export function usesVersion4(doc) {
+  if (VERSION_4_LISTS.some(k => Array.isArray(doc[k]) && doc[k].length > 0)) return true
+  const has = (key, test) => Array.isArray(doc[key]) && doc[key].some(r => r && test(r))
+  if (has('bills', b => b.taxId != null) || has('categories', c => c.taxId != null) || has('accounts', a => a.kind === 2)) return true
+  const s = settingsOf(doc)
+  return VERSION_4_SETTINGS.some(k => k in s)
+}
 
 /**
  * Whether [text] holds a whole number a JavaScript number can't keep exactly. The phone's ids and
@@ -106,14 +126,17 @@ const copyOf = doc => JSON.parse(JSON.stringify(doc))
 
 /**
  * [doc] with [edit] done to it, as the phone would save it: {kind: 'add', form, at}, {kind: 'update',
- * id, changed}, {kind: 'delete', id}, {kind: 'restore', row, tagIds} (Undo after a delete), {kind:
+ * id, changed}, {kind: 'delete', id}, {kind: 'restore', row, tagIds, parts?, shares?} (Undo after a
+ * delete, with the bill's billParts and billShares rows as they were), {kind:
  * 'batch', edits} (each in turn, all or nothing), or a kind registered in lib/edits.js. The bills stay
  * in id order and the bill tags in bill then tag order, as the phone writes them; every other row and
- * key is left as it was. Returns {doc, id}: the id of the row made or changed (a batch's last).
+ * key is left as it was. A copy marked older than version 4 that comes to hold what only version 4 has
+ * ([usesVersion4]) is marked 4. Returns {doc, id}: the id of the row made or changed (a batch's last).
  */
 export function applyEdit(doc, edit, now = Date.now()) {
   const out = copyOf(doc)
   const id = doEdit(out, edit, now)
+  if ((out.version ?? 3) < VERSION && usesVersion4(out)) out.version = VERSION
   return { doc: out, id }
 }
 
@@ -131,6 +154,9 @@ function doEdit(out, edit, now) {
     if (at < 0) throw new EditProblem('gone')
     bills.splice(at, 1)
     out.billTags = out.billTags.filter(t => t.billId !== edit.id)
+    // As the phone's Repository.deleteBill: its parts and shares go with it.
+    removeWhere(out, 'billParts', r => r.billId === edit.id)
+    removeWhere(out, 'billShares', r => r.billId === edit.id)
     return edit.id
   }
   if (edit.kind === 'restore') {
@@ -139,6 +165,8 @@ function doEdit(out, edit, now) {
     bills.push(copyOf(edit.row))
     bills.sort((a, b) => a.id - b.id)
     putTags(out, edit.row.id, edit.tagIds ?? [])
+    if (edit.parts?.length) putRowsOf(out, 'billParts', edit.row.id, edit.parts, 'categoryId')
+    if (edit.shares?.length) putRowsOf(out, 'billShares', edit.row.id, edit.shares, 'accountId')
     return edit.row.id
   }
   if (edit.kind === 'add') {
@@ -190,6 +218,14 @@ function doEdit(out, edit, now) {
     }
   }
   return handler(out, edit, ctx)
+}
+
+/** [list]'s rows of bill [billId] in place of its own, in bill then [second] order, as the phone writes them. */
+function putRowsOf(doc, key, billId, list, second) {
+  const kept = rows(doc, key).filter(r => r.billId !== billId)
+  for (const r of list) kept.push({ ...copyOf(r), billId })
+  kept.sort((a, b) => a.billId - b.billId || a[second] - b[second])
+  doc[key] = kept
 }
 
 /** A fee typed in the bill's currency, as the phone reads one: nothing it can read is no fee. */

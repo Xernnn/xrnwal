@@ -193,7 +193,8 @@ test('an edit done again on a newer copy changes only what the owner changed', (
 test('a copy the page could spoil is read only', () => {
   const doc = fresh()
   assert.equal(readOnlyReason(doc, JSON.stringify(doc)), null)
-  assert.equal(readOnlyReason({ ...doc, version: 4 }, ''), 'newer')
+  assert.equal(readOnlyReason({ ...doc, version: 4 }, ''), null)
+  assert.equal(readOnlyReason({ ...doc, version: 5 }, ''), 'newer')
   assert.equal(readOnlyReason({ ...doc, settings: '{' }, ''), 'settings')
   assert.equal(readOnlyReason({ ...doc, settings: { a: 1 } }, ''), 'settings')
   assert.equal(readOnlyReason({ version: 3 }, ''), 'empty')
