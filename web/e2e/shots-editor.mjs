@@ -136,6 +136,15 @@ try {
   await page.press('Escape')
   await shut()
 
+  // The keyboard: Tab to the categories, arrows through them.
+  await open()
+  for (let i = 0; i < 6; i++) await page.press('Tab')
+  await page.press('ArrowRight')
+  await page.press('ArrowDown')
+  await page.type('23')
+  await both('17-keyboard')
+  await shut()
+
   // Narrow.
   await size(700, 862)
   await settle()
