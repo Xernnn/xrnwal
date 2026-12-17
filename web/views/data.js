@@ -332,8 +332,9 @@ function syncView() {
         chevron: false,
         className: c.id === state.chosen ? 'on' : '',
         onClick: () => { state.chosen = c.id; render() },
-        attrs: { role: 'option', 'aria-selected': String(c.id === state.chosen), 'data-copy': c.id, 'data-focus': `copy-${c.id}`, on: { dblclick: () => openCopy(c) } }
+        attrs: { role: 'option', 'aria-selected': String(c.id === state.chosen), 'data-copy': c.id, 'data-focus': `copy-${c.id}` }
       })
+      row.addEventListener('dblclick', () => openCopy(c))
       row.addEventListener('keydown', ev => {
         if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
           ev.preventDefault()

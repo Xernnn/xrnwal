@@ -50,7 +50,9 @@ export function currencyPicker({ title, codes = ALL, selected = null }) {
     search.addEventListener('input', draw)
     search.addEventListener('keydown', ev => {
       if (ev.key === 'Enter') {
+        // Taken here alone: the dialog that follows (a rate, a question) must not see it too.
         ev.preventDefault()
+        ev.stopPropagation()
         const first = list.querySelector('.choice')
         if (first) pick(first.dataset.code)
       } else if (ev.key === 'ArrowDown') {
@@ -105,7 +107,8 @@ function rateDialog(code, value = '', onRemove = null) {
       ],
       onClose: () => resolve(answer)
     })
-    requestAnimationFrame(() => input.select())
+    // The rate shown is selected to be typed over, unless typing has already begun.
+    requestAnimationFrame(() => { if (input.value === value) input.select() })
   })
 }
 
