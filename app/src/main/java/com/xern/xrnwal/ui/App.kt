@@ -222,6 +222,8 @@ private fun NavGraphBuilder.routes() {
         ),
     ) {
         val args = it.arguments!!
+        // A lot's transfer opens its lot, not the bill editor (ui/Holdings.kt).
+        if (LotOfBill(args.getLong("id"))) return@composable
         BillEditScreen(args.getLong("id"), args.getLong("date"), args.getInt("type"), args.getLong("template"), args.getLong("draft"), args.getLong("cents"), args.getString("code"))
     }
     composable(
@@ -237,6 +239,7 @@ private fun NavGraphBuilder.routes() {
         FilterScreen(args.getLong("category"), args.getLong("start"), args.getLong("end"), args.getInt("type"))
     }
     composable("calendar") { CalendarScreen() }
+    holdingRoutes()
 
     editRoute("account/edit") { AccountEditScreen(it) }
     idRoute("account") { AccountDetailScreen(it) }

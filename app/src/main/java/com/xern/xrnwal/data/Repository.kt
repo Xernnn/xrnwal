@@ -1019,6 +1019,19 @@ class Repository(
     /** A holding's value on a day, in place of any it had that day. */
     fun saveValuation(valuation: Valuation) = launchIo { holdings.put(valuation) }
 
+    /** [valuation] in place of [old] (the value being changed, whose day may have moved) and of any on its day. */
+    fun replaceValuation(old: Valuation?, valuation: Valuation) = launchIo {
+        db.withTransaction {
+            if (old != null && old.epochDay != valuation.epochDay) holdings.delete(old)
+            holdings.put(valuation)
+        }
+    }
+
+    fun archiveHolding(holding: Holding, archived: Boolean) = launchIo { holdings.put(holding.copy(archived = archived)) }
+
+    /** Holdings dragged into a new [order]: they take the places 0, 1, 2... */
+    fun reorderHoldings(order: List<Holding>) = launchIo { holdings.putHoldings(order.mapIndexed { i, h -> h.copy(sort = i) }) }
+
     fun deleteValuation(valuation: Valuation) = launchIo { holdings.delete(valuation) }
 
     /** Prices as the server fetched them, each in place of any for the same symbol and day. */

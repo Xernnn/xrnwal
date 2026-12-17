@@ -35,6 +35,7 @@ private val commonlyUsed = listOf(
     Tile("🐷", "Savings Plan", "savings"),
     Tile("🔁", "Recurring Transactions", "recurring"),
     Tile("📅", "Calendar", "calendar"),
+    Tile("📈", "Holdings", "holdings"),
     Tile("📘", "My Ledgers", "ledgers"),
     Tile("🗂️", "Category", "categories"),
     Tile("🏷️", "Tags", "tags"),

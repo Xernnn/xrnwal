@@ -96,6 +96,7 @@ import com.xern.xrnwal.data.Recorded
 import com.xern.xrnwal.data.BillType
 import com.xern.xrnwal.data.Repository
 import com.xern.xrnwal.data.Snapshot
+import com.xern.xrnwal.data.lotOfBill
 import com.xern.xrnwal.data.totals
 import com.xern.xrnwal.domain.Dates
 import java.time.LocalDate
@@ -473,8 +474,10 @@ fun BillRow(
         }
         Column(Modifier.padding(start = 14.dp).weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             if (bill.type == BillType.TRANSFER) {
-                val from = snapshot.accountById[bill.accountId]?.name ?: "No account"
-                val to = snapshot.accountById[bill.toAccountId]?.name ?: "No account"
+                // A lot's transfer has the holding on its side with no account (ui/Holdings.kt).
+                val none = snapshot.lotOfBill(bill.id)?.first?.name?.trim() ?: "No account"
+                val from = snapshot.accountById[bill.accountId]?.name ?: none
+                val to = snapshot.accountById[bill.toAccountId]?.name ?: none
                 // From over To with a small arrow down between, as the reference writes a transfer.
                 Text(from, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Icon(Icons.Filled.KeyboardDoubleArrowDown, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)

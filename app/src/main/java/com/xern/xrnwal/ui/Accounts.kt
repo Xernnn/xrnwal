@@ -30,6 +30,7 @@ import com.xern.xrnwal.data.Account
 import com.xern.xrnwal.data.AccountKind
 import com.xern.xrnwal.data.Seed
 import com.xern.xrnwal.data.netWorth
+import com.xern.xrnwal.data.worth
 import com.xern.xrnwal.domain.Calculator
 import com.xern.xrnwal.domain.Dates
 import com.xern.xrnwal.domain.Money
@@ -43,9 +44,10 @@ fun AccountsScreen() {
     val nav = LocalNav.current
     val repo = LocalRepo.current
     val hide = settings.hideAmounts
-    val summary = remember(s) { s.netAssets() }
     val rules = settings.periodRules
     val today = LocalDate.now()
+    // Net assets with the holdings in them, by kind (data/NetWorth.kt, docs/next.md part 6).
+    val summary = remember(s, today) { s.worth(today) }
     // Month by month, as the figure above counts; hidden with the amounts, since the line gives them away.
     val trend = remember(s, rules, today) { s.netWorth(rules, today) }
     fun shown(text: String) = if (hide) "****" else text
@@ -80,10 +82,11 @@ fun AccountsScreen() {
                     }
                 }
             }
-            if (!hide) NetWorthCard(trend, today)
+            if (!hide) WorthCard(trend, today)
             AccountGroup("Savings Account", s.accounts.filter { !it.archived && it.kind == AccountKind.SAVINGS }, hide)
             AccountGroup("Credit Account", s.accounts.filter { !it.archived && it.kind == AccountKind.CREDIT }, hide)
             AccountGroup("Archived", s.accounts.filter { it.archived }, hide)
+            HoldingsSection(hide)
         }
     }
 }
