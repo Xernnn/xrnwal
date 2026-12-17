@@ -43,6 +43,9 @@ export function registerEdit(kind, handler) {
 
 export const handlerOf = kind => HANDLERS.get(kind) ?? null
 
+/** Every kind registered so far: for the tests that check each one (lib/changes.js's round trip). */
+export const registeredKinds = () => [...HANDLERS.keys()]
+
 // ---- helpers for handlers ---------------------------------------------------------------------
 
 /** [doc]'s list under [key], made when the copy has none (an older phone's copy may lack one). */

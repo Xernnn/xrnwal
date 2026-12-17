@@ -25,7 +25,10 @@ function freePort() {
   })
 }
 
-/** The server, running; `stop()` ends it and removes its data. */
+/**
+ * The server, running; `stop()` ends it and removes its data. It fetches no rates or prices from
+ * outside (--no-fetch): tests never reach the internet, and its daily job would write the copy.
+ */
 export async function startServer({ web = join(ROOT, 'web') } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'xrnwal-web-'))
   const hash = execFileSync('python3', ['-c', 'import bcrypt, sys; print(bcrypt.hashpw(sys.argv[1].encode(), bcrypt.gensalt(4)).decode())', LOGIN], { encoding: 'utf8' }).trim()
@@ -33,7 +36,7 @@ export async function startServer({ web = join(ROOT, 'web') } = {}) {
   writeFileSync(users, `${USER}:${hash}\n`)
   const port = await freePort()
   const data = join(dir, 'data')
-  const proc = spawn('python3', [join(ROOT, 'server', 'xrnwal-sync.py'), '--port', String(port), '--data', data, '--users', users, '--web', web], {
+  const proc = spawn('python3', [join(ROOT, 'server', 'xrnwal-sync.py'), '--port', String(port), '--data', data, '--users', users, '--web', web, '--no-fetch'], {
     stdio: ['ignore', 'ignore', 'pipe'],
     env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' }
   })
