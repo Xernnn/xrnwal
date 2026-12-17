@@ -532,7 +532,9 @@ export function periodPicker(anchor, { period, kinds, rules, today, onChange, ha
       parts.push(h('div', { class: 'pp-years pp-fys' }, years.map(y => {
         const empty = has ? !has({ kind: 'fy', year: y }) : false
         const chosen = period.kind === 'fy' && period.year === y
-        return h('button', { class: `pp-month${chosen ? ' on' : ''}${y === thisOne ? ' current' : ''}${empty && !chosen ? ' faint' : ''}`, type: 'button', text: fyLabel(y, rules), 'data-fy': String(y), on: { click: () => pick({ kind: 'fy', year: y }) } })
+        // "2026–27" under the FY tab; its whole name, "FY 2026–27", to hover and to a screen reader.
+        const name = fyLabel(y, rules)
+        return h('button', { class: `pp-month${chosen ? ' on' : ''}${y === thisOne ? ' current' : ''}${empty && !chosen ? ' faint' : ''}`, type: 'button', text: name.replace(/^FY /, ''), title: name, 'aria-label': name, 'data-fy': String(y), on: { click: () => pick({ kind: 'fy', year: y }) } })
       })))
     } else {
       const range = periodRange(period, rules)

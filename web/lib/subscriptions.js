@@ -6,7 +6,7 @@
 // and the recurring rule "Make recurring" filled from it. Pure: views/subscriptions.js draws it.
 
 import { toBase } from './allocation.js'
-import { plusMonths } from './periods.js'
+import { localDay, plusMonths } from './periods.js'
 
 export const WEEKLY = 'WEEKLY'
 export const MONTHLY = 'MONTHLY'
@@ -167,4 +167,17 @@ export function raisedNotice(s, today) {
 /** The phone's notice for a yearly one due in the next 7 days; its key, or null. */
 export function dueNotice(s, today) {
   return s.cadence === YEARLY && !s.ended && s.nextDue > today && s.nextDue - today <= 7 ? `due:${s.key}:${s.nextDue}` : null
+}
+
+/**
+ * The Subscriptions page's reading of wallet [w] (lib/wallet.js) and its copy [doc] on [today]: every
+ * bill of every ledger, then subscriptionList's list and totals, and [hidden], those marked Not a
+ * subscription.
+ */
+export function subscriptionsOf(w, doc, today) {
+  const bills = w.bills.map(b => ({ id: b.id, type: b.type, categoryId: b.categoryId, amountCents: b.amountCents, currency: b.currency, rate: b.rate, note: b.note, day: localDay(b.atMillis, b.offsetSeconds) }))
+  const found = findSubscriptions(bills, today)
+  const decisions = Array.isArray(doc?.subscriptions) ? doc.subscriptions : []
+  const hidden = found.filter(f => decisionOf(decisions, f.key)?.status === NOT_ONE)
+  return { ...subscriptionList(found, decisions), hidden }
 }

@@ -1,12 +1,16 @@
 // Subscriptions (docs/next.md part 5) on made-up bills: the shared cases (docs/cases/subscriptions.json),
-// which the phone runs too, and the pieces of the rule on their own.
+// which the phone runs too, the pieces of the rule on their own, and the page's choices kept in the copy.
 
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { dayOf, isoDay, parseIsoDay } from '../lib/periods.js'
-import { cadenceBetween, close, decisionOf, dueNotice, findSubscriptions, monthly, MONTHLY, raisedNotice, stepOn, subscriptionKey, subscriptionList, WEEKLY, YEARLY, yearly } from '../lib/subscriptions.js'
+import { applyEdit, EditProblem } from '../lib/doc.js'
+import { ruleFrom } from '../lib/edits/tax.js'
+import { dayOf, isoDay, parseIsoDay, weekday } from '../lib/periods.js'
+import { cadenceBetween, close, decisionOf, dueNotice, findSubscriptions, monthly, MONTHLY, NOT_ONE, raisedNotice, stepOn, subscriptionKey, subscriptionList, subscriptionsOf, TRACKED, WEEKLY, YEARLY, yearly } from '../lib/subscriptions.js'
+import { Wallet } from '../lib/wallet.js'
+import { at, nextDoc } from './sample.mjs'
 import { ROOT } from './support.mjs'
 
 const D = (y, m, d) => dayOf(y, m, d)
@@ -70,4 +74,74 @@ test('the decision kept for a key is its row with the lowest id', () => {
   assert.equal(decisionOf(rows, 'a').id, 3)
   assert.equal(decisionOf(rows, 'c'), null)
   assert.equal(decisionOf(undefined, 'a'), null)
+})
+
+// ---- the page's reading and its choices ----
+
+const TODAY = D(2026, 11, 20)
+
+test('the page reads every ledger\'s bills: Music tracked and up, coffee hidden, the rest found', () => {
+  const doc = nextDoc(TODAY)
+  const w = new Wallet(doc)
+  const { list, perMonth, perYear, hidden } = subscriptionsOf(w, doc, TODAY)
+  const music = list.find(s => s.key === 'music')
+  assert.equal(music.status, TRACKED)
+  assert.equal(music.lastCents, 1299)
+  assert.ok(music.upSince !== null)
+  assert.deepEqual(hidden.map(s => s.key), ['flat white'])
+  assert.ok(!list.some(s => s.key === 'flat white'))
+  const live = list.filter(s => !s.ended)
+  assert.equal(perMonth, live.reduce((a, s) => a + s.monthlyBase, 0))
+  assert.equal(perYear, live.reduce((a, s) => a + s.yearlyBase, 0))
+})
+
+test('Make recurring fills a rule from the subscription: its newest price, from the next due day, for ever', () => {
+  const bill = { ledgerId: 2, accountId: 5, inBudget: false }
+  const base = { key: 'music', name: 'Music', categoryId: 9, currency: 'AUD', lastCents: 1299, lastDay: D(2026, 11, 30), nextDue: D(2026, 12, 30) }
+  const monthlyRule = ruleFrom({ ...base, cadence: MONTHLY }, bill, 375)
+  assert.deepEqual(monthlyRule, {
+    ledgerId: 2, type: 0, categoryId: 9, accountId: 5, toAccountId: null, amountCents: 1299, currency: 'AUD', note: 'Music',
+    startEpochDay: D(2026, 12, 30), repeatKind: 'MONTHLY', repeatValue: 30, every: 1, minuteOfDay: 375, times: 0, inBudget: false, tagIds: ''
+  })
+  const weeklyRule = ruleFrom({ ...base, cadence: WEEKLY, nextDue: D(2026, 12, 7) }, bill)
+  assert.deepEqual([weeklyRule.repeatKind, weeklyRule.repeatValue, weeklyRule.minuteOfDay], ['WEEKLY', weekday(D(2026, 12, 7)), 480])
+  const yearlyRule = ruleFrom({ ...base, cadence: YEARLY, nextDue: D(2027, 11, 30) }, { ledgerId: 1 })
+  assert.deepEqual([yearlyRule.repeatKind, yearlyRule.repeatValue, yearlyRule.accountId, yearlyRule.inBudget], ['YEARLY', 1, null, true])
+})
+
+test('Track, Not a subscription and taking it back are kept by key, the lowest id\'s row changed', () => {
+  let doc = nextDoc(TODAY)
+  const now = at(TODAY, 9 * 60)
+  const rent = { key: 'rent', name: 'Rent', categoryId: 4, cadence: MONTHLY }
+  let r = applyEdit(doc, { kind: 'subscription.decide', subscription: rent, status: TRACKED }, now)
+  doc = r.doc
+  assert.deepEqual(doc.subscriptions.find(d => d.id === r.id), { id: r.id, key: 'rent', name: 'Rent', categoryId: 4, cadence: 'MONTHLY', status: 0, recurringId: null })
+  doc = applyEdit(doc, { kind: 'subscription.decide', subscription: rent, status: NOT_ONE }, now).doc
+  assert.equal(doc.subscriptions.filter(d => d.key === 'rent').length, 1)
+  assert.equal(decisionOf(doc.subscriptions, 'rent').status, NOT_ONE)
+  doc = applyEdit(doc, { kind: 'subscription.undecide', key: 'rent' }, now).doc
+  assert.equal(decisionOf(doc.subscriptions, 'rent'), null)
+  assert.ok(doc.subscriptions.some(d => d.key === 'music'), 'the others stay')
+  assert.throws(() => applyEdit(doc, { kind: 'subscription.decide', subscription: rent, status: 7 }, now), EditProblem)
+  assert.throws(() => applyEdit(doc, { kind: 'subscription.decide', subscription: { ...rent, cadence: 'DAILY' }, status: 0 }, now), EditProblem)
+  // Two rows for one key (two devices at once): the lowest id is the one changed.
+  doc.subscriptions.push({ id: 1, key: 'music', name: 'Music', categoryId: 9, cadence: 'MONTHLY', status: 1, recurringId: null })
+  doc = applyEdit(doc, { kind: 'subscription.decide', subscription: { key: 'music', name: 'Music', categoryId: 9, cadence: MONTHLY }, status: TRACKED }, now).doc
+  assert.equal(doc.subscriptions.find(d => d.id === 1).status, TRACKED)
+})
+
+test('Make recurring saves the rule and links it, tracked, in one step', () => {
+  const doc = nextDoc(TODAY)
+  const w = new Wallet(doc)
+  const music = subscriptionsOf(w, doc, TODAY).list.find(s => s.key === 'music')
+  const newest = w.billById.get(music.billIds[music.billIds.length - 1])
+  const r = applyEdit(doc, { kind: 'subscription.recurring', subscription: { key: 'music', name: 'Music', categoryId: 9, cadence: MONTHLY }, rule: ruleFrom(music, newest, 360) }, at(TODAY, 9 * 60))
+  const rule = r.doc.recurring.find(x => x.id === r.id)
+  assert.deepEqual([rule.amountCents, rule.startEpochDay, rule.repeatKind, rule.times, rule.generated], [1299, music.nextDue, 'MONTHLY', 0, 0])
+  const decision = r.doc.subscriptions.find(d => d.key === 'music')
+  assert.deepEqual([decision.status, decision.recurringId], [TRACKED, r.id])
+  // Nothing recorded for days gone by.
+  assert.equal(r.doc.bills.length, doc.bills.length)
+  // A rule the editor would refuse refuses the whole step.
+  assert.throws(() => applyEdit(doc, { kind: 'subscription.recurring', subscription: { key: 'x', name: 'X', categoryId: null, cadence: MONTHLY }, rule: { ...ruleFrom(music, newest), categoryId: 12345 } }, at(TODAY, 9 * 60)), EditProblem)
 })
