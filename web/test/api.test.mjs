@@ -53,10 +53,11 @@ test('another device writing first makes the page do its edit again on the newer
   assert.equal(stored.bills.find(b => b.id === 14).note, 'From the phone')
   assert.equal(stored.bills.find(b => b.id === 5).note, 'From the laptop')
   assert.deepEqual(written.doc, stored)
-  // A new bill made then gets the id after the phone's.
+  // A new bill made then gets a new id, past the phone's.
   const added = await commit(api, copy, { kind: 'add', at: Date.now(), form: { type: 0, categoryId: 1, accountId: 1, toAccountId: null, amountCents: 100, currency: 'AUD', feeCents: 0, note: '', ledgerId: 1, inBudget: true, when: null, tagIds: [] } })
-  assert.equal(added.id, 15)
+  assert.ok(added.id > 14)
   assert.equal(server.stored().data.bills.length, 15)
+  assert.equal(server.stored().data.bills.at(-1).id, added.id)
 })
 
 test('a page edit to a bill the phone deleted meanwhile is refused, and nothing is written', async () => {

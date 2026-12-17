@@ -2,7 +2,7 @@
 // Repository and pages save them. See lib/edits.js for how a handler works.
 
 import { AlreadyStored, accountCurrencies, missingRates, storedFingerprint } from '../csv.js'
-import { addProblems, EditProblem, freshId, nameOf, nextId, putSettings, registerEdit, remove, rowOf, rows } from '../edits.js'
+import { addProblems, EditProblem, freshId, nameOf, newId, nextId, putSettings, registerEdit, remove, rowOf, rows } from '../edits.js'
 import { browserOffset, parseMonth } from '../periods.js'
 import { iconFor } from '../seed.js'
 import { copyProblem, currencyInUse, rebased } from '../settings.js'
@@ -162,13 +162,14 @@ registerEdit('import.rows', (doc, edit, ctx) => {
   const tagBy = new Map([...tags].sort((a, b) => a.id - b.id).map(t => [String(t.name).toLowerCase(), t]))
   const stored = new AlreadyStored(w.bills.map(storedFingerprint))
   const currencyOf = accountCurrencies(list, base)
-  const ids = { ledger: freshId(doc, 'ledgers'), account: freshId(doc, 'accounts'), category: freshId(doc, 'categories'), tag: freshId(doc, 'tags'), bill: freshId(doc, 'bills') }
+  // Past every id these tables hold or name; each new row then takes a newId, which is past them all.
+  for (const key of ['ledgers', 'accounts', 'categories', 'tags', 'bills']) freshId(doc, key)
 
   const ledgerFor = name => {
     const n = name || 'General'
     const key = n.toLowerCase()
     if (!ledgerBy.has(key)) {
-      const row = { id: ids.ledger++, name: n, cover: 0, currency: base, sort: 0 }
+      const row = { id: newId(), name: n, cover: 0, currency: base, sort: 0 }
       ledgers.push(row)
       ledgerBy.set(key, row)
     }
@@ -178,7 +179,7 @@ registerEdit('import.rows', (doc, edit, ctx) => {
     if (!/\S/.test(name)) return null
     const key = name.trim().toLowerCase()
     if (!accountBy.has(key)) {
-      const row = { id: ids.account++, name: name.trim(), kind: 0, icon: '💳', color: 0xff3a3a3f, currency: currencyOf.get(key) ?? base, openingCents: 0, note: '', includeInTotal: true, archived: false, sort: 0 }
+      const row = { id: newId(), name: name.trim(), kind: 0, icon: '💳', color: 0xff3a3a3f, currency: currencyOf.get(key) ?? base, openingCents: 0, note: '', includeInTotal: true, archived: false, sort: 0 }
       accounts.push(row)
       accountBy.set(key, row)
     }
@@ -189,7 +190,7 @@ registerEdit('import.rows', (doc, edit, ctx) => {
     const lower = name.toLowerCase()
     const found = categories.find(c => c.type === type && (c.parentId ?? null) === parent && String(c.name).toLowerCase() === lower)
     if (found) return found
-    const row = { id: ids.category++, type, name, icon: iconFor(name, type), parentId: parent, active: true, sort: categories.length }
+    const row = { id: newId(), type, name, icon: iconFor(name, type), parentId: parent, active: true, sort: categories.length }
     categories.push(row)
     return row
   }
@@ -209,7 +210,7 @@ registerEdit('import.rows', (doc, edit, ctx) => {
     const ledger = ledgerFor(r.ledger)
     const account = accountFor(r.account)
     const toAccount = accountFor(r.toAccount)
-    const id = ids.bill++
+    const id = newId()
     bills.push({
       id,
       ledgerId: ledger.id,
@@ -233,7 +234,7 @@ registerEdit('import.rows', (doc, edit, ctx) => {
     for (const name of r.tags) {
       const key = name.toLowerCase()
       if (!tagBy.has(key)) {
-        const tag = { id: ids.tag++, name, color: 0xffffb300, sort: 0 }
+        const tag = { id: newId(), name, color: 0xffffb300, sort: 0 }
         tags.push(tag)
         tagBy.set(key, tag)
       }

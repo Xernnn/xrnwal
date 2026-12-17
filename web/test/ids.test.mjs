@@ -6,11 +6,11 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { applyEdit } from '../lib/doc.js'
-import { freshId } from '../lib/edits.js'
+import { freshId, ID_EPOCH, ID_FLOOR, idMaker, newId } from '../lib/edits.js'
 import { dayOf } from '../lib/periods.js'
 import { due } from '../lib/schedule.js'
 import { Wallet } from '../lib/wallet.js'
-import { richDoc, sampleDoc } from './sample.mjs'
+import { increasing, isNewId, richDoc, sampleDoc } from './sample.mjs'
 
 const TODAY = dayOf(2026, 12, 17)
 const NOW = Date.UTC(2026, 11, 17, 3, 0)
@@ -52,11 +52,86 @@ test('a new category or tag never takes the id a rule still names', () => {
   assert.equal(new Wallet(cat.doc).ruleById.get(1).categoryId, 9, 'the rule still names the gone one')
 })
 
-test('an id that nothing names any more may be given again, as the largest plus one', () => {
+test('an id still named is never given again, even one from a clock running ahead', () => {
   const doc = sampleDoc(TODAY)
   const top = Math.max(...doc.tags.map(t => t.id))
   doc.tags = doc.tags.filter(t => t.id !== top)
   doc.billTags = doc.billTags.filter(t => t.tagId !== top)
-  assert.equal(freshId(doc, 'tags'), top)
-  assert.equal(freshId({ ...doc, bills: [] , billTags: [{ billId: 400, tagId: 1 }] }, 'bills'), 401)
+  const id = freshId(doc, 'tags')
+  assert.ok(isNewId(id) && id > top)
+  // Made by a device whose clock runs a year ahead, and named only by a bill tag: the next is past it.
+  const ahead = (Date.now() + 365 * 86400000 - ID_EPOCH) * 128
+  assert.ok(freshId({ ...doc, bills: [], billTags: [{ billId: ahead, tagId: 1 }] }, 'bills') > ahead)
+  // The rows of copy version 4 name rows too.
+  const named = { ...doc, billParts: [{ billId: 1, categoryId: ahead + 5, amountCents: 1 }] }
+  assert.ok(freshId(named, 'categories') > ahead + 5)
+  assert.ok(freshId({ ...doc, billShares: [{ billId: 1, accountId: ahead + 9, amountCents: 1 }] }, 'accounts') > ahead + 9)
+  assert.ok(freshId({ ...doc, lots: [{ id: 1, holdingId: ahead + 2, epochDay: 0, units: '1', cents: 1 }] }, 'holdings') > ahead + 2)
+  assert.ok(freshId({ ...doc, subscriptions: [{ id: 1, key: 'k', name: 'n', recurringId: ahead + 3, cadence: 'MONTHLY', status: 0 }] }, 'recurring') > ahead + 3)
+  // And every new id after them is past them too.
+  assert.ok(newId() > ahead + 9)
+})
+
+test('an id is the milliseconds since 2026 times 128 plus a random 0 to 127', () => {
+  assert.equal(ID_EPOCH, Date.parse('2026-01-01T00:00:00Z'))
+  const day = 86400000
+  assert.equal(idMaker(() => ID_EPOCH + day, () => 5 / 128).next(), day * 128 + 5)
+  assert.equal(idMaker(() => NOW, () => 0.999).next(), (NOW - ID_EPOCH) * 128 + 127)
+  // As the phone's Ids: the same rule gives the same number for the same moment and random part.
+  assert.equal(idMaker(() => Date.parse('2026-12-17T03:00:00Z'), () => 77 / 128).next(), (Date.parse('2026-12-17T03:00:00Z') - ID_EPOCH) * 128 + 77)
+})
+
+test('ids are unique and keep their order, within one millisecond and when the clock goes back', () => {
+  let now = NOW
+  let r = 127 / 128
+  const ids = idMaker(() => now, () => r)
+  const first = ids.next()
+  r = 0
+  assert.equal(ids.next(), first + 1, 'the same millisecond with a smaller random part: one past the last')
+  now -= 60000
+  r = 0.5
+  assert.equal(ids.next(), first + 2, 'a clock set back gives no id given before')
+  now += 3600000
+  r = 3 / 128
+  assert.equal(ids.next(), (now - ID_EPOCH) * 128 + 3)
+  const many = Array.from({ length: 10000 }, () => ids.next())
+  assert.equal(new Set(many).size, many.length)
+  assert.ok(increasing(many))
+  const real = idMaker()
+  const made = Array.from({ length: 5000 }, () => real.next())
+  assert.equal(new Set(made).size, made.length)
+  assert.ok(increasing(made))
+})
+
+test('a century of ids stays below 2^49, which JavaScript and the phone both keep exactly', () => {
+  const id = idMaker(() => Date.parse('2126-01-01T00:00:00Z'), () => 0.999).next()
+  assert.ok(id < 2 ** 49)
+  assert.ok(Number.isSafeInteger(id))
+})
+
+test('no id ever meets one the phone counted up to before, even with a clock before 2026', () => {
+  const wrong = idMaker(() => Date.parse('2001-01-01T00:00:00Z'), () => 0.1)
+  const made = Array.from({ length: 1000 }, () => wrong.next())
+  assert.ok(made.every(id => id >= ID_FLOOR))
+  assert.equal(new Set(made).size, made.length)
+  assert.ok(ID_FLOOR > 4_000_000_000)
+  assert.ok(isNewId(newId()))
+})
+
+test('every new row of every table the page makes takes a new id', () => {
+  const doc = richDoc(TODAY)
+  const before = new Set(Object.values(doc).filter(Array.isArray).flatMap(list => list.map(r => r?.id)).filter(Number.isInteger))
+  const edits = [
+    { kind: 'account.save', name: 'Travel', balance: 0, currency: 'AUD', at: NOW },
+    { kind: 'category.save', name: 'Medical', icon: '💊', type: 0 },
+    { kind: 'tag.save', name: 'Tax', color: 0xff2196f3 },
+    { kind: 'ledger.save', name: 'Side', currency: 'AUD', cover: 0 },
+    { kind: 'checklist.save', name: 'Packing' },
+    { kind: 'reminder.save', name: 'Morning', today: TODAY },
+    { kind: 'add', at: NOW, form: { type: 0, categoryId: 1, accountId: 1, toAccountId: null, amountCents: 100, currency: 'AUD', feeCents: 0, note: '', ledgerId: 1, inBudget: true, when: null, tagIds: [] } }
+  ]
+  const made = edits.map(e => run(doc, e).id)
+  assert.ok(made.every(isNewId), JSON.stringify(made))
+  assert.ok(made.every(id => !before.has(id)))
+  assert.ok(increasing(made))
 })

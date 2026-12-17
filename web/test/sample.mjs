@@ -6,6 +6,15 @@ import { crc32, deflateSync } from 'node:zlib'
 
 export const OFFSET = 10 * 3600 // the zone the made-up phone was in: +10:00
 
+/** [rows] without their ids: rows the page makes take a new id each time (lib/edits.js newId). */
+export const withoutIds = rows => rows.map(({ id, ...rest }) => rest)
+
+/** Whether [id] is one the page gives a new row (lib/edits.js newId): from 2^32 up, and exact in JavaScript. */
+export const isNewId = id => Number.isSafeInteger(id) && id >= 2 ** 32
+
+/** Whether [ids] keep the order they were made in: each past the one before. */
+export const increasing = ids => ids.every((x, i) => i === 0 || x > ids[i - 1])
+
 /** The instant [minutes] into [day], on the made-up phone's clock. */
 export const at = (day, minutes, offset = OFFSET) => (day * 86400 + minutes * 60 - offset) * 1000
 

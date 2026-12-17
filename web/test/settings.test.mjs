@@ -14,7 +14,7 @@ import { moneyFormat } from '../lib/money.js'
 import { dayOf, monthOf, periodRules } from '../lib/periods.js'
 import { converted, copyProblem, currencyInUse, monthPreview, parseRate, rateInput, rateText, rebased, reminderDay, reminderLine, reminderStart, shopCategory, shopDetail, shopsInOrder, whenText } from '../lib/settings.js'
 import { EXPENSE, INCOME, TRANSFER, Wallet } from '../lib/wallet.js'
-import { richDoc, sampleDoc } from './sample.mjs'
+import { isNewId, richDoc, sampleDoc } from './sample.mjs'
 
 const today = dayOf(2026, 12, 17)
 const settingsOf = doc => JSON.parse(doc.settings)
@@ -201,21 +201,22 @@ test('a copy\'s time reads as the sync page writes it', () => {
 test('a reminder is made on, counting from today, and counts again from today only when its repeat changes', () => {
   const doc = sampleDoc(today)
   const made = applyEdit(doc, { kind: 'reminder.save', name: '  Evening ', minuteOfDay: 1260, repeat: 1, title: 'Did you spend today?', body: 'Add it before you forget', today })
-  assert.equal(made.id, 1)
-  assert.deepEqual(made.doc.reminders, [{ id: 1, name: 'Evening', minuteOfDay: 1260, repeat: 1, title: 'Did you spend today?', body: 'Add it before you forget', enabled: true, startEpochDay: today }])
+  const id = made.id
+  assert.ok(isNewId(id))
+  assert.deepEqual(made.doc.reminders, [{ id, name: 'Evening', minuteOfDay: 1260, repeat: 1, title: 'Did you spend today?', body: 'Add it before you forget', enabled: true, startEpochDay: today }])
   const later = today + 10
-  const renamed = run(made.doc, { kind: 'reminder.save', id: 1, name: 'Night', minuteOfDay: 1320, repeat: 1, title: 'T', body: 'B', today: later })
+  const renamed = run(made.doc, { kind: 'reminder.save', id, name: 'Night', minuteOfDay: 1320, repeat: 1, title: 'T', body: 'B', today: later })
   assert.equal(renamed.reminders[0].startEpochDay, today, 'same repeat: same day')
   assert.deepEqual([renamed.reminders[0].name, renamed.reminders[0].minuteOfDay, renamed.reminders[0].title], ['Night', 1320, 'T'])
-  const monthly = run(renamed, { kind: 'reminder.save', id: 1, repeat: 2, today: later })
+  const monthly = run(renamed, { kind: 'reminder.save', id, repeat: 2, today: later })
   assert.equal(monthly.reminders[0].startEpochDay, later)
-  const off = run(monthly, { kind: 'reminder.save', id: 1, enabled: false, today: later + 5 })
+  const off = run(monthly, { kind: 'reminder.save', id, enabled: false, today: later + 5 })
   assert.deepEqual([off.reminders[0].enabled, off.reminders[0].startEpochDay, off.reminders[0].name], [false, later, 'Night'])
   refusal(() => applyEdit(doc, { kind: 'reminder.save', name: ' ', minuteOfDay: 1200, repeat: 0, title: '', body: '', today }), 'Please enter a name')
   refusal(() => applyEdit(doc, { kind: 'reminder.save', name: 'x', minuteOfDay: 1440, repeat: 0, today }), 'Choose a time and how often it repeats')
   refusal(() => applyEdit(doc, { kind: 'reminder.save', name: 'x', minuteOfDay: 60, repeat: 3, today }), 'Choose a time and how often it repeats')
   refusal(() => applyEdit(doc, { kind: 'reminder.save', id: 7, enabled: true, today }), 'This was deleted on another device')
-  assert.deepEqual(run(off, { kind: 'reminder.delete', id: 1 }).reminders, [])
+  assert.deepEqual(run(off, { kind: 'reminder.delete', id }).reminders, [])
   // As the list reads them.
   assert.match(reminderLine({ minuteOfDay: 1260, repeat: 0 }), /^(9:00 PM|21:00) {2}Daily$/)
   assert.equal(reminderDay({ repeat: 1, startEpochDay: today }), 'Thursdays')
@@ -239,7 +240,7 @@ test('the weekday or day of the month picked on the laptop is the day a reminder
   const made = applyEdit(doc, { kind: 'reminder.save', name: 'Rent', minuteOfDay: 540, repeat: 2, startEpochDay: reminderStart(2, 1, today), today })
   assert.equal(made.doc.reminders[0].startEpochDay, dayOf(2027, 1, 1))
   // Picked again, or with the repeat changed at the same time, the pick wins over the phone's rule.
-  const weekly = run(made.doc, { kind: 'reminder.save', id: 1, repeat: 1, startEpochDay: dayOf(2026, 12, 21), today })
+  const weekly = run(made.doc, { kind: 'reminder.save', id: made.id, repeat: 1, startEpochDay: dayOf(2026, 12, 21), today })
   assert.equal(weekly.reminders[0].startEpochDay, dayOf(2026, 12, 21))
   refusal(() => applyEdit(doc, { kind: 'reminder.save', name: 'x', minuteOfDay: 60, repeat: 1, startEpochDay: 1.5, today }), 'Choose a time and how often it repeats')
 })

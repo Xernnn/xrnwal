@@ -11,7 +11,7 @@ import { EditProblem } from '../lib/edits.js'
 import { dayOf } from '../lib/periods.js'
 import { TAG_COLORS } from '../lib/seed.js'
 import { baseCents, Wallet } from '../lib/wallet.js'
-import { richDoc } from './sample.mjs'
+import { isNewId, richDoc } from './sample.mjs'
 
 /** A wallet of just these rows, in AUD, as a phone's Snapshot(...) in its tests. */
 function walletOf({ accounts = [], categories = [], tags = [], bills = [], rates = [], templates = [] } = {}) {
@@ -314,8 +314,8 @@ test('Save as template keeps the bill at the end of the row, once', () => {
   const doc = richDoc(today)
   const t = templateOf({ type: 0, categoryId: 1, accountId: 2, amountCents: 1250, currency: 'AUD', note: ' Lunch ', inBudget: true }, [2, 1])
   const { doc: out, id } = applyEdit(doc, { kind: 'template.save', template: t })
-  assert.equal(id, 3)
-  assert.deepEqual(out.templates.at(-1), { id: 3, type: 0, categoryId: 1, accountId: 2, toAccountId: null, amountCents: 1250, currency: 'AUD', feeCents: 0, note: 'Lunch', inBudget: true, tagIds: '2,1', sort: 2 })
+  assert.ok(isNewId(id))
+  assert.deepEqual(out.templates.at(-1), { id, type: 0, categoryId: 1, accountId: 2, toAccountId: null, amountCents: 1250, currency: 'AUD', feeCents: 0, note: 'Lunch', inBudget: true, tagIds: '2,1', sort: 2 })
   assert.deepEqual(Object.keys(out.templates.at(-1)), ['id', 'type', 'categoryId', 'accountId', 'toAccountId', 'amountCents', 'currency', 'feeCents', 'note', 'inBudget', 'tagIds', 'sort'])
   assert.deepEqual({ ...out, templates: doc.templates }, doc, 'nothing else changed')
   // The same bill again is refused, as the phone's "Already a template".
@@ -326,7 +326,9 @@ test('Save as template keeps the bill at the end of the row, once', () => {
   // A wallet from before templates gets the list.
   const older = { ...doc }
   delete older.templates
-  assert.deepEqual(applyEdit(older, { kind: 'template.save', template: t }).doc.templates.map(r => [r.id, r.sort]), [[1, 0]])
+  const first = applyEdit(older, { kind: 'template.save', template: t })
+  assert.deepEqual(first.doc.templates.map(r => [r.id, r.sort]), [[first.id, 0]])
+  assert.ok(isNewId(first.id))
 })
 
 test('a template deleted goes, and Undo puts it back in its place', () => {
@@ -338,12 +340,13 @@ test('a template deleted goes, and Undo puts it back in its place', () => {
   const back = applyEdit(gone, { kind: 'template.restore', row })
   assert.equal(back.id, 1)
   assert.deepEqual(back.doc, doc)
-  // Its id taken meanwhile, it comes back under the next one; the same bill saved again meanwhile stays one.
-  const taken = applyEdit(gone, { kind: 'template.save', template: templateOf({ type: 0, categoryId: 4, amountCents: 129000, currency: 'AUD' }) }).doc
-  taken.templates.find(t => t.id === 3).id = 1
+  // Its id taken meanwhile, it comes back under a new one; the same bill saved again meanwhile stays one.
+  const saved = applyEdit(gone, { kind: 'template.save', template: templateOf({ type: 0, categoryId: 4, amountCents: 129000, currency: 'AUD' }) })
+  const taken = saved.doc
+  taken.templates.find(t => t.id === saved.id).id = 1
   const moved = applyEdit(taken, { kind: 'template.restore', row })
-  assert.deepEqual(moved.doc.templates.map(t => t.id), [1, 2, 3])
-  assert.equal(moved.id, 3)
+  assert.ok(isNewId(moved.id))
+  assert.deepEqual(moved.doc.templates.map(t => t.id), [1, 2, moved.id])
   const resaved = applyEdit(gone, { kind: 'template.save', template: row }).doc
   assert.deepEqual(applyEdit(resaved, { kind: 'template.restore', row }).doc, resaved)
 })
@@ -370,7 +373,7 @@ test("a transfer swapped across currencies is saved at the swap's exchange, as t
   assert.notEqual(plainRow.toAmountCents, 10_000, "without its basis, today's rate would decide what Everyday got")
   const { doc: out, id } = applyEdit(doc, { kind: 'batch', edits: [{ kind: 'add', form, at: 1_800_000_000_000 }, { kind: 'bill.basis', basis: turned }] })
   const row = out.bills.find(b => b.id === id)
-  assert.equal(id, plainAdd.id)
+  assert.ok(isNewId(id) && id > plainAdd.id, 'the bill the batch added')
   assert.deepEqual([row.currency, row.amountCents, row.feeCents, row.toAmountCents, row.rate], ['VND', 166_666_700, 3_333_300, 10_000, turned.rate])
   assert.equal(baseCents(row), 10_000)
   // The dong wallet paid the dong and the fee; Everyday got the A$100.
