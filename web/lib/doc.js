@@ -109,11 +109,12 @@ export function formOf(wallet, bill) {
     inBudget: bill.inBudget,
     photo: bill.photo ?? null,
     when: null, // null: the bill keeps its moment; {day, minutes} to move it
-    tagIds: [...wallet.tagIdsOf(bill.id)].sort((a, b) => a - b)
+    tagIds: [...wallet.tagIdsOf(bill.id)].sort((a, b) => a - b),
+    taxId: bill.taxId ?? null // its tax label (docs/next.md part 4)
   }
 }
 
-const FIELDS = ['type', 'categoryId', 'accountId', 'toAccountId', 'amountCents', 'currency', 'feeCents', 'note', 'ledgerId', 'inBudget', 'photo']
+const FIELDS = ['type', 'categoryId', 'accountId', 'toAccountId', 'amountCents', 'currency', 'feeCents', 'note', 'ledgerId', 'inBudget', 'photo', 'taxId']
 
 /** The fields of [after] that differ from [before]: what an edit changes. */
 export function changes(before, after) {
@@ -203,6 +204,8 @@ function doEdit(out, edit, now) {
       row.toAccountId = null
       row.feeCents = 0
     }
+    // A tax label, left out while there is none (Bill.taxId); a transfer has none, nor one deleted meanwhile.
+    if (type === TRANSFER || row.taxId === null || !(out.taxKinds ?? []).some(t => t.id === row.taxId)) delete row.taxId
     if ('currency' in c && c.currency !== before.currency) row.rate = wallet.rate(c.currency)
     if (c.when) {
       row.atMillis = browserMillis(c.when.day, c.when.minutes)

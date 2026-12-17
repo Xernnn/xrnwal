@@ -6,7 +6,7 @@
 
 import { anyLayer, emptyNote, periodSwitcher, segmented, sheet, typingIn } from '../components.js'
 import {
-  average, averageUnits, budgetAt, categoryBills, categorySum, daily, dearestDay, filterActive, flows as monthFlows, focusMonth, inRange, liveFilter, mix,
+  average, averageUnits, budgetAt, byMonths, categoryBills, categorySum, daily, dearestDay, filterActive, flows as monthFlows, focusMonth, inRange, liveFilter, mix,
   monthWindow, NO_FILTER, pace, pointTitle, reportBills, shadeCuts, thenAt, topBills, trend, trendScale, weekdayAverages
 } from '../lib/insights.js'
 import { percent } from '../lib/money.js'
@@ -27,7 +27,7 @@ export function rankColours() {
   return { ranked: dark() ? RANK_DARK : RANK_LIGHT, other: dark() ? '#8E9399' : '#A3A8AE' }
 }
 
-const KINDS = ['week', 'month', 'year', 'custom']
+const KINDS = ['week', 'month', 'year', 'fy', 'custom']
 const TYPE_NAMES = { [EXPENSE]: 'Expenses', [INCOME]: 'Income' }
 const sideOf = type => (type === EXPENSE ? 'expense' : 'income')
 
@@ -233,7 +233,7 @@ function trendCard(bills, inPeriod, period, range) {
   const total = totals(inPeriod)[sideOf(type)]
   const avg = average(total, averageUnits(period, range, t, w.rules))
   const points = trend(bills, period, range, type, w.rules)
-  const monthly = period.kind === 'year'
+  const monthly = byMonths(period)
   // Kept on this laptop: the phone's own choice (trendScroll) never travels.
   const fit = local('trendScroll', false) !== true
   const chart = trendChart({
@@ -264,10 +264,12 @@ function paceCard(bills, period, active) {
   const budget = !active && period.kind === 'month' ? w.overall(period.ym, t)?.budgetCents ?? null : null
   const p = pace(bills, period, t, w.rules, budget)
   if (!p) return null
-  const monthly = period.kind === 'year'
+  const monthly = byMonths(period)
   const nowLabel = periodLabel(period, w.rules, t)
   const thenLabel = periodLabel(p.before, w.rules, t)
-  const stepLabel = at => (monthly ? MONTH_NAMES[at] : shortDay(p.range.start + at))
+  // A financial year's months start at its own first month.
+  const first = period.kind === 'fy' ? w.rules.fyStartMonth - 1 : 0
+  const stepLabel = at => (monthly ? MONTH_NAMES[(first + at) % 12] : shortDay(p.range.start + at))
   const now = figure('', nowLabel, 'mark-accent')
   const then = figure('', thenLabel, 'mark-muted')
   const plan = p.budget !== null ? figure('', 'Budget', 'mark-dashed') : null
@@ -478,7 +480,7 @@ function categoryView(args) {
       h('div', { class: 'figure' }, h('div', { class: `figure-value big ${sideOf(type)}`, text: w.money(sum) }), h('div', { class: 'figure-label', text: TYPE_NAMES[type] })),
       h('div', { class: 'figure' }, h('div', { class: 'figure-value', text: percent(all ? (sum * 100) / all : 0) }), h('div', { class: 'figure-label', text: `of ${TYPE_NAMES[type]}` })),
       h('div', { class: 'figure' }, h('div', { class: 'figure-value', text: String(mine.length) }), h('div', { class: 'figure-label', text: mine.length === 1 ? 'Bill' : 'Bills' })),
-      h('div', { class: 'figure' }, h('div', { class: 'figure-value', text: w.money(average(sum, averageUnits(u.period, range, t, w.rules))) }), h('div', { class: 'figure-label', text: u.period.kind === 'year' ? 'Monthly avg' : 'Daily avg' }))),
+      h('div', { class: 'figure' }, h('div', { class: 'figure-value', text: w.money(average(sum, averageUnits(u.period, range, t, w.rules))) }), h('div', { class: 'figure-label', text: byMonths(u.period) ? 'Monthly avg' : 'Daily avg' }))),
     subs.length > 1
       ? h('div', { class: 'sub-chips' }, subs.map(r => h('a', { class: 'sub-chip', href: `#/reports/category/${type}/${r.category.id}/all` },
         bubble(r.category.icon, 26), h('span', { class: 'sub-name', text: r.category.name }), h('span', { class: 'muted', text: `${w.money(r.cents)}  ${percent(r.share)}` }))))

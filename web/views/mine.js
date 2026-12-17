@@ -11,7 +11,9 @@ import { glyph, h } from '../ui.js'
 export const TILES = {
   'Commonly used': [
     ['📊', 'Budget', 'budget'], ['🐷', 'Savings Plan', 'savings'], ['🔁', 'Recurring Transactions', 'recurring'], ['📅', 'Calendar', 'calendar'],
-    ['📘', 'My Ledgers', 'ledgers'], ['🗂️', 'Category', 'categories'], ['🏷️', 'Tags', 'tags'], ['✅', 'Checklist', 'checklists']
+    ['📘', 'My Ledgers', 'ledgers'], ['🗂️', 'Category', 'categories'], ['🏷️', 'Tags', 'tags'], ['✅', 'Checklist', 'checklists'],
+    // docs/next.md parts 4 and 5, where the phone has them
+    ['🧾', 'Tax labels', 'tax-labels'], ['📦', 'Tax pack', 'taxpack'], ['🎫', 'Subscriptions', 'subscriptions']
   ],
   Assistive: [
     ['🎨', 'Appearance', 'appearance'], ['⏰', 'Reminders', 'reminders'], ['🏦', 'Shops', 'shops'], ['💱', 'Exchange Rate', 'exchange'],

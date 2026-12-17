@@ -3,7 +3,7 @@
 // switcher and its picker, the date picker, colour grids and the icon picker. Every view builds from
 // these, so the page looks and answers the same everywhere.
 
-import { dayOf, isoDay, LONG_MONTHS, MONTH_NAMES, monthLength, monthNumber, monthOfYear, parseIsoDay, periodLabel, periodOf, periodRange, samePeriod, shiftPeriod, spanText, weekday, WEEKDAY_NAMES, weekNumber, weekRange, yearOf, ymd, monthOf } from './lib/periods.js'
+import { dayOf, fyLabel, fyOf, isoDay, LONG_MONTHS, MONTH_NAMES, monthLength, monthNumber, monthOfYear, parseIsoDay, periodLabel, periodOf, periodRange, samePeriod, shiftPeriod, spanText, weekday, WEEKDAY_NAMES, weekNumber, weekRange, yearOf, ymd, monthOf } from './lib/periods.js'
 import { OFFERED_ICONS, sameIcon } from './lib/seed.js'
 import { argb } from './lib/wallet.js'
 import { bubble, h, icon } from './ui.js'
@@ -451,7 +451,9 @@ export function datePicker(anchor, { day, max = null, min = null, firstDayOfWeek
 
 // ---- the period switcher ----------------------------------------------------------------------
 
-const KIND_LABELS = { week: 'Week', month: 'Month', year: 'Year', custom: 'Custom' }
+const KIND_LABELS = { week: 'Week', month: 'Month', year: 'Year', fy: 'Financial year', custom: 'Custom' }
+// The picker's tabs are narrow: the financial year's reads FY there, its full name on hover.
+const KIND_TABS = { ...KIND_LABELS, fy: 'FY' }
 
 /**
  * ‹ Nov › with a picker under the name (ui/Pickers.kt's PeriodSwitcher): [kinds] the periods it
@@ -466,10 +468,10 @@ export function periodSwitcher({ period, kinds = ['month'], rules, today, onChan
     h('button', { class: 'icon-button', type: 'button', 'aria-label': `Next ${KIND_LABELS[period.kind].toLowerCase()}`, on: { click: () => onChange(shiftPeriod(period, 1)) } }, icon('next')))
 }
 
-/** The picker the period's name opens: Week, Month, Year and Custom as [kinds] offers them. */
+/** The picker the period's name opens: Week, Month, Year, Financial year and Custom as [kinds] offers them. */
 export function periodPicker(anchor, { period, kinds, rules, today, onChange, has = null }) {
   let kind = period.kind
-  let year = period.kind === 'month' ? yearOf(period.ym) : period.kind === 'year' ? period.year : ymd(periodRange(period, rules).start).y
+  let year = period.kind === 'month' ? yearOf(period.ym) : period.kind === 'year' || period.kind === 'fy' ? period.year : ymd(periodRange(period, rules).start).y
   const box = h('div', { class: 'period-picker' })
   const p = popover(anchor, box, { className: 'period-pop', align: 'center' })
   const pick = next => {
@@ -478,7 +480,11 @@ export function periodPicker(anchor, { period, kinds, rules, today, onChange, ha
   }
   const draw = () => {
     const parts = []
-    if (kinds.length > 1) parts.push(segmented(kinds.map(k => [k, KIND_LABELS[k]]), kind, k => { kind = k; draw() }, { label: 'Kind of period', className: 'pp-kinds' }))
+    if (kinds.length > 1) {
+      const tabs = segmented(kinds.map(k => [k, KIND_TABS[k]]), kind, k => { kind = k; draw() }, { label: 'Kind of period', className: 'pp-kinds' })
+      tabs.querySelectorAll('.segment').forEach((b, i) => { b.title = KIND_LABELS[kinds[i]]; b.dataset.kind = kinds[i] })
+      parts.push(tabs)
+    }
     if (kind === 'month') {
       const current = monthOf(today, rules)
       parts.push(h('div', { class: 'pp-year' },
@@ -517,6 +523,18 @@ export function periodPicker(anchor, { period, kinds, rules, today, onChange, ha
         const empty = has ? !has({ kind: 'year', year: y }) : false
         const chosen = period.kind === 'year' && period.year === y
         return h('button', { class: `pp-month${chosen ? ' on' : ''}${y === thisYear ? ' current' : ''}${empty && !chosen ? ' faint' : ''}`, type: 'button', text: String(y), on: { click: () => pick({ kind: 'year', year: y }) } })
+      })))
+    } else if (kind === 'fy') {
+      // The financial years, as Year lists years: next year's, this one's and eleven before (tax-subs).
+      const thisOne = fyOf(today, rules)
+      const years = []
+      for (let y = thisOne + 1; y >= thisOne - 11; y--) years.push(y)
+      parts.push(h('div', { class: 'pp-years pp-fys' }, years.map(y => {
+        const empty = has ? !has({ kind: 'fy', year: y }) : false
+        const chosen = period.kind === 'fy' && period.year === y
+        // "2026–27" under the FY tab; its whole name, "FY 2026–27", to hover and to a screen reader.
+        const name = fyLabel(y, rules)
+        return h('button', { class: `pp-month${chosen ? ' on' : ''}${y === thisOne ? ' current' : ''}${empty && !chosen ? ' faint' : ''}`, type: 'button', text: name.replace(/^FY /, ''), title: name, 'aria-label': name, 'data-fy': String(y), on: { click: () => pick({ kind: 'fy', year: y }) } })
       })))
     } else {
       const range = periodRange(period, rules)

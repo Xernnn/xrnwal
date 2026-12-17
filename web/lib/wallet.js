@@ -75,7 +75,8 @@ export function billOf(row) {
     atMillis: row.atMillis,
     inBudget: row.inBudget ?? true,
     recurringId: row.recurringId ?? null,
-    offsetSeconds: row.offsetSeconds ?? browserOffset(row.atMillis)
+    offsetSeconds: row.offsetSeconds ?? browserOffset(row.atMillis),
+    taxId: row.taxId ?? null // its tax label (docs/next.md part 4)
   }
 }
 

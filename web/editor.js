@@ -20,6 +20,7 @@ import { browserOffset, localMinutes, shortDay, timeText, uses24Hour } from './l
 import { TAG_COLORS } from './lib/seed.js'
 import { argb, billDay, billMinutes, CREDIT, EXPENSE, INCOME, PERSON, TRANSFER } from './lib/wallet.js'
 import { coverBubble } from './parts.js'
+import { taxChip } from './tax-chip.js'
 import { accountBubble, againToday, deleteWithUndo } from './rows.js'
 import { api, billStart, go, hooks, recorded, S, shown, shownLedger, today, write } from './state.js'
 import { bubble, glyph, h, icon, toast } from './ui.js'
@@ -1206,6 +1207,7 @@ function chips() {
     h('button', { class: `icon-chip tags-chip${tags.length ? ' on' : ''}`, type: 'button', 'aria-haspopup': 'dialog', 'aria-label': tags.length ? `Tags: ${tags.map(t => t.name).join(', ')}` : 'Tags', title: 'Tags', 'data-focus': 'ed-tags',
       on: { click: ev => tagPopover(ev.currentTarget) } }, icon('tag', 'icon small'),
     tags.map(t => h('span', { class: 'tag-chip', text: t.name, style: { color: argb(t.color), background: argb(t.color, 0.2) } }))),
+    taxChip(form, () => drawPart('chips')), // its tax label (tax-chip.js)
     e.sameTime ? h('button', { class: `icon-chip same-time${taken ? ' on' : ''}`, type: 'button', 'aria-pressed': String(!!taken), 'aria-label': 'Same time as last', title: 'Same time as last', 'data-focus': 'ed-same',
       on: { click: () => {
         if (taken) {

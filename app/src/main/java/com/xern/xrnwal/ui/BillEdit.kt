@@ -261,6 +261,9 @@ fun BillEditScreen(id: Long, date: Long, initialType: Int, template: Long = 0, d
     var parts by remember { mutableStateOf(existing?.let { s.partsOf(it.id) }?.takeIf { it.isNotEmpty() }?.let { SplitForm.start(null, "", it) }.orEmpty()) }
     var shares by remember { mutableStateOf(existing?.let { SplitForm.startShares(s.sharesOf(it.id)) }.orEmpty()) }
     val paidByPerson = s.allocations.isPerson(accountId)
+    // Its tax label (TaxChip.kt): a new bill's follows the category until one is picked by hand.
+    var taxPicked by remember { mutableStateOf(existing != null) }
+    var pickedTax by remember { mutableStateOf(existing?.taxId) }
     // The bill as stored, or as a swap of its accounts left it: saving keeps its rate and fixed amount where they still fit.
     var basis by remember { mutableStateOf(existing) }
     val undo = LocalBillUndo.current
@@ -334,6 +337,8 @@ fun BillEditScreen(id: Long, date: Long, initialType: Int, template: Long = 0, d
 
     val categories = s.categories.filter { it.type == tab && it.parentId == null && it.active }
     if (tab != BillType.TRANSFER && s.categoryById[categoryId]?.type != tab) categoryId = categories.firstOrNull()?.id
+    // After the category is settled, so the chip shows its label from the first frame.
+    val taxId = if (taxPicked) pickedTax else s.labelFor(categoryId)
 
     fun toast(text: String) = Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
 
@@ -357,6 +362,7 @@ fun BillEditScreen(id: Long, date: Long, initialType: Int, template: Long = 0, d
         atMillis = BillCsv.millisOf(at),
         inBudget = inBudget,
         recurringId = existing?.recurringId,
+        taxId = if (type == BillType.TRANSFER) null else taxId,
     ).let { it.copy(toAmountCents = s.fixedAmount(it, before = basis)) }
 
     fun save() {
@@ -548,6 +554,10 @@ fun BillEditScreen(id: Long, date: Long, initialType: Int, template: Long = 0, d
                 if (tab == BillType.EXPENSE && !paidByPerson) {
                     Spacer(Modifier.width(8.dp))
                     ChipIcon(Icons.Filled.Group, "Share", lit = shares.isNotEmpty(), source = chips[6]) { dialog = "share" }
+                }
+                if (tab != BillType.TRANSFER && s.taxKinds.isNotEmpty()) {
+                    Spacer(Modifier.width(8.dp))
+                    TaxChip(s.taxKinds.firstOrNull { it.id == taxId }?.name) { dialog = "tax" }
                 }
                 if (sameTime != null) {
                     Spacer(Modifier.width(8.dp))
@@ -767,6 +777,11 @@ fun BillEditScreen(id: Long, date: Long, initialType: Int, template: Long = 0, d
         }
         "tags" -> TagDialog(s.tags, tagIds, onDismiss = { dialog = null }, onCreate = { dialog = null; nav.navigate("tags") }) {
             tagIds = it
+            dialog = null
+        }
+        "tax" -> TaxLabelDialog(s.taxKindsInOrder(), taxId, onDismiss = { dialog = null }) {
+            taxPicked = true
+            pickedTax = it
             dialog = null
         }
         "currency" -> CurrencyDialog(onDismiss = { dialog = null }) {
