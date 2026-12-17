@@ -65,7 +65,8 @@ export function applyQuery(w, q) {
   const taxKinds = new Set(q.taxKinds ?? []) // tax labels (docs/next.md part 4): a bill with one of them
   return w.bills.filter(b => {
     if (types.size && !types.has(b.type)) return false
-    if (cats.size && !cats.has(b.categoryId)) return false
+    // A split bill is found by any of its parts' categories.
+    if (cats.size && !cats.has(b.categoryId) && !w.partsOf(b.id).some(([id]) => cats.has(id))) return false
     if (ledgers.size && !ledgers.has(b.ledgerId)) return false
     if (accounts.size && !accounts.has(b.accountId) && !accounts.has(b.toAccountId)) return false
     if (tags.size && !w.tagIdsOf(b.id).some(t => tags.has(t))) return false

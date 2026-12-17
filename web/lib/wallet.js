@@ -2,6 +2,7 @@
 // screens that read it): Home's month and days, account balances and net assets, the budget with
 // rollover, and Reports' category ranking. Every figure here must be the phone's to the cent.
 
+import { allocationIndex } from './allocation.js'
 import { convert, moneyFormat, money as moneyText, plain as plainText, signed as signedText, currencySymbol, scaled, fromCents } from './money.js'
 import { browserOffset, inRange, localDay, localMinutes, monthRange, parseMonth, periodRules } from './periods.js'
 
@@ -81,6 +82,35 @@ export function billOf(row) {
 
 /** What a bill is worth in the base currency, at the rate it was recorded at. */
 export const baseCents = bill => convert(bill.amountCents, bill.rate)
+
+/**
+ * The shared allocation (lib/allocation.js, docs/cases/allocation.json) of each of a wallet's bills
+ * that has parts or shares or was paid by a person, kept beside the bill rather than on it: bill
+ * objects get spread into the stored copy, which must never carry a figure worked out here. A bill
+ * not in it, or one made outside a wallet, is all one category and all yours.
+ */
+const allocated = new WeakMap()
+
+/**
+ * Your own part of [bill] in the base currency: the amount less what people owe you for it, converted
+ * once (allocation.json's ownBase). The whole bill, as baseCents, for one nobody shares. Every sum of
+ * expenses or income counts this, never the bill's amount.
+ */
+export function ownCents(bill) {
+  const a = allocated.get(bill)
+  return a ? a.ownBase : baseCents(bill)
+}
+
+/**
+ * Your own part of [bill] by category, in the base currency: [[categoryId, cents]] in category order,
+ * none of 0 (allocation.json's byCategory). Every sum by category counts these.
+ */
+export function byCategoryOf(bill) {
+  const a = allocated.get(bill)
+  if (a) return a.byCategory
+  const cents = baseCents(bill)
+  return cents === 0 ? [] : [[bill.categoryId ?? null, cents]]
+}
 export const billDay = bill => localDay(bill.atMillis, bill.offsetSeconds)
 export const billMinutes = bill => localMinutes(bill.atMillis, bill.offsetSeconds)
 
@@ -101,6 +131,7 @@ export class Wallet {
     // picker or figure that reads them shows or counts one, until a page does on purpose from people.
     this.accounts = accounts.filter(a => a.kind !== PERSON)
     this.people = accounts.filter(a => a.kind === PERSON)
+    this.personById = new Map(this.people.map(p => [p.id, p]))
     this.categories = [...list('categories')].map(c => ({ parentId: null, active: true, sort: 0, ...c })).sort(bySortThenId)
     this.tags = [...list('tags')].map(t => ({ color: 0xffffb300, sort: 0, ...t })).sort(bySortThenId)
     // As the phone's list: newest first, then the larger id.
@@ -134,6 +165,11 @@ export class Wallet {
       if (!this.tagsByBill.has(bt.billId)) this.tagsByBill.set(bt.billId, [])
       this.tagsByBill.get(bt.billId).push(bt.tagId)
     }
+    // Split and shared bills (docs/next.md part 3): what each counts as, by the shared rule.
+    this.alloc = allocationIndex(doc)
+    for (const b of this.bills) {
+      if (this.alloc.hasParts(b.id) || this.alloc.hasShares(b.id) || this.alloc.isPerson(b.accountId)) allocated.set(b, this.alloc.of(b))
+    }
   }
 
   /**
@@ -147,6 +183,24 @@ export class Wallet {
   }
 
   // ---- names and lookups ----
+
+  /**
+   * One of your accounts, else a person, by id, or null: for naming a bill's account. Pickers and
+   * figures read [accountById], which has your accounts alone.
+   */
+  accountOrPerson(id) {
+    if (id === null || id === undefined) return null
+    return this.accountById.get(id) ?? this.personById.get(id) ?? null
+  }
+
+  /** The bill's parts ([[categoryId, cents]] in its currency, as stored) and shares ([[personId, cents]]). */
+  partsOf(billId) {
+    return this.alloc.partsOf(billId)
+  }
+
+  sharesOf(billId) {
+    return this.alloc.sharesOf(billId)
+  }
 
   rate(code) {
     return code === this.base ? 1 : this.rateByCode.get(code) ?? 1
@@ -253,7 +307,7 @@ export class Wallet {
    * rate it was recorded at, its amount scaled.
    */
   fixedAmount(bill, before = null) {
-    const account = this.accountById.get(this.fixedAccountId(bill))
+    const account = this.accountOrPerson(this.fixedAccountId(bill))
     if (!account || account.currency === bill.currency) return null
     const kept = before?.toAmountCents ?? null
     if (kept !== null && before.type === bill.type && before.currency === bill.currency && this.fixedAccountId(before) === account.id && before.amountCents > 0) {
@@ -302,24 +356,68 @@ export class Wallet {
     return this.adjustments.filter(a => a.accountId === accountId).sort((a, b) => b.atMillis - a.atMillis || b.id - a.id)
   }
 
-  /** The opening balance and everything since, or the latest correction and what came after it. */
+  /**
+   * The opening balance and everything since, or the latest correction and what came after it. A
+   * person's has their shares of the bills you paid in it too ([sharedTo]).
+   */
   balance(account) {
     const latest = this.adjustmentsOf(account.id)[0]
+    const owed = account.kind === PERSON ? this.sharedTo(account, latest?.atMillis ?? null) : 0
     if (!latest) {
-      return (account.openingCents ?? 0) + this.bills.reduce((s, b) => s + this.effectOn(b, account), 0) + this.depositsInto(account) - this.depositsOutOf(account)
+      return (account.openingCents ?? 0) + this.bills.reduce((s, b) => s + this.effectOn(b, account), 0) + this.depositsInto(account) - this.depositsOutOf(account) + owed
     }
     return latest.afterCents + this.bills.filter(b => b.atMillis > latest.atMillis).reduce((s, b) => s + this.effectOn(b, account), 0) +
-      this.depositsInto(account, latest.atMillis) - this.depositsOutOf(account, latest.atMillis)
+      this.depositsInto(account, latest.atMillis) - this.depositsOutOf(account, latest.atMillis) + owed
+  }
+
+  /**
+   * What [person] owes you for bills you paid, their shares, in their own currency; with [afterMillis],
+   * only of bills dated after then. A share counts only on an expense paid from one of your own
+   * accounts (allocation.json), as xrnhub's wallet.py shared_to counts it.
+   */
+  sharedTo(person, afterMillis = null) {
+    let total = 0
+    for (const b of this.bills) {
+      if (b.type !== EXPENSE || this.alloc.isPerson(b.accountId) || (afterMillis !== null && b.atMillis <= afterMillis)) continue
+      for (const [id, cents] of this.alloc.sharesOf(b.id)) {
+        if (id === person.id && Number.isSafeInteger(cents)) total += this.inAccountCurrency(b, person, cents)
+      }
+    }
+    return total
+  }
+
+  /** What [person]'s share of [bill] is in their own currency, or 0 when they have none. */
+  shareOf(bill, person) {
+    if (bill.type !== EXPENSE || this.alloc.isPerson(bill.accountId)) return 0
+    const found = this.alloc.sharesOf(bill.id).find(([id]) => id === person.id)
+    return found && Number.isSafeInteger(found[1]) ? this.inAccountCurrency(bill, person, found[1]) : 0
+  }
+
+  /**
+   * What [bill] did to [person]'s balance, in their currency: their share of a bill you paid, a bill
+   * they paid (taken off), or a transfer with them.
+   */
+  personEffect(bill, person) {
+    return this.effectOn(bill, person) + this.shareOf(bill, person)
+  }
+
+  /** The bills between you and [person], newest first: those they paid, transfers with them, and bills you paid that they share. */
+  billsWith(person) {
+    return this.bills.filter(b => b.accountId === person.id || b.toAccountId === person.id || this.shareOf(b, person) !== 0)
   }
 
   balanceInBase(account) {
     return convert(this.balance(account), this.rate(account.currency))
   }
 
+  /**
+   * Net assets: your accounts and the people, those in the total and not archived. A credit account,
+   * or anything below 0, is a debt: a person owes you above 0, you owe them below.
+   */
   netAssets() {
     let assets = 0
     let debts = 0
-    for (const a of this.accounts) {
+    for (const a of [...this.accounts, ...this.people]) {
       if (!a.includeInTotal || a.archived) continue
       const value = this.balanceInBase(a)
       if (a.kind === CREDIT || value < 0) debts += value
@@ -328,12 +426,13 @@ export class Wallet {
     return { assets, debts, net: assets + debts }
   }
 
-  /** Accounts as the Accounts page groups them. */
+  /** Accounts as the Accounts page groups them, the people after yours, and the archived of both last. */
   accountGroups() {
     return [
       ['Savings Account', this.accounts.filter(a => !a.archived && a.kind === SAVINGS)],
       ['Credit Account', this.accounts.filter(a => !a.archived && a.kind === CREDIT)],
-      ['Archived', this.accounts.filter(a => a.archived)]
+      ['People', this.people.filter(p => !p.archived)],
+      ['Archived', [...this.accounts.filter(a => a.archived), ...this.people.filter(p => p.archived)]]
     ].filter(([, list]) => list.length)
   }
 
@@ -371,8 +470,13 @@ export class Wallet {
       if (b.type !== EXPENSE || !b.inBudget) continue
       const day = billDay(b)
       if (!inRange(day, range) || (!this.settings.includeFuture && day > today)) continue
-      if (categoryId !== null && b.categoryId !== categoryId && this.categoryById.get(b.categoryId)?.parentId !== categoryId) continue
-      spent += baseCents(b)
+      if (categoryId === null) {
+        spent += ownCents(b)
+        continue
+      }
+      for (const [id, cents] of byCategoryOf(b)) {
+        if (id === categoryId || this.categoryById.get(id)?.parentId === categoryId) spent += cents
+      }
     }
     const daysLeft = inRange(today, range) ? range.end - today + 1 : 0
     const remaining = Math.max(budgetCents - spent, 0)
@@ -389,7 +493,7 @@ export class Wallet {
       if (b.type !== EXPENSE || !b.inBudget) continue
       const day = billDay(b)
       if (!inRange(day, range) || (!this.settings.includeFuture && day > today)) continue
-      spent += baseCents(b)
+      spent += ownCents(b)
     }
     return budgetCents * (ym - from) - spent
   }
@@ -419,23 +523,40 @@ export class Wallet {
     return this.counted(picked, today).filter(b => inRange(billDay(b), range))
   }
 
-  /** Spending or income by category, largest first; [topLevel] folds subcategories into their parent. */
+  /**
+   * Spending or income by category, largest first; [topLevel] folds subcategories into their parent.
+   * A split bill counts each part under its own category, and only your own part of a shared one; a
+   * row's count is the bills with something under it.
+   */
   ranking(bills, type, topLevel = true) {
     const matching = bills.filter(b => b.type === type)
-    const total = matching.reduce((s, b) => s + baseCents(b), 0)
+    const total = matching.reduce((s, b) => s + ownCents(b), 0)
     const groups = new Map()
     for (const b of matching) {
-      const c = topLevel ? this.topCategory(b.categoryId) : this.categoryById.get(b.categoryId)
-      const key = c?.id ?? null
-      if (!groups.has(key)) groups.set(key, [])
-      groups.get(key).push(b)
+      const seen = new Set()
+      for (const [id, cents] of byCategoryOf(b)) {
+        const key = this.rankKey(id, topLevel)
+        if (!groups.has(key)) groups.set(key, { cents: 0, count: 0 })
+        const g = groups.get(key)
+        g.cents += cents
+        if (!seen.has(key)) {
+          seen.add(key)
+          g.count++
+        }
+      }
     }
-    const ranks = [...groups].map(([id, group]) => {
-      const cents = group.reduce((s, b) => s + baseCents(b), 0)
-      return { category: this.categoryById.get(id) ?? null, cents, share: total === 0 ? 0 : (cents * 100.0) / total, count: group.length }
+    const ranks = [...groups].map(([id, g]) => {
+      const cents = g.cents
+      return { category: this.categoryById.get(id) ?? null, cents, share: total === 0 ? 0 : (cents * 100.0) / total, count: g.count }
     })
     // sortedByDescending is stable: equal sums keep the order their first bills came in.
     return ranks.map((r, i) => [r, i]).sort((a, b) => b[0].cents - a[0].cents || a[1] - b[1]).map(([r]) => r)
+  }
+
+  /** The category a part ranks under: its top-level one, or its own; null for none (or one deleted). */
+  rankKey(categoryId, topLevel) {
+    const c = topLevel ? this.topCategory(categoryId) : this.categoryById.get(categoryId)
+    return c?.id ?? null
   }
 
   // ---- search ----
@@ -453,12 +574,13 @@ export class Wallet {
   }
 }
 
+/** Expenses and income in the base currency: your own part of each ([ownCents]). */
 export function totals(bills) {
   let expense = 0
   let income = 0
   for (const b of bills) {
-    if (b.type === EXPENSE) expense += baseCents(b)
-    else if (b.type === INCOME) income += baseCents(b)
+    if (b.type === EXPENSE) expense += ownCents(b)
+    else if (b.type === INCOME) income += ownCents(b)
   }
   return { expense, income }
 }

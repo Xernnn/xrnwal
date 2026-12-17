@@ -14,7 +14,7 @@ import { dateText, fyHolding, fyLabel, isoDay, monthLabel, monthNumber, monthOf,
 
 /** An account by id, or a person by id: the wallet keeps people out of its accounts (copy version 4). */
 export function accountOrPerson(w, id) {
-  return w.accountById.get(id) ?? w.people.find(p => p.id === id) ?? null
+  return w.accountOrPerson(id)
 }
 import { billDay, EXPENSE, INCOME } from './wallet.js'
 

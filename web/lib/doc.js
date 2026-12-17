@@ -5,6 +5,7 @@
 import { addBill, checkBill, putTags } from './bills.js'
 import { EditProblem, PROBLEMS, handlerOf, removeWhere, rows, settingsOf } from './edits.js'
 import './edits/index.js'
+import { putSplits } from './splits.js'
 import { centsOrNull, Dec } from './money.js'
 import { browserMillis, browserOffset } from './periods.js'
 import { TRANSFER, Wallet, billOf } from './wallet.js'
@@ -89,10 +90,13 @@ export function readOnlyReason(doc, text) {
 
 /**
  * The editor's fields for [bill]: type, category, accounts, amount, currency, fee, note, ledger,
- * whether it counts in the budget, its photo, its day and minute where it was entered, and its tags.
+ * whether it counts in the budget, its photo, its day and minute where it was entered, its tags, and
+ * its parts and shares ([[categoryId, cents]], [[personId, cents]], in its currency).
  */
 export function formOf(wallet, bill) {
   return {
+    parts: wallet.partsOf(bill.id).map(([id, cents]) => [id, cents]),
+    shares: wallet.sharesOf(bill.id).map(([id, cents]) => [id, cents]),
     type: bill.type,
     categoryId: bill.categoryId,
     accountId: bill.accountId,
@@ -119,8 +123,14 @@ export function changes(before, after) {
   if (after.when) out.when = after.when
   const a = [...after.tagIds].sort((x, y) => x - y)
   if (a.join(',') !== [...before.tagIds].sort((x, y) => x - y).join(',')) out.tagIds = a
+  for (const k of ['parts', 'shares']) {
+    if (after[k] !== undefined && pairsKey(after[k]) !== pairsKey(before[k])) out[k] = after[k].map(([id, cents]) => [id, cents])
+  }
   return out
 }
+
+/** Pairs ([id, cents]) as one text, whatever order they are in: none and an empty list read the same. */
+const pairsKey = list => JSON.stringify([...(list ?? [])].filter(([, cents]) => cents !== 0).sort((x, y) => (x[0] ?? -1) - (y[0] ?? -1) || x[1] - y[1]))
 
 /** A JSON copy: the edits never touch the copy they were given. */
 const copyOf = doc => JSON.parse(JSON.stringify(doc))
@@ -174,7 +184,9 @@ function doEdit(out, edit, now) {
     const form = edit.form
     // Not moved: the moment the editor opened, as the phone's page keeps the time it opened at.
     const atMillis = form.when ? browserMillis(form.when.day, form.when.minutes) : edit.at ?? now
-    return addBill(out, wallet, { ...form, atMillis }, form.tagIds ?? [])
+    const id = addBill(out, wallet, { ...form, atMillis }, form.tagIds ?? [])
+    if (form.parts?.length || form.shares?.length) putSplits(out, bills.find(r => r.id === id), { parts: form.parts ?? [], shares: form.shares ?? [] })
+    return id
   }
   if (edit.kind === 'update') {
     const at = bills.findIndex(r => r.id === edit.id)
@@ -206,6 +218,9 @@ function doEdit(out, edit, now) {
     checkBill(wallet, billOf(row), 'ledgerId' in c)
     bills[at] = row
     if (c.tagIds) putTags(out, edit.id, c.tagIds)
+    // Its parts and shares, as changed, or its own checked again: a transfer has none, a bill a person
+    // paid no shares, and parts must still add up to an amount changed under them.
+    putSplits(out, row, { parts: c.parts, shares: c.shares })
     return edit.id
   }
   const handler = handlerOf(edit.kind)

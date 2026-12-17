@@ -1,6 +1,7 @@
 package com.xern.xrnwal
 
 import com.xern.xrnwal.data.Account
+import com.xern.xrnwal.data.Allocations
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonArray
@@ -355,7 +356,7 @@ class DomainTest {
             bill(LocalDate.of(2026, 5, 1), 1234567),
             bill(LocalDate.of(2026, 6, 1), 1202422, BillType.INCOME),
         )
-        assertEquals(-32145L, Stats.carriedBalance(bills, LocalDate.of(2026, 11, 30)))
+        assertEquals(-32145L, Stats.carriedBalance(bills, LocalDate.of(2026, 11, 30), Allocations.NONE))
     }
 
     @Test
@@ -368,7 +369,7 @@ class DomainTest {
         )
         assertEquals(490_000_000L, snapshot.balance(abroad))
         assertEquals(27288L, snapshot.balanceInBase(abroad))
-        assertEquals(7212L, snapshot.bills.totals().expense)
+        assertEquals(7212L, snapshot.bills.totals(snapshot.allocations).expense)
     }
 
     @Test
@@ -539,8 +540,8 @@ class DomainTest {
         assertEquals(25_200L, corrected.copy(plans = listOf(plan), deposits = deposits).balance(savings))
 
         // Neither spending nor income: the month's figures leave it out.
-        assertEquals(5_000L, corrected.bills.totals().expense)
-        assertEquals(0L, corrected.bills.totals().income)
+        assertEquals(5_000L, corrected.bills.totals(corrected.allocations).expense)
+        assertEquals(0L, corrected.bills.totals(corrected.allocations).income)
     }
 
     @Test

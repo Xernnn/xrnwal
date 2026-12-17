@@ -200,15 +200,16 @@ private fun ReportPage(period: Period, bills: List<Bill>, view: ReportView, with
     // A month's budget with what rollover carried into it, as Home's card has it.
     val budget = if (withBudget && period is Period.Month) Stats.overall(s, settings, period.month, today)?.budgetCents else null
     val inPeriod = remember(bills, range) { bills.inRange(range) }
-    val totals = remember(inPeriod) { inPeriod.totals() }
+    val by = s.allocations
+    val totals = remember(inPeriod, by) { inPeriod.totals(by) }
     val total = if (view.trendType == BillType.EXPENSE) totals.expense else totals.income
     val units = Stats.averageUnits(period, range, today, rules)
     val average = Stats.average(total, units)
-    val points = remember(bills, period, range, rules, view.trendType) { Stats.trend(bills, period, range, view.trendType, rules) }
+    val points = remember(bills, period, range, rules, view.trendType, by) { Stats.trend(bills, period, range, view.trendType, rules, by) }
     val ranks = remember(s, inPeriod, view.rankType, view.topLevel) { Stats.ranking(s, inPeriod, view.rankType, view.topLevel) }
-    val top = remember(inPeriod, view.topType) { Stats.top(inPeriod, view.topType) }
+    val top = remember(inPeriod, view.topType, by) { Stats.top(inPeriod, view.topType, by = by) }
     val months = remember(period, range, rules) { Insights.window(period, range, rules) }
-    val flows = remember(bills, months, rules) { Insights.flows(bills, months, rules) }
+    val flows = remember(bills, months, rules, by) { Insights.flows(bills, months, rules, by) }
     val mix = remember(s, bills, months, rules) { Insights.mix(s, bills, months, rules) }
     // Net assets over the same twelve months, as Accounts draws them, up to now at the latest.
     val netWorth = remember(s, months, rules, today) { s.netWorth(rules, today, through = months.last()) }

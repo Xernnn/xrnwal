@@ -12,9 +12,26 @@ Standard library only, plus `bcrypt` to read the htpasswd file the xrn sync serv
     GET  /state               200, the document; ETag: "<version>" (0 while there is none)
                               If-None-Match: "<version>" -> 304 when unchanged
     PUT  /state               needs If-Match: "<version>" (or "*"); 200 with the new ETag, or
-                              412 if the copy here isn't the one the phone last saw. The body
+                              412 if the copy here isn't the one the phone last saw, 409 if it
+                              is copy version 4 or later and the body is older. The body
                               may come gzipped (Content-Encoding: gzip), and /state answers
-                              say so (Accept-Encoding: gzip) for a phone to know it can
+                              say so (Accept-Encoding: gzip) for a phone to know it can.
+                              Logged as the changes it makes to the copy it replaces
+    POST /changes             {"base", "tag", "changes", "copyVersion"}: only what a device
+                              changed, merged into the newest copy; 200 {"version", "tag",
+                              "applied", "gone", "others"}, 409 with no copy here, 410 when the
+                              log doesn't reach back to base (the device reads /state)
+    GET  /changes?after=<version>&tag=<tag>&wait=<seconds>
+                              the changes after that version, as soon as there are any, waiting
+                              up to 25 s: 200 {"version", "tag", "changes"}, 204 when none came,
+                              410 when the log doesn't reach back to it
+    GET  /rates?day=&codes=&base=
+                              a day's exchange rates (the nearest earlier day's when it has none),
+                              as one unit of each in the base, the wallet's own by default
+    GET  /rates/series?code=&from=&to=&base=
+                              one currency's rate on each day kept between two days
+    GET  /prices?symbol=&from=&to=
+                              the closing prices the user's copy holds for a symbol
     GET  /versions            the earlier copies kept here, newest written first, as a JSON list
                               of {id, version, updated, by, bills}
     GET  /versions/<id>       one earlier copy
@@ -53,6 +70,16 @@ for other services only is answered 403.
 Every write keeps the copy it replaces: the last KEEP_VERSIONS of them in history/, and the first
 of each day in daily/ for KEEP_DAYS. A photo goes once none of those name it any more.
 
+Beside them, changes/ logs what each version changed, a file a day, for LOG_KEEP_DAYS and no
+more than LOG_KEEP_VERSIONS versions: a device sends only its own changes, which are merged with
+the others' (by row, by field, the later change winning), and every device listening hears of a
+change as it is made. docs/feature-spec.md, "Sync", has the protocol.
+
+A thread fetches each day's exchange rates against the US dollar, a file a day in <data>/rates/
+shared by every user, filling past days from 2024-03-02; and once a day the closing prices of the
+shares, funds and coins each wallet holds, written into its copy as changes by "server". No
+source is asked more than once a second; --no-fetch turns it off.
+
     python3 xrnwal-sync.py --data ~/xrnwal-sync/data --users ~/.config/xrn-sync/users
 """
 import argparse
@@ -70,8 +97,11 @@ import shutil
 import sys
 import threading
 import time
+import urllib.parse
+import urllib.request
 import zlib
-from datetime import datetime, timezone
+from bisect import bisect_right
+from datetime import date, datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 MAX_BODY = 8 * 1024 * 1024
@@ -711,8 +741,11 @@ def nested_within(value, limit):
 def write_json(path, doc):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     tmp = path + ".tmp"
+    # json.dumps, not json.dump: dump writes through the encoder written in Python, several times
+    # slower than dumps' for a big copy, and every change now writes the copy.
+    text = json.dumps(doc, ensure_ascii=False, separators=(",", ":"))
     with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(doc, f, ensure_ascii=False, separators=(",", ":"))
+        f.write(text)
         f.flush()
         os.fsync(f.fileno())
     os.replace(tmp, path)
@@ -835,6 +868,10 @@ def prune_photos(user, force=False):
                 pass
 
 
+def not_json_number(name):
+    raise ValueError(f"{name} is no number JSON has")
+
+
 def etag_version(header):
     return (header or "").strip().removeprefix("W/").strip('"')
 
@@ -856,6 +893,1309 @@ def same_copy(doc, tag):
 
 def base_tag(handler):
     return (handler.headers.get("X-Base-Tag") or "").strip()
+
+
+# ---- sync by changes --------------------------------------------------------------------------
+# A device sends only what it changed (POST /changes) and hears of other devices' changes as they
+# come (GET /changes, held open until there are some). The whole copy is still kept here, as
+# xrnhub reads it and earlier copies are whole copies; beside it a log says what each version
+# changed, so changes made on two devices at once both stay: to other rows, to other fields of one
+# row, and to one field the later one. docs/feature-spec.md, "Sync", is the protocol.
+
+MISSING = object()
+# The fields that name a row, per table, as the phone's tables are keyed. Any other table's by id.
+ROW_KEYS = {
+    "rates": ("code",),
+    "billTags": ("billId", "tagId"),
+    "billParts": ("billId", "categoryId"),
+    "billShares": ("billId", "accountId"),
+    "valuations": ("holdingId", "epochDay"),
+    "prices": ("symbol", "epochDay"),
+}
+# What a row's delete does to the rows naming it, as the phone does it (Repository: deleteLedger,
+# deleteBill, deleteTag, deleteAccount, the category's delete, deleteChecklist, deletePlan) and as
+# the new tables belong to theirs: parent table -> [(child table, the child's field holding the
+# parent's id, DELETE the child or DETACH it, setting the field to null)]. A device sends these
+# changes with the delete; the server makes those it didn't know of (rows made meanwhile
+# elsewhere), drops a row made for a parent that isn't here, and detaches one made or moved to it.
+DELETE, DETACH = "delete", "detach"
+CASCADES = {
+    "ledgers": [("bills", "ledgerId", DELETE), ("recurring", "ledgerId", DELETE)],
+    "bills": [("billTags", "billId", DELETE), ("billParts", "billId", DELETE), ("billShares", "billId", DELETE)],
+    "tags": [("billTags", "tagId", DELETE)],
+    "categories": [("categories", "parentId", DELETE), ("budgets", "categoryId", DELETE)],
+    "accounts": [("adjustments", "accountId", DELETE), ("bills", "accountId", DETACH), ("bills", "toAccountId", DETACH)],
+    "checklists": [("checklistItems", "checklistId", DELETE)],
+    "plans": [("deposits", "planId", DELETE)],
+    "holdings": [("lots", "holdingId", DELETE), ("valuations", "holdingId", DELETE)],
+}
+PARENTS = {}  # child table -> [(field, parent table, DELETE or DETACH)]
+for _parent, _children in CASCADES.items():
+    for _child, _field, _action in _children:
+        PARENTS.setdefault(_child, []).append((_field, _parent, _action))
+TABLE_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,63}")
+RATE_CODE = re.compile(r"[A-Za-z]{3}")  # a currency's code
+NOT_TABLES = ("settings", "version", "photos")  # keys of a copy that hold no rows
+LOG_FILE = re.compile(r"\d{4}-\d{2}-\d{2}\.jsonl")
+LOG_KEEP_DAYS = 30
+LOG_KEEP_VERSIONS = 20000
+LOG_TRIM_STEP = 1000  # the log is cut back to LOG_KEEP_VERSIONS once it is this many past it
+LOG_CACHE = 16  # the newest entries, kept in memory for the devices listening
+WAIT_MAX_S = 25
+# Changes since a device's version past this size are more to send than the copy itself: it is
+# told to read /state instead (410).
+ANSWER_MAX_BYTES = 4 * 1024 * 1024
+clock = time.time  # the wall clock the log and the daily fetches read; tests set their own
+
+logs = {}  # user -> ChangeLog, under `lock`
+heads = {}  # user -> (state.json's stamp, {"version", "tag", "base"}), under `lock`
+listen_lock = threading.Lock()
+listeners = {}  # user -> Listeners
+prices_due_lock = threading.Lock()
+prices_due = set()  # users whose holdings changed since the daily job last looked
+
+
+class Refused(Exception):
+    """A request that changes nothing: its status and a short reason."""
+
+    def __init__(self, status, reason):
+        super().__init__(reason)
+        self.status, self.reason = status, reason
+
+
+def now_ms():
+    return int(clock() * 1000)
+
+
+def utc_day(seconds):
+    return time.strftime("%Y-%m-%d", time.gmtime(seconds))
+
+
+def key_fields(table):
+    return ROW_KEYS.get(table, ("id",))
+
+
+def is_key_value(value):
+    return isinstance(value, str) or (isinstance(value, int) and not isinstance(value, bool))
+
+
+def key_of_id(table, ident):
+    """A change's `id` as the tuple of its key's values, or None when it can't name a row of
+    [table]: a bare value for a table keyed by one field (an id, a rate's code), an object of the
+    fields for one keyed by two ({"billId": 7, "tagId": 2})."""
+    fields = key_fields(table)
+    if isinstance(ident, dict):
+        if set(ident) != set(fields):
+            return None
+        values = tuple(ident[f] for f in fields)
+    elif len(fields) == 1:
+        values = (ident,)
+    else:
+        return None
+    return values if all(is_key_value(v) for v in values) else None
+
+
+def id_of_key(table, key):
+    """The `id` a change names a row by, from its key: as key_of_id reads it."""
+    fields = key_fields(table)
+    return key[0] if len(fields) == 1 else dict(zip(fields, key))
+
+
+def key_of_row(table, row):
+    if not isinstance(row, dict):
+        return None
+    values = tuple(row.get(f) for f in key_fields(table))
+    return values if all(is_key_value(v) for v in values) else None
+
+
+def sort_key(key):
+    """Rows in the order the phone writes them (Repository.document()): by their key, numbers as
+    numbers."""
+    return tuple((0, v, "") if isinstance(v, int) else (1, 0, v) for v in key)
+
+
+def same(a, b):
+    """Whether two JSON values are the same: true isn't 1, and 1.0 is 1."""
+    if isinstance(a, bool) or isinstance(b, bool) or a is None or b is None:
+        return a is b
+    if isinstance(a, (int, float)) and isinstance(b, (int, float)):
+        return a == b
+    if isinstance(a, (dict, list)) or isinstance(b, (dict, list)):
+        return type(a) is type(b) and json.dumps(a, sort_keys=True) == json.dumps(b, sort_keys=True)
+    return type(a) is type(b) and a == b
+
+
+def rows_by_key(table, rows):
+    """{key: row} for a list of rows, or None when one has no key or two share one."""
+    if not isinstance(rows, list):
+        return None
+    found = {}
+    for row in rows:
+        key = key_of_row(table, row)
+        if key is None or key in found:
+            return None
+        found[key] = row
+    return found
+
+
+def read_settings(value):
+    """A copy's settings, a JSON object written as a string, or None when it isn't one."""
+    if value is MISSING or value is None:
+        return {}
+    try:
+        found = json.loads(value) if isinstance(value, str) else None
+    except (ValueError, RecursionError):
+        return None
+    return found if isinstance(found, dict) else None
+
+
+def write_settings(settings):
+    return json.dumps(settings, ensure_ascii=False, separators=(",", ":"))
+
+
+def base_currency(data):
+    """The wallet's base currency, as its settings name it; the phone's own default without one."""
+    settings = read_settings(data.get("settings", MISSING)) if isinstance(data, dict) else None
+    code = (settings or {}).get("baseCurrency")
+    return code.upper() if isinstance(code, str) and RATE_CODE.fullmatch(code) else "AUD"
+
+
+def checked_changes(changes, at_now):
+    """A POST's changes, checked, as tuples merge() takes; Refused(400) for the first that isn't
+    one, so nothing of a request is applied unless all of it can be. A change's `at` (when it was
+    made, in ms since 1970) can't be later than now; without one it is now."""
+    if not isinstance(changes, list):
+        raise Refused(400, "changes must be a list")
+    out = []
+    for n, change in enumerate(changes):
+        def bad(why):
+            return Refused(400, f"change {n}: {why}")
+
+        if not isinstance(change, dict):
+            raise bad("not an object")
+        at = change.get("at", at_now)
+        if isinstance(at, bool) or not isinstance(at, (int, float)) or at != at:
+            raise bad("at must be a number of milliseconds")
+        at = int(min(max(at, 0), at_now))
+        if "settings" in change:
+            if not isinstance(change["settings"], dict) or "table" in change:
+                raise bad("settings must be an object of keys and values")
+            out.append(("settings", change["settings"], at))
+            continue
+        table = change.get("table")
+        if not isinstance(table, str) or not TABLE_NAME.fullmatch(table) or table in NOT_TABLES:
+            raise bad("no such table")
+        key = key_of_id(table, change.get("id"))
+        if key is None:
+            fields = key_fields(table)
+            raise bad(f"id must be {'an object of ' + ' and '.join(fields) if len(fields) > 1 else 'its ' + fields[0]}")
+        if change.get("delete") is True:
+            if "set" in change:
+                raise bad("a delete sets nothing")
+            out.append(("delete", table, key, at))
+            continue
+        values = change.get("set")
+        if not isinstance(values, dict):
+            raise bad("set must be an object of fields, or delete true")
+        for field, value in zip(key_fields(table), key):
+            if field in values and not same(values[field], value):
+                raise bad(f"{field} names the row, so it can't change")
+        new = change.get("new", False)
+        if not isinstance(new, bool):
+            raise bad("new must be true or false")
+        out.append(("set", table, key, values, new, at))
+    return out
+
+
+class Since:
+    """What the log's entries after a device's version changed, for merge() to hold its changes
+    against: when each field and setting was last set, the rows deleted, the tables replaced whole."""
+
+    def __init__(self, entries):
+        self.fields = {}  # (table, key) -> {field: at}
+        self.deleted = {}  # (table, key) -> at
+        self.tables = {}  # table -> at
+        self.settings = {}  # key -> at; "" for the settings replaced whole
+
+        def later(found, name, at):
+            found[name] = max(found.get(name, at), at)
+
+        for entry in entries:
+            for change in entry.get("changes", ()):
+                at = change.get("at", entry.get("at", 0))
+                if "settings" in change:
+                    for name in change["settings"]:
+                        later(self.settings, name, at)
+                elif "top" in change:
+                    for name in change["top"]:
+                        later(self.settings if name == "settings" else self.tables, "" if name == "settings" else name, at)
+                elif "table" in change:
+                    key = key_of_id(change["table"], change.get("id"))
+                    if key is None:
+                        continue
+                    if change.get("delete"):
+                        later(self.deleted, (change["table"], key), at)
+                    else:
+                        fields = self.fields.setdefault((change["table"], key), {})
+                        for name in change.get("set", ()):
+                            later(fields, name, at)
+
+    def field_later(self, table, key, name, at):
+        return self.fields.get((table, key), {}).get(name, -1) > at
+
+    def deleted_since(self, table, key, at=-1):
+        """Whether the row was deleted (or its table replaced whole) after [at]."""
+        return self.deleted.get((table, key), -1) > at or self.tables.get(table, -1) > at
+
+    def setting_later(self, name, at):
+        return max(self.settings.get(name, -1), self.settings.get("", -1)) > at
+
+
+class Table:
+    """One table of a copy, its rows found by key. Rows are copied before they change, so the copy
+    read stays as it was (it is filed as an earlier copy once the new one is written)."""
+
+    def __init__(self, name, rows):
+        found = rows_by_key(name, rows)
+        if found is None:
+            raise Refused(409, f"{name} can't be changed row by row here; send a whole copy")
+        self.name, self.rows, self.changed = name, found, False
+
+    def get(self, key):
+        return self.rows.get(key)
+
+    def put(self, key, row):
+        self.rows[key] = row
+        self.changed = True
+
+    def remove(self, key):
+        self.changed = True
+        return self.rows.pop(key, None) is not None
+
+    def written(self):
+        return [self.rows[k] for k in sorted(self.rows, key=sort_key)]
+
+
+def merge(data, checked, since, at_now, copy_version=None):
+    """[checked] applied in order to [data], a copy's data, against [since]. Returns the new data
+    (data itself is left as it was), what the device is told of each change as it now stands
+    (applied), the rows it edited that were deleted meanwhile (gone), and the changes as made, for
+    the log (logged).
+
+    A field (or setting) another change set after this one was made keeps that change's value. An
+    edit of a row that isn't here (deleted meanwhile) is dropped and named in gone; a row sent as
+    new is too when it was deleted after it was made, but not when deleted before (a tag put back
+    on a bill). So is a row made for a parent that isn't here (CASCADES). A delete always stands,
+    and takes the rows that belong to the row deleted."""
+    tables = {}
+    applied, gone, logged = [], [], []
+    touched = []  # (table, key, id, at, the fields sent) of each row made or edited
+    settings, settings_changed = None, False
+
+    def table(name):
+        if name not in tables:
+            rows = data.get(name, MISSING)
+            if rows is not MISSING and not isinstance(rows, list):
+                raise Refused(409, f"{name} isn't a table here")
+            tables[name] = Table(name, [] if rows is MISSING else rows)
+        return tables[name]
+
+    for change in checked:
+        kind = change[0]
+        if kind == "settings":
+            _, values, at = change
+            if settings is None:
+                settings = read_settings(data.get("settings", MISSING))
+                if settings is None:
+                    raise Refused(409, "the settings here can't be read; send a whole copy")
+                settings = dict(settings)
+            kept = {}
+            for name, value in values.items():
+                if since.setting_later(name, at):
+                    continue
+                if value is None:
+                    if name in settings:
+                        del settings[name]
+                        kept[name] = None
+                elif not same(settings.get(name, MISSING), value):
+                    settings[name] = value
+                    kept[name] = value
+            applied.append({"settings": {name: settings.get(name) for name in values}})
+            if kept:
+                settings_changed = True
+                logged.append({"settings": kept, "at": at})
+            continue
+        name, key = change[1], change[2]
+        rows = table(name)
+        ident = id_of_key(name, key)
+        if kind == "delete":
+            # Logged even for a row already gone: a row made before it, sent after it, stays gone.
+            rows.remove(key)
+            logged.append({"table": name, "id": ident, "delete": True, "at": change[3]})
+            applied.append({"table": name, "id": ident, "delete": True})
+            continue
+        _, _, _, values, new, at = change
+        row = rows.get(key)
+        if row is None:
+            # Only a row sent as new is made: an edit of one that isn't here would make a row of
+            # a few fields, which the phone can't read.
+            if not new or since.deleted_since(name, key, at):
+                gone.append({"table": name, "id": ident})
+                continue
+            row = dict(zip(key_fields(name), key))
+            row.update(values)
+            row.update(zip(key_fields(name), key))
+            rows.put(key, row)
+            entry = {"table": name, "id": ident, "set": dict(row), "new": True, "at": at}
+            told = {"table": name, "id": ident, "set": dict(row), "new": True}
+            logged.append(entry)
+            applied.append(told)
+            touched.append((name, key, ident, at, row.keys(), True))
+            continue
+        kept = {}
+        for field, value in values.items():
+            if field in key_fields(name) or since.field_later(name, key, field, at):
+                continue
+            if not same(row.get(field, MISSING), value):
+                kept[field] = value
+        if kept:
+            row = {**row, **kept}
+            rows.put(key, row)
+            logged.append({"table": name, "id": ident, "set": kept, "at": at})
+            touched.append((name, key, ident, at, kept.keys(), False))
+        applied.append({"table": name, "id": ident, "set": {f: row.get(f) for f in values}})
+
+    def missing(parent, ident):
+        try:
+            return table(parent).get((ident,)) is None
+        except Refused:
+            return False  # not a table here: nothing to hold the row to
+
+    # A row made for a parent that isn't here (deleted meanwhile) goes, a tag for a bill say, and
+    # the rows made for it in turn; a field naming an account that isn't here is cleared.
+    dropped = True
+    while dropped:
+        dropped = False
+        for name, key, ident, at, fields, new in touched:
+            row = tables[name].get(key)
+            for field, parent, action in PARENTS.get(name, ()):
+                if row is None or field not in fields or not is_key_value(row.get(field)) or not missing(parent, row[field]):
+                    continue
+                if action == DETACH:
+                    row = {**row, field: None}
+                    tables[name].put(key, row)
+                    logged.append({"table": name, "id": ident, "set": {field: None}, "at": at})
+                    applied.append({"table": name, "id": ident, "set": {field: None}})
+                elif new:
+                    tables[name].remove(key)
+                    same_row = lambda c: c.get("table") == name and c.get("id") == ident  # noqa: E731
+                    logged[:] = [c for c in logged if not same_row(c)]
+                    applied[:] = [c for c in applied if not same_row(c)]
+                    gone.append({"table": name, "id": ident})
+                    row, dropped = None, True
+
+    # What the deletes here do to the rows naming them, those the device didn't know of.
+    deleted = {}  # parent table -> {id: at}
+    for c in logged:
+        if c.get("delete") and c["table"] in CASCADES:
+            deleted.setdefault(c["table"], {})[c["id"]] = c["at"]
+    while deleted:
+        then = {}
+        for parent, ids in deleted.items():
+            for child, field, action in CASCADES.get(parent, ()):
+                if child not in data and child not in tables:
+                    continue
+                try:
+                    rows = table(child)
+                except Refused:
+                    continue
+                for key, row in list(rows.rows.items()):
+                    if not is_key_value(row.get(field)) or row[field] not in ids or rows.get(key) is None:
+                        continue
+                    ident, at = id_of_key(child, key), ids[row[field]]
+                    if action == DETACH:
+                        rows.put(key, {**row, field: None})
+                        logged.append({"table": child, "id": ident, "set": {field: None}, "at": at})
+                        applied.append({"table": child, "id": ident, "set": {field: None}})
+                    else:
+                        rows.remove(key)
+                        logged.append({"table": child, "id": ident, "delete": True, "at": at})
+                        applied.append({"table": child, "id": ident, "delete": True})
+                        if child in CASCADES:
+                            then.setdefault(child, {})[ident] = at
+        deleted = then
+
+    out = dict(data)
+    for name, rows in tables.items():
+        if rows.changed and (rows.rows or name in data):  # a table only to drop a row from isn't made
+            out[name] = rows.written()
+    if settings_changed:
+        out["settings"] = write_settings(settings)
+    held = data.get("version")
+    if copy_version is not None and copy_version > (held if type(held) is int else 0):
+        out["version"] = copy_version
+        logged.append({"top": {"version": copy_version}, "at": at_now})
+        applied.append({"top": {"version": copy_version}})
+    return out, applied, gone, logged
+
+
+def diff(old, new, at):
+    """The changes that make copy [old] into [new], for a whole copy put over another (an older
+    app, a restore): rows by key, settings key by key. What can't be compared row by row (a list
+    whose rows have no key, the copy's version) is a `top` change that replaces that key whole."""
+    out = []
+    for name in [*new, *(k for k in old if k not in new)]:
+        a, b = old.get(name, MISSING), new.get(name, MISSING)
+        if name == "settings" and isinstance(a, str) and isinstance(b, str):
+            if a == b:
+                continue
+            was, now = read_settings(a), read_settings(b)
+            if was is not None and now is not None:
+                changed = {k: v for k, v in now.items() if not same(was.get(k, MISSING), v)}
+                changed.update({k: None for k in was if k not in now})
+                if changed:
+                    out.append({"settings": changed, "at": at})
+                continue
+        elif name not in NOT_TABLES and (a is MISSING or isinstance(a, list)) and (b is MISSING or isinstance(b, list)):
+            was = rows_by_key(name, [] if a is MISSING else a)
+            now = rows_by_key(name, [] if b is MISSING else b)
+            if was is not None and now is not None:
+                if b is MISSING:
+                    out.append({"top": {name: None}, "at": at})
+                    continue
+                if a is MISSING and not b:
+                    out.append({"top": {name: []}, "at": at})
+                    continue
+                for key, row in now.items():
+                    before = was.get(key)
+                    ident = id_of_key(name, key)
+                    if before is None:
+                        out.append({"table": name, "id": ident, "set": row, "new": True, "at": at})
+                        continue
+                    changed = {f: v for f, v in row.items() if not same(before.get(f, MISSING), v)}
+                    changed.update({f: None for f in before if f not in row})
+                    if changed:
+                        out.append({"table": name, "id": ident, "set": changed, "at": at})
+                out.extend({"table": name, "id": id_of_key(name, key), "delete": True, "at": at}
+                           for key in was if key not in now)
+                continue
+        if not same(a, b):
+            out.append({"top": {name: None if b is MISSING else b}, "at": at})
+    return out
+
+
+def older_app(held, sent):
+    """Whether a whole copy comes from an app older than copy version 4 to go over one that is."""
+    def version(doc):
+        v = doc.get("version") if isinstance(doc, dict) else None
+        return v if type(v) is int else 0
+    return version(held) >= 4 and version(sent) < version(held)
+
+
+def touches_holdings(changes):
+    """Whether changes name holdings or their lots, so the daily job looks for new symbols."""
+    return any(c.get("table") in ("holdings", "lots") or set(c.get("top", ())) & {"holdings", "lots"}
+               for c in changes)
+
+
+class ChangeLog:
+    """What each version of one user's copy changed: changes/<day>.jsonl beside history/, a JSON line
+    a version, {"v", "tag", "prev", "at", "by", "changes"}, prev being the tag of the copy it was
+    made on. Versions run on without a gap from the oldest kept to the copy's own, so a device that
+    has a version between the two can be told what came after it. The last LOG_KEEP_DAYS days are
+    kept, and no more than the newest LOG_KEEP_VERSIONS. Under `lock`."""
+
+    def __init__(self, folder):
+        self.folder = folder
+        self.index = []  # [v, tag, prev, at, file name, offset, length] for each kept entry, oldest first
+        self.cache = {}  # v -> entry, for the newest LOG_CACHE
+        self.load()
+
+    def load(self):
+        names = sorted(n for n in os.listdir(self.folder) if LOG_FILE.fullmatch(n)) if os.path.isdir(self.folder) else []
+        index, broken = [], False
+        for name in names:
+            offset = 0
+            with open(os.path.join(self.folder, name), "rb") as f:
+                for line in f:
+                    try:
+                        e = json.loads(line)
+                        meta = [e["v"], e["tag"], e["prev"], e["at"], name, offset, len(line)]
+                        ok = line.endswith(b"\n") and type(meta[0]) is int and isinstance(meta[1], str) \
+                            and isinstance(meta[2], str) and isinstance(meta[3], int)
+                    except (ValueError, KeyError, TypeError, RecursionError):
+                        ok = False
+                    if not ok or (index and (meta[0] != index[-1][0] + 1 or meta[2] != index[-1][1])):
+                        broken = True
+                        break
+                    index.append(meta)
+                    offset += len(line)
+            if broken:
+                break
+        self.index = index
+        if broken:
+            # A line cut short by a power cut, or files put back by hand: what came after can't be
+            # told apart from what didn't, so the log starts again and devices read /state once.
+            sys.stderr.write(f"{self.folder}: the change log can't be read through, so it starts again\n")
+            self.cut()
+
+    def cut(self):
+        """Forgets every entry: the log starts again at the copy as it is now."""
+        for name in {m[4] for m in self.index} | ({n for n in os.listdir(self.folder) if LOG_FILE.fullmatch(n)}
+                                                 if os.path.isdir(self.folder) else set()):
+            try:
+                os.remove(os.path.join(self.folder, name))
+            except FileNotFoundError:
+                pass
+        self.index, self.cache = [], {}
+
+    def align(self, cur):
+        """Cuts the log when it doesn't lead to [cur], the copy here: state.json put back from an
+        older copy, or a write whose entry never made it to the log."""
+        if self.index and (self.index[-1][0], self.index[-1][1]) != (cur["version"], cur.get("tag", "")):
+            self.cut()
+
+    def floor(self, cur):
+        """The oldest version the log can say what came after: (version, tag)."""
+        if self.index:
+            return self.index[0][0] - 1, self.index[0][2]
+        return cur["version"], cur.get("tag", "")
+
+    def reaches(self, version, tag, cur):
+        """Whether the log can say what came after a device's [version], of tag [tag] (when it sends
+        one): it is between the oldest kept and [cur], and on the same line as [cur]."""
+        oldest, oldest_tag = self.floor(cur)
+        if type(version) is not int or not oldest <= version <= cur["version"]:
+            return False
+        if version == cur["version"]:
+            here = cur.get("tag", "")
+        elif version == oldest:
+            here = oldest_tag
+        else:
+            here = self.index[version - self.index[0][0]][1]
+        return not tag or not here or tag == here
+
+    def made_after(self, at):
+        """The version before the oldest kept entry written after [at] (ms): the entries from there on
+        hold every change made after it. The newest version when none is."""
+        found = len(self.index)
+        while found and self.index[found - 1][3] > at:
+            found -= 1
+        if found == len(self.index):
+            return self.index[-1][0] if self.index else 0
+        return self.index[found][0] - 1
+
+    def bytes_after(self, version):
+        if not self.index or version >= self.index[-1][0]:
+            return 0
+        return sum(m[6] for m in self.index[max(version + 1 - self.index[0][0], 0):])
+
+    def after(self, version):
+        """The entries after [version], oldest first. Only for a version reaches() takes."""
+        if not self.index or version >= self.index[-1][0]:
+            return []
+        out, files = [], {}
+        try:
+            for m in self.index[max(version + 1 - self.index[0][0], 0):]:
+                entry = self.cache.get(m[0])
+                if entry is None:
+                    f = files.get(m[4])
+                    if f is None:
+                        f = files[m[4]] = open(os.path.join(self.folder, m[4]), "rb")
+                    f.seek(m[5])
+                    entry = json.loads(f.read(m[6]))
+                out.append(entry)
+        finally:
+            for f in files.values():
+                f.close()
+        return out
+
+    def append(self, entry):
+        """Adds the entry for the version just written, and drops what is past keeping."""
+        os.makedirs(self.folder, mode=0o700, exist_ok=True)
+        # Never into a day before the newest file's, so the files' order stays the versions'.
+        day = max(utc_day(entry["at"] / 1000), self.index[-1][4][:10] if self.index else "")
+        name = f"{day}.jsonl"
+        line = (json.dumps(entry, ensure_ascii=False, separators=(",", ":")) + "\n").encode()
+        with open(os.path.join(self.folder, name), "ab") as f:
+            offset = os.fstat(f.fileno()).st_size
+            f.write(line)
+            f.flush()
+            os.fsync(f.fileno())
+        self.index.append([entry["v"], entry["tag"], entry["prev"], entry["at"], name, offset, len(line)])
+        self.cache[entry["v"]] = entry
+        for v in [v for v in self.cache if v <= entry["v"] - LOG_CACHE]:
+            del self.cache[v]
+        self.prune(entry["at"] / 1000)
+
+    def prune(self, now):
+        oldest_day = utc_day(now - LOG_KEEP_DAYS * 86400)
+        drop = 0
+        while drop < len(self.index) and self.index[drop][4][:10] < oldest_day:
+            drop += 1
+        if len(self.index) - drop > LOG_KEEP_VERSIONS + LOG_TRIM_STEP:
+            drop = len(self.index) - LOG_KEEP_VERSIONS
+        if not drop:
+            return
+        gone, self.index = self.index[:drop], self.index[drop:]
+        for v in [v for v in self.cache if v <= gone[-1][0]]:
+            del self.cache[v]
+        kept_files = {m[4] for m in self.index}
+        for name in {m[4] for m in gone} - kept_files:
+            os.remove(os.path.join(self.folder, name))
+        split = gone[-1][4]
+        if split in kept_files:
+            # The oldest file kept is written again without the lines that went.
+            path = os.path.join(self.folder, split)
+            cut_at = gone[-1][5] + gone[-1][6]
+            with open(path, "rb") as f:
+                f.seek(cut_at)
+                rest = f.read()
+            tmp = f"{path}.tmp"
+            with open(tmp, "wb") as f:
+                f.write(rest)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(tmp, path)
+            for m in self.index:
+                if m[4] == split:
+                    m[5] -= cut_at
+
+
+def change_log(user):
+    """The user's change log. Under `lock`."""
+    found = logs.get(user)
+    folder = user_dir(user, "changes")
+    if found is None or found.folder != folder:
+        found = logs[user] = ChangeLog(folder)
+    return found
+
+
+def flat(entries):
+    """The log's entries as the list of changes a device applies, each with its version and device."""
+    return [{"version": e["v"], "by": e.get("by", ""), **c} for e in entries for c in e.get("changes", ())]
+
+
+def state_stamp(user):
+    try:
+        st = os.stat(user_dir(user, "state.json"))
+        return st.st_ino, st.st_mtime_ns, st.st_size
+    except OSError:
+        return None
+
+
+def head(user):
+    """The copy's version, tag and base currency, read again only once state.json has changed.
+    Under `lock`."""
+    stamp = state_stamp(user)
+    hit = heads.get(user)
+    if hit and stamp is not None and hit[0] == stamp:
+        return hit[1]
+    doc = read_state(user)
+    found = {"version": doc["version"], "tag": doc.get("tag", ""), "base": base_currency(doc.get("data"))}
+    heads[user] = (state_stamp(user), found)
+    return found
+
+
+def changes_since(user, version, tag):
+    """For GET /changes: ("gone", head) when the log can't say what came after [version], ("none",
+    head) when nothing has, else ("some", head, the changes). Under `lock`."""
+    cur = head(user)
+    log = change_log(user)
+    log.align(cur)
+    if not log.reaches(version, tag, cur) or log.bytes_after(version) > ANSWER_MAX_BYTES:
+        return "gone", cur, None
+    if version == cur["version"]:
+        return "none", cur, None
+    return "some", cur, flat(log.after(version))
+
+
+def apply_changes(user, base, tag, checked, device, copy_version=None):
+    """POST /changes, and the daily job's prices: [checked] merged into the newest copy against what
+    changed since [base] (None: the copy as it is), and written as one new version when anything
+    changed. Returns the answer, {version, tag, applied, gone, others}, or raises Refused."""
+    at = now_ms()
+    with lock:
+        cur = read_state(user)
+        if not cur["version"]:
+            raise Refused(409, "there is no copy here yet: put a whole one first")
+        data = cur.get("data")
+        if not isinstance(data, dict):
+            raise Refused(409, "the copy here can't be changed row by row; send a whole copy")
+        log = change_log(user)
+        log.align(cur)
+        if base is None:
+            base, tag = cur["version"], cur.get("tag", "")
+        if not log.reaches(base, tag, cur) or log.bytes_after(base) > ANSWER_MAX_BYTES:
+            raise Refused(410, "the changes since that version aren't kept here; read /state")
+        since = log.after(base)
+        # Held against every change made after the earliest of these, also one the device has had
+        # since, as an edit waiting on it while it heard of a later one is still the older edit.
+        start = min(base, log.made_after(min((c[-1] for c in checked), default=at)))
+        window = since if start >= base else log.after(start)
+        data, applied, gone, logged = merge(data, checked, Since(window), at, copy_version)
+        doc = cur
+        if logged:
+            keep_old(user, cur)
+            body = json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode()
+            doc = {
+                "version": cur["version"] + 1,
+                "tag": secrets.token_hex(8),
+                "trail": [t for t in cur.get("trail", []) + [cur.get("tag", "")] if t][-KEEP_TAGS:],
+                "updated": datetime.now(timezone.utc).isoformat(),
+                "by": device,
+                "sha256": hashlib.sha256(body).hexdigest(),
+                "data": data,
+            }
+            write_json(user_dir(user, "state.json"), doc)
+            heads.pop(user, None)
+            log.append({"v": doc["version"], "tag": doc["tag"], "prev": cur.get("tag", ""), "at": at,
+                        "by": device, "changes": logged})
+    if logged:
+        wake(user)
+        if touches_holdings(logged):
+            want_prices(user)
+        prune_photos(user)
+    return {"version": doc["version"], "tag": doc.get("tag", ""), "applied": applied, "gone": gone,
+            "others": flat(since)}
+
+
+def log_whole_copy(user, cur, doc, device):
+    """A whole copy [doc] written over [cur], logged as the changes between them. Under `lock`,
+    after state.json is written. The first copy over none isn't: a device with nothing reads it."""
+    log = change_log(user)
+    log.align(cur)
+    heads.pop(user, None)
+    if not cur["version"]:
+        log.cut()
+        return []
+    old = cur.get("data") if isinstance(cur.get("data"), dict) else {}
+    at = now_ms()
+    changes = diff(old, doc["data"], at)
+    log.append({"v": doc["version"], "tag": doc["tag"], "prev": cur.get("tag", ""), "at": at, "by": device,
+                "changes": changes})
+    return changes
+
+
+class Listeners:
+    """The devices waiting on GET /changes for one user: woken by each write."""
+
+    def __init__(self):
+        self.ready = threading.Condition()
+        self.writes = 0
+
+
+def listeners_of(user):
+    with listen_lock:
+        return listeners.setdefault(user, Listeners())
+
+
+def wake(user):
+    found = listeners_of(user)
+    with found.ready:
+        found.writes += 1
+        found.ready.notify_all()
+
+
+def want_prices(user):
+    with prices_due_lock:
+        prices_due.add(user)
+
+
+# ---- each day's exchange rates and prices -----------------------------------------------------
+# One thread, once a day: the day's exchange rates against the US dollar, kept a small file a day
+# in <data>/rates/ for every user (rates aren't personal), with past days filled from RATES_FROM
+# a few at a time; and the closing prices of the symbols each wallet holds, written into that
+# wallet's copy as changes made by "server". No outside source is asked more than once a second,
+# and a symbol none of them knows is tried again the next day.
+
+DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
+# A symbol as Yahoo Finance writes it: VAS.AX, AAPL, BTC-AUD, ^GSPC, AUDUSD=X.
+SYMBOL = re.compile(r"[A-Za-z0-9.\-^=]{1,20}")
+RATES_FROM = "2024-03-02"  # the first day the daily currency files were published
+USER_AGENT = "xrnwal"  # all an outside source is told about who asks
+FETCH_GAP_S = 1.0  # between two requests to one source
+FETCH_TIMEOUT_S = 20
+FETCH_MAX = 4 * 1024 * 1024
+DAILY_IDLE_S = 60  # how often the job looks at the clock
+BACKFILL_EVERY_S = 5  # a past day's rates at most this often
+RATES_RETRY_S = 3600  # after every source failed for the day's rates
+SERIES_MAX_DAYS = 3700
+PRICE_DAYS_NEW = 30  # prices a holding with no lots starts with
+PRICE_FILL_SLACK = 7  # days without a price at the start of a holding's history that are fine (no trading)
+PRICE_REFETCH = 5  # each day the last few days are fetched again, as a close can still move
+PRICED_KINDS = (0, 1)  # holdings kinds the server prices: shares and funds, crypto
+CRYPTO = 1
+# Currencies a source quotes in hundredths: the price is kept in the currency itself.
+MINOR_UNITS = {"GBp": "GBP", "GBX": "GBP", "ZAc": "ZAR", "ILA": "ILS"}
+# Stooq's names for markets Yahoo writes with a suffix; a symbol without one is American.
+STOOQ_MARKETS = {"": ("us", "USD"), "DE": ("de", "EUR"), "T": ("jp", "JPY"), "HK": ("hk", "HKD")}
+
+rates_lock = threading.Lock()
+rate_files = {}  # day -> (stamp, {code: units per US dollar}), the newest read
+rate_list = (None, [])  # (the folder's stamp, the days kept, sorted)
+rate_columns = {}  # code -> (the folder's stamp, {day: units per US dollar}), for /rates/series
+RATE_COLUMNS = 64
+
+
+def cdn_url(day):
+    return f"https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@{day}/v1/currencies/usd.json"
+
+
+def pages_url(day):
+    return f"https://{day}.currency-api.pages.dev/v1/currencies/usd.json"
+
+
+ER_URL = "https://open.er-api.com/v6/latest/USD"
+
+
+def yahoo_url(symbol, start, end):
+    return (f"https://query1.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(symbol, safe='')}"
+            f"?interval=1d&period1={start}&period2={end}")
+
+
+def stooq_url(symbol, start, end):
+    return f"https://stooq.com/q/d/l/?s={urllib.parse.quote(symbol, safe='.')}&i=d&d1={start}&d2={end}"
+
+
+def http_fetch(url):
+    """An outside source's answer, or an exception. Only the User-Agent says who asks."""
+    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "application/json, text/csv"})
+    with urllib.request.urlopen(req, timeout=FETCH_TIMEOUT_S) as r:
+        body = r.read(FETCH_MAX + 1)
+    if len(body) > FETCH_MAX:
+        raise ValueError("answer too large")
+    return body
+
+
+def positive(value):
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and 0 < value < float("inf")
+
+
+def usd_rates(found):
+    """{CODE: units per US dollar}, three-letter codes with a usable number only."""
+    if not isinstance(found, dict):
+        raise ValueError("no rates")
+    rates = {k.upper(): float(v) for k, v in found.items()
+             if isinstance(k, str) and RATE_CODE.fullmatch(k) and positive(v)}
+    if len(rates) < 10 or rates.get("USD") != 1.0:
+        raise ValueError("too few rates")
+    return dict(sorted(rates.items()))
+
+
+def parse_currency_api(body):
+    """(day, rates) from a daily file of the currency-api package: {"date", "usd": {"aud": 1.53, ...}}."""
+    found = json.loads(body)
+    day = found.get("date") if isinstance(found, dict) else None
+    if not valid_day(day):
+        raise ValueError("no date")
+    return day, usd_rates(found.get("usd"))
+
+
+def parse_er_api(body):
+    """(day, rates) from open.er-api.com's latest rates against the dollar, the phone's old source."""
+    found = json.loads(body)
+    if not isinstance(found, dict) or found.get("result") != "success" or found.get("base_code") != "USD" \
+            or not positive(found.get("time_last_update_unix")):
+        raise ValueError("not an answer")
+    return utc_day(found["time_last_update_unix"]), usd_rates(found.get("rates"))
+
+
+def rates_folder(data=None):
+    return os.path.join(data or args.data, "rates")
+
+
+def rate_days(data=None):
+    """The days with rates kept, oldest first."""
+    global rate_list
+    folder = rates_folder(data)
+    try:
+        st = os.stat(folder)
+        stamp = (folder, st.st_ino, st.st_mtime_ns)
+    except OSError:
+        return []
+    with rates_lock:
+        if rate_list[0] == stamp:
+            return rate_list[1]
+    days = sorted(n[:-5] for n in os.listdir(folder) if n.endswith(".json") and DAY.fullmatch(n[:-5]))
+    with rates_lock:
+        rate_list = (stamp, days)
+    return days
+
+
+def read_rates(day, data=None, keep=True):
+    """{CODE: units per US dollar} on [day], as its file has them, or None."""
+    path = os.path.join(rates_folder(data), f"{day}.json")
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    stamp = (path, st.st_ino, st.st_mtime_ns, st.st_size)
+    with rates_lock:
+        hit = rate_files.get(day)
+        if hit and hit[0] == stamp:
+            return hit[1]
+    found = read_doc(path)
+    usd = found.get("usd") if isinstance(found, dict) else None
+    if not isinstance(usd, dict):
+        return None
+    usd = {k: v for k, v in usd.items() if positive(v)}
+    if keep:
+        with rates_lock:
+            rate_files[day] = (stamp, usd)
+            while len(rate_files) > 64:
+                del rate_files[next(iter(rate_files))]
+    return usd
+
+
+def rate_column(code, data=None):
+    """{day: units of [code] per US dollar} on every day kept. Read from the files once and kept
+    until a day's file is written, so a year's series reads two columns, not 365 files each time."""
+    days = rate_days(data)
+    with rates_lock:
+        stamp = rate_list[0]
+        hit = rate_columns.get(code)
+        if hit and hit[0] == stamp:
+            return hit[1]
+    column = {}
+    for day in days:
+        usd = read_rates(day, data, keep=False) or {}
+        if code in usd:
+            column[day] = usd[code]
+    with rates_lock:
+        rate_columns.pop(code, None)
+        rate_columns[code] = (stamp, column)
+        while len(rate_columns) > RATE_COLUMNS:
+            del rate_columns[next(iter(rate_columns))]
+    return column
+
+
+def rates_on(day, data=None):
+    """(the day the rates are of, its rates): [day]'s, or the nearest earlier day's. None before the first."""
+    days = rate_days(data)
+    at = bisect_right(days, day)
+    while at > 0:
+        found = read_rates(days[at - 1], data)
+        if found:
+            return days[at - 1], found
+        at -= 1
+    return None
+
+
+def rate_in(usd, code, base):
+    """One unit of [code] in [base], as the phone's CurrencyRate has it, or None."""
+    if code not in usd or base not in usd:
+        return None
+    return 1.0 if code == base else float(f"{usd[base] / usd[code]:.10g}")
+
+
+def keep_rates(data, day, source, rates):
+    """Writes a day's file. A day the phone's old source filled is taken over by the daily files,
+    never the other way."""
+    path = os.path.join(rates_folder(data), f"{day}.json")
+    held = read_doc(path)
+    if source == "er-api" and isinstance(held, dict) and held.get("source", "er-api") != "er-api":
+        return
+    write_json(path, {"date": day, "source": source, "usd": rates})
+
+
+def price_symbol(holding):
+    """(the symbol Yahoo Finance knows it by, whether it is a share), or None for a holding the
+    server doesn't price. A coin alone (BTC) is priced in the holding's currency (BTC-AUD)."""
+    if not isinstance(holding, dict) or holding.get("kind") not in PRICED_KINDS or isinstance(holding.get("kind"), bool):
+        return None
+    symbol = holding.get("symbol")
+    if not isinstance(symbol, str) or not SYMBOL.fullmatch(symbol):
+        return None
+    asked = symbol.upper()
+    if holding["kind"] == CRYPTO and "-" not in asked:
+        currency = holding.get("currency")
+        asked += "-" + (currency.upper() if isinstance(currency, str) and RATE_CODE.fullmatch(currency) else "USD")
+    return asked, holding["kind"] != CRYPTO
+
+
+def priced_holdings(data, today):
+    """{symbol as the holding has it: [asked symbol, share, first day wanted, archived only]} for one copy."""
+    lots = data.get("lots") if isinstance(data.get("lots"), list) else []
+    first = {}
+    for lot in lots:
+        if isinstance(lot, dict) and is_key_value(lot.get("holdingId")) and type(lot.get("epochDay")) is int:
+            first[lot["holdingId"]] = min(first.get(lot["holdingId"], lot["epochDay"]), lot["epochDay"])
+    wants = {}
+    holdings = data.get("holdings") if isinstance(data.get("holdings"), list) else []
+    for holding in holdings:
+        found = price_symbol(holding)
+        if not found:
+            continue
+        start = min(first.get(holding.get("id"), today - PRICE_DAYS_NEW), today)
+        archived = holding.get("archived") is True
+        held = wants.get(holding["symbol"])
+        if held:
+            held[2] = min(held[2], start)
+            held[3] = held[3] and archived
+        else:
+            wants[holding["symbol"]] = [found[0], found[1], start, archived]
+    return wants
+
+
+def parse_yahoo(body):
+    """{"currency", "days": {epoch day: close}} from Yahoo Finance's chart data, each day as the
+    exchange's own clock has it."""
+    found = json.loads(body)
+    result = ((found.get("chart") or {}).get("result") or [None])[0] if isinstance(found, dict) else None
+    if not isinstance(result, dict):
+        raise ValueError("no chart")
+    meta = result.get("meta") or {}
+    currency, offset = meta.get("currency"), meta.get("gmtoffset", 0)
+    divide = 1
+    if currency in MINOR_UNITS:
+        currency, divide = MINOR_UNITS[currency], 100
+    if not isinstance(currency, str) or not RATE_CODE.fullmatch(currency) or type(offset) is not int:
+        raise ValueError("no currency")
+    quote = (((result.get("indicators") or {}).get("quote") or [{}])[0] or {}).get("close") or []
+    days = {}
+    for t, close in zip(result.get("timestamp") or [], quote):
+        if positive(t) and positive(close):
+            days[(int(t) + offset) // 86400] = float(f"{close / divide:.8g}")
+    if not days:
+        raise ValueError("no prices")
+    return {"currency": currency.upper(), "days": days}
+
+
+def stooq_symbol(asked):
+    """(Stooq's name for a share, its currency), or None for a market Stooq isn't asked for."""
+    if any(c in asked for c in "^=-"):
+        return None
+    name, _, market = asked.rpartition(".") if "." in asked else (asked, "", "")
+    found = STOOQ_MARKETS.get(market)
+    return (f"{name.lower()}.{found[0]}", found[1]) if found and name else None
+
+
+def parse_stooq(body, currency):
+    """{"currency", "days"} from Stooq's daily CSV: Date,Open,High,Low,Close,Volume."""
+    lines = body.decode("utf-8", "replace").strip().splitlines()
+    head = [c.strip().lower() for c in lines[0].split(",")] if lines else []
+    if "date" not in head or "close" not in head:
+        raise ValueError("not a price list")
+    at, close = head.index("date"), head.index("close")
+    days = {}
+    for line in lines[1:]:
+        cells = line.split(",")
+        try:
+            day = date.fromisoformat(cells[at].strip()).toordinal() - EPOCH_ORDINAL
+            price = float(cells[close])
+        except (ValueError, IndexError):
+            continue
+        if positive(price):
+            days[day] = float(f"{price:.8g}")
+    if not days:
+        raise ValueError("no prices")
+    return {"currency": currency, "days": days}
+
+
+EPOCH_ORDINAL = date(1970, 1, 1).toordinal()
+
+
+def valid_day(text):
+    """A YYYY-MM-DD day as a date, or None."""
+    if not isinstance(text, str) or not DAY.fullmatch(text):
+        return None
+    try:
+        return date.fromisoformat(text)
+    except ValueError:
+        return None
+
+
+def epoch_day(day):
+    return date.fromisoformat(day).toordinal() - EPOCH_ORDINAL
+
+
+def day_of(epoch):
+    return date.fromordinal(epoch + EPOCH_ORDINAL).isoformat()
+
+
+def user_names(data):
+    folder = os.path.join(data, "users")
+    names = sorted(os.listdir(folder)) if os.path.isdir(folder) else []
+    return [n for n in names if USER_NAME.fullmatch(n) and os.path.isfile(os.path.join(folder, n, "state.json"))]
+
+
+class Daily:
+    """The daily job. step() is one look at the clock, run every DAILY_IDLE_S (BACKFILL_EVERY_S
+    while past days are left to fill) by start(); stop() ends it. [fetch] (url -> bytes, or an
+    exception), [clock] (unix seconds) and [sleep] are the outside world, for tests to stand in for."""
+
+    def __init__(self, data, fetch=http_fetch, clock=time.time, sleep=None):
+        self.data, self.fetch, self.clock = data, fetch, clock
+        self.stopping = threading.Event()
+        self.sleep = sleep or self.stopping.wait
+        self.last = {}  # source -> clock() of its last request
+        self.tried = set()  # past days asked for since start, found or not
+        self.rates_retry = 0
+        self.thread = None
+        self.state_path = os.path.join(data, "daily.json")
+        found = read_doc(self.state_path)
+        self.state = found if isinstance(found, dict) else {}
+        if not isinstance(self.state.get("failed"), dict):
+            self.state["failed"] = {}
+
+    def start(self):
+        self.thread = threading.Thread(target=self.run, name="xrnwal-daily", daemon=True)
+        self.thread.start()
+        return self
+
+    def stop(self):
+        self.stopping.set()
+        if self.thread:
+            self.thread.join(FETCH_TIMEOUT_S + 5)
+
+    def run(self):
+        while not self.stopping.is_set():
+            try:
+                busy = self.step()
+            except Exception as e:  # noqa: BLE001: the job carries on tomorrow, whatever went wrong
+                sys.stderr.write(f"daily job: {e!r}\n")
+                busy = False
+            self.stopping.wait(BACKFILL_EVERY_S if busy else DAILY_IDLE_S)
+
+    def save(self):
+        write_json(self.state_path, self.state)
+
+    def get(self, source, url):
+        """[url]'s answer, no sooner than FETCH_GAP_S after the last request to [source]."""
+        last = self.last.get(source)
+        if last is not None:
+            gap = FETCH_GAP_S - (self.clock() - last)
+            if 0 < gap <= FETCH_GAP_S:
+                self.sleep(gap)
+        if self.stopping.is_set():
+            raise OSError("stopping")
+        self.last[source] = self.clock()
+        return self.fetch(url)
+
+    def step(self):
+        """Today's rates and prices once each, and one past day's rates. True while past days are left."""
+        now = self.clock()
+        today = utc_day(now)
+        # Each marked done before it runs: one that fails part way waits for its next turn, rather
+        # than asking the sources again at every look.
+        if self.state.get("ratesDay") != today and now >= self.rates_retry:
+            self.rates_retry = now + RATES_RETRY_S
+            if self.latest_rates():
+                self.state["ratesDay"] = today
+                self.save()
+        with prices_due_lock:
+            due = set(prices_due)
+            prices_due.clear()
+        if self.state.get("pricesDay") != today:
+            self.state["pricesDay"] = today
+            self.save()
+            self.prices(today)
+        elif due:
+            self.prices(today, users=sorted(due), fill_only=True)
+        return self.past_rates(today)
+
+    def latest_rates(self):
+        for source, url, parse in (("cdn", cdn_url("latest"), parse_currency_api),
+                                   ("pages", pages_url("latest"), parse_currency_api),
+                                   ("er-api", ER_URL, parse_er_api)):
+            try:
+                day, rates = parse(self.get(source, url))
+            except Exception as e:  # noqa: BLE001: any failure tries the next source
+                sys.stderr.write(f"today's rates from {source}: {type(e).__name__}\n")
+                continue
+            keep_rates(self.data, day, source, rates)
+            return True
+        return False
+
+    def past_rates(self, today):
+        """Fills one past day without rates, the newest first; one no source has stays a gap."""
+        have = set(rate_days(self.data))
+        day = date.fromisoformat(today) - timedelta(days=1)
+        first = date.fromisoformat(RATES_FROM)
+        while day >= first and (day.isoformat() in have or day.isoformat() in self.tried):
+            day -= timedelta(days=1)
+        if day < first:
+            return False
+        wanted = day.isoformat()
+        self.tried.add(wanted)
+        for source, url in (("cdn", cdn_url(wanted)), ("pages", pages_url(wanted))):
+            try:
+                found, rates = parse_currency_api(self.get(source, url))
+            except Exception:  # noqa: BLE001: the other source, then a gap
+                continue
+            keep_rates(self.data, found if found <= wanted else wanted, source, rates)
+            break
+        return True
+
+    def prices(self, today, users=None, fill_only=False):
+        """Each wallet's priced holdings' closing prices, from the first lot's day (or the last few
+        days, once that is filled) to today, written into its copy. With [fill_only], only symbols
+        whose history isn't filled yet: for holdings added today."""
+        today_epoch = epoch_day(today)
+        plans = {}  # asked symbol -> {"share", "from", "wants": [(user, symbol, from)]}
+        known = {}  # user -> {symbol: {epoch day: (price, currency)}}
+        for user in users if users is not None else user_names(self.data):
+            with lock:
+                data = read_state(user).get("data")
+            if not isinstance(data, dict):
+                continue
+            held = {}
+            for row in data.get("prices") if isinstance(data.get("prices"), list) else []:
+                if isinstance(row, dict) and isinstance(row.get("symbol"), str) and type(row.get("epochDay")) is int:
+                    held.setdefault(row["symbol"], {})[row["epochDay"]] = (row.get("price"), row.get("currency"))
+            known[user] = held
+            for symbol, (asked, share, start, archived) in priced_holdings(data, today_epoch).items():
+                have = held.get(symbol)
+                filled = bool(have) and min(have) <= start + PRICE_FILL_SLACK
+                if filled and (archived or fill_only):
+                    continue
+                begin = max(start, max(have) - PRICE_REFETCH) if filled else start
+                plan = plans.setdefault(asked, {"share": share, "from": begin, "wants": []})
+                plan["from"] = min(plan["from"], begin)
+                plan["wants"].append((user, symbol, begin))
+        failed = self.state["failed"]
+        for asked in [a for a, d in failed.items() if d != today]:
+            del failed[asked]
+        writes = {}  # user -> [checked changes]
+        for asked, plan in sorted(plans.items()):
+            if self.stopping.is_set():
+                return
+            if failed.get(asked) == today:
+                continue
+            found = self.price_history(asked, plan["share"], plan["from"], today_epoch)
+            if found is None:
+                failed[asked] = today
+                self.save()
+                continue
+            at = now_ms()
+            for user, symbol, begin in plan["wants"]:
+                held = known[user].get(symbol, {})
+                for day, price in sorted(found["days"].items()):
+                    if begin <= day <= today_epoch and held.get(day) != (price, found["currency"]):
+                        row = {"symbol": symbol, "epochDay": day, "price": price, "currency": found["currency"]}
+                        writes.setdefault(user, []).append(("set", "prices", (symbol, day), row, True, at))
+        for user, changes in writes.items():
+            try:
+                apply_changes(user, None, None, changes, "server")
+            except Refused as e:
+                sys.stderr.write(f"{user}: prices not written: {e.reason}\n")
+
+    def price_history(self, asked, share, start, today):
+        """{"currency", "days"} for [asked] from [start] to [today], from Yahoo Finance, or Stooq for a
+        share Yahoo didn't answer for; None when neither did."""
+        try:
+            return parse_yahoo(self.get("yahoo", yahoo_url(asked, (start - 1) * 86400, (today + 1) * 86400)))
+        except Exception as e:  # noqa: BLE001: the next source, or tomorrow
+            sys.stderr.write(f"prices of {asked} from yahoo: {type(e).__name__}\n")
+        stooq = stooq_symbol(asked) if share else None
+        if stooq:
+            try:
+                return parse_stooq(self.get("stooq", stooq_url(stooq[0], day_of(start).replace("-", ""),
+                                                               day_of(today).replace("-", ""))), stooq[1])
+            except Exception as e:  # noqa: BLE001: tomorrow, then
+                sys.stderr.write(f"prices of {asked} from stooq: {type(e).__name__}\n")
+        return None
 
 
 # The request line and X-Forwarded-For come from the caller. Written to the log as they are, a
@@ -916,18 +2256,29 @@ class Handler(BaseHTTPRequestHandler):
         for k, v in SECURITY_HEADERS.items():
             self.send_header(k, v)
         self.send_header("Content-Security-Policy", policy)
-        if code != 304:
+        if code not in (204, 304):
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(body)))
-        if self.route() == "/state":
+        if self.route() in ("/state", "/changes"):
             # What this takes in a request body (RFC 7694): a phone sends its copy gzipped only
             # to a server that says so, as one from before would refuse it.
             self.send_header("Accept-Encoding", "gzip")
         for k, v in headers.items():
             self.send_header(k, v)
         self.end_headers()
-        if self.command != "HEAD" and code != 304:
+        if self.command != "HEAD" and code not in (204, 304):
             self.wfile.write(body)
+
+    def send_json(self, code, value, headers=None):
+        self.send(code, json.dumps(value, ensure_ascii=False, separators=(",", ":")),
+                  "application/json; charset=utf-8", headers)
+
+    def query(self):
+        """The query string's parameters, the first of each name."""
+        found = {}
+        for k, v in urllib.parse.parse_qsl(self.path.partition("?")[2], keep_blank_values=True):
+            found.setdefault(k, v)
+        return found
 
     def send_file(self, path, ctype):
         """A file streamed as is; photos are compressed already and run to megabytes."""
@@ -1031,7 +2382,7 @@ class Handler(BaseHTTPRequestHandler):
         path = self.route()
         if path == "/health":
             return self.send(200, "ok")
-        known = path in ("/state", "/photos", "/versions")
+        known = path in ("/state", "/photos", "/versions", "/changes", "/rates", "/rates/series", "/prices")
         if not known and not path.startswith(("/photos/", "/versions/", "/api/")):
             return self.static(path)
         if path.startswith("/api/"):
@@ -1039,6 +2390,12 @@ class Handler(BaseHTTPRequestHandler):
         user = self.login()
         if not user:
             return
+        if path == "/changes":
+            return self.get_changes(user)
+        if path in ("/rates", "/rates/series"):
+            return self.get_rates(user, path)
+        if path == "/prices":
+            return self.get_prices(user)
         if path == "/photos":
             folder = user_dir(user, "photos")
             names = sorted(n for n in os.listdir(folder) if PHOTO_NAME.fullmatch(n)) if os.path.isdir(folder) else []
@@ -1113,6 +2470,12 @@ class Handler(BaseHTTPRequestHandler):
             stale = etag_version(want) != str(cur["version"]) or not same_copy(cur, base_tag(self))
             if want != "*" and stale:
                 return self.send(412, "changed since you read it", headers=doc_headers(cur))
+            if older_app(cur.get("data"), data):
+                # An app from before copy version 4 drops the tables it doesn't know as it writes,
+                # so its copy would take the holdings, shares and the rest away: refused, even
+                # with If-Match: *. It says so, and the phone keeps its own copy as it was.
+                return self.send(409, "the copy here was made by a newer version of the app: update this one",
+                                 headers=doc_headers(cur))
             keep_old(user, cur)
             doc = {
                 "version": cur["version"] + 1,
@@ -1124,10 +2487,160 @@ class Handler(BaseHTTPRequestHandler):
                 "data": data,
             }
             write_json(user_dir(user, "state.json"), doc)
+            # Turned into changes, so the devices listening hear of it too.
+            logged = log_whole_copy(user, cur, doc, doc["by"])
         self.send(200, '{"ok":true}', "application/json", doc_headers(doc))
+        wake(user)
+        if touches_holdings(logged):
+            want_prices(user)
         prune_photos(user)
 
+    def get_changes(self, user):
+        """The changes after the version a device has, as soon as there are any, for up to `wait`
+        seconds. Waiting holds no lock: as many devices as come can wait at once."""
+        q = self.query()
+        try:
+            after = int(q.get("after", ""))
+            wait = float(q.get("wait") or 0)
+        except ValueError:
+            return self.send(400, "after must be a version and wait a number of seconds")
+        if after < 0 or wait != wait:
+            return self.send(400, "after must be a version and wait a number of seconds")
+        wait = min(max(wait, 0), WAIT_MAX_S)
+        tag = q.get("tag", "")
+        waiting = listeners_of(user)
+        until = time.monotonic() + wait
+        while True:
+            with waiting.ready:
+                seen = waiting.writes
+            with lock:
+                kind, cur, changes = changes_since(user, after, tag)
+            left = until - time.monotonic()
+            if kind != "none" or left <= 0 or self.server.closing:
+                break
+            with waiting.ready:
+                if waiting.writes == seen and not self.server.closing:
+                    waiting.ready.wait(left)
+        headers = {"ETag": f'"{cur["version"]}"', "X-Tag": cur["tag"]}
+        if kind == "gone":
+            return self.send_json(410, {"error": "the changes since that version aren't kept here; read /state",
+                                        "version": cur["version"], "tag": cur["tag"]}, headers)
+        if kind == "none":
+            return self.send(204, headers=headers)
+        self.send_json(200, {"version": cur["version"], "tag": cur["tag"], "changes": changes}, headers)
+
+    def span(self, q, default_days):
+        """The [from, to] days a request asks for, as dates (to: today, from: default_days before
+        it), or None once a 400 has been answered."""
+        to = valid_day(q.get("to") or utc_day(clock()))
+        start = valid_day(q.get("from")) if q.get("from") else to and to - timedelta(days=default_days)
+        if not to or not start or start > to or (to - start).days > SERIES_MAX_DAYS:
+            self.send(400, f"from and to must be days (YYYY-MM-DD), in order, at most {SERIES_MAX_DAYS} apart")
+            return None
+        return start, to
+
+    def get_rates(self, user, path):
+        """A day's exchange rates, or one currency's over a span of days, as one unit of each in the
+        base currency (the wallet's own unless base says another)."""
+        q = self.query()
+        base = q.get("base")
+        if base and not RATE_CODE.fullmatch(base):
+            return self.send(400, "base must be a currency code")
+        if not base:
+            with lock:
+                base = head(user)["base"]
+        base = base.upper()
+        if path == "/rates/series":
+            code = q.get("code", "")
+            if not RATE_CODE.fullmatch(code):
+                return self.send(400, "code must be a currency code")
+            span = self.span(q, 365)
+            if not span:
+                return
+            start, to = (d.isoformat() for d in span)
+            code = code.upper()
+            ones, bases = rate_column(code), rate_column(base)
+            points = []
+            for day in rate_days():
+                if start <= day <= to and day in ones and day in bases:
+                    rate = rate_in({code: ones[day], base: bases[day]}, code, base)
+                    points.append({"day": day, "rate": rate})
+            return self.send_json(200, {"code": code, "base": base, "from": start, "to": to, "rates": points})
+        day = valid_day(q.get("day") or utc_day(clock()))
+        codes = [c.strip().upper() for c in q.get("codes", "").split(",") if c.strip()]
+        if not day or len(codes) > 500 or not all(RATE_CODE.fullmatch(c) for c in codes):
+            return self.send(400, "day must be YYYY-MM-DD and codes currency codes, comma separated")
+        found = rates_on(day.isoformat())
+        if not found or base not in found[1]:
+            return self.send_json(404, {"error": f"no rates for {base} kept on or before that day"})
+        rates = {}
+        for code in codes or found[1]:
+            rate = rate_in(found[1], code, base)
+            if rate is not None:
+                rates[code] = rate
+        self.send_json(200, {"day": day.isoformat(), "from": found[0], "base": base, "rates": rates})
+
+    def get_prices(self, user):
+        """The closing prices this wallet's copy holds for one symbol, over a span of days."""
+        q = self.query()
+        symbol = q.get("symbol", "")
+        if not SYMBOL.fullmatch(symbol):
+            return self.send(400, "symbol must be a symbol such as VAS.AX or BTC-AUD")
+        span = self.span(q, 365)
+        if not span:
+            return
+        start, to = (d.toordinal() - EPOCH_ORDINAL for d in span)
+        with lock:
+            data = read_state(user).get("data")
+        rows = (data or {}).get("prices") if isinstance(data, dict) else None
+        found = sorted((r for r in rows if isinstance(r, dict) and r.get("symbol") == symbol
+                        and type(r.get("epochDay")) is int and start <= r["epochDay"] <= to)
+                       if isinstance(rows, list) else (), key=lambda r: r["epochDay"])
+        self.send_json(200, {"symbol": symbol, "prices": [
+            {"day": day_of(r["epochDay"]), "epochDay": r["epochDay"], "price": r.get("price"),
+             "currency": r.get("currency")} for r in found]})
+
+    def post_changes(self, user):
+        length = self.length(MAX_BODY)
+        if length is None:
+            return
+        raw = self.rfile.read(length)
+        if len(raw) < length:
+            self.close_connection = True
+            return self.send(400, "the upload stopped short")
+        raw = self.unpacked(raw)
+        if raw is None:
+            return
+        try:
+            body = json.loads(raw, parse_constant=not_json_number)
+            if not isinstance(body, dict):
+                raise ValueError
+        except (ValueError, RecursionError):
+            return self.send(400, 'body must be {"base": <version>, "changes": [...]}')
+        if not nested_within(body, MAX_DEPTH):
+            return self.send(400, f"body nested deeper than {MAX_DEPTH} levels")
+        base, tag, copy_version = body.get("base"), body.get("tag", ""), body.get("copyVersion")
+        if type(base) is not int or base < 0:
+            return self.send(400, "base must be the version the device last had")
+        if not isinstance(tag, str):
+            return self.send(400, "tag must be the tag of that version")
+        if copy_version is not None and (type(copy_version) is not int or copy_version < 0):
+            return self.send(400, "copyVersion must be a whole number")
+        try:
+            checked = checked_changes(body.get("changes"), now_ms())
+            answer = apply_changes(user, base, tag, checked, (self.headers.get("X-Device") or "")[:64], copy_version)
+        except Refused as e:
+            with lock:
+                cur = head(user)
+            return self.send_json(e.status, {"error": e.reason, "version": cur["version"], "tag": cur["tag"]})
+        self.send_json(200, answer, {"ETag": f'"{answer["version"]}"', "X-Tag": answer["tag"]})
+
     def do_POST(self):
+        if self.route() == "/changes":
+            user = self.login()
+            if user:
+                self.post_changes(user)
+            return
         if self.route() != "/api/session":
             return self.send(404, "not found")
         # Only a password signs in: a cookie can't be stretched into a new one, and a device token
@@ -1208,6 +2721,17 @@ class Server(ThreadingHTTPServer):
     # Five, the default, is fewer than can come together: the sixth waited a second for its next try,
     # or was cut off.
     request_queue_size = 128
+    closing = False
+
+    def shutdown(self):
+        # Devices waiting on GET /changes are answered now rather than when their wait runs out.
+        self.closing = True
+        with listen_lock:
+            waiting = list(listeners.values())
+        for found in waiting:
+            with found.ready:
+                found.ready.notify_all()
+        super().shutdown()
 
 
 def main(argv=None):
@@ -1221,12 +2745,16 @@ def main(argv=None):
     p.add_argument("--users", required=True, help="htpasswd file with bcrypt hashes")
     p.add_argument("--web", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "web"),
                    help="the laptop page's folder")
+    p.add_argument("--no-fetch", action="store_true",
+                   help="fetch no exchange rates or prices from outside sources")
     args = p.parse_args(argv)
     args.data = os.path.expanduser(args.data)
     args.users = os.path.expanduser(args.users)
     args.web = os.path.abspath(os.path.expanduser(args.web))
     session_key = load_session_key()
     srv = Server((args.host, args.port), Handler)
+    if not args.no_fetch:
+        Daily(args.data).start()
     sys.stderr.write(f"xrnwal-sync on http://{args.host}:{args.port}, data in {args.data}\n")
     srv.serve_forever()
 

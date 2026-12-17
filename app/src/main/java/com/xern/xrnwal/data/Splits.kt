@@ -47,6 +47,7 @@ interface SplitDao {
 
     @Query("DELETE FROM BillPart WHERE billId = :billId") suspend fun deletePartsOf(billId: Long)
     @Query("DELETE FROM BillShare WHERE billId = :billId") suspend fun deleteSharesOf(billId: Long)
+    @Query("DELETE FROM BillShare WHERE accountId = :accountId") suspend fun deleteSharesOfPerson(accountId: Long)
     @Query("DELETE FROM BillPart WHERE billId IN (SELECT id FROM Bill WHERE ledgerId = :ledgerId)")
     suspend fun deletePartsOfLedger(ledgerId: Long)
     @Query("DELETE FROM BillShare WHERE billId IN (SELECT id FROM Bill WHERE ledgerId = :ledgerId)")

@@ -143,7 +143,7 @@ private val sampleSnapshot = Snapshot(
     budgets = listOf(Budget(id = 1, amountCents = 380_000)),
 )
 
-private val sampleSettings = Settings(activeLedger = 1, welcomeSeen = true)
+internal val sampleSettings = Settings(activeLedger = 1, welcomeSeen = true)
 
 /** SharedPreferences held in memory, for a settings store nothing is saved from. */
 private class PreviewPrefs : SharedPreferences {
@@ -177,7 +177,7 @@ private class PreviewPrefs : SharedPreferences {
  * for one; its scope is already over, so it never opens its database.
  */
 @Composable
-private fun Frame(
+internal fun Frame(
     settings: Settings = sampleSettings,
     snapshot: Snapshot = sampleSnapshot,
     period: Period? = null,
@@ -266,7 +266,7 @@ private fun TwelveMonths(period: Period) {
     val range = period.range(rules)
     val months = Insights.window(period, range, rules)
     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        FlowCard(Insights.flows(sampleBills, months, rules), months.last())
+        FlowCard(Insights.flows(sampleBills, months, rules, sampleSnapshot.allocations), months.last())
         MixCard(Insights.mix(sampleSnapshot, sampleBills, months, rules), months, months.last())
     }
 }

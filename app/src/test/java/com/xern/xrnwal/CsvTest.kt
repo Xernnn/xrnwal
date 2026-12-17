@@ -1,6 +1,7 @@
 package com.xern.xrnwal
 
 import com.xern.xrnwal.data.Account
+import com.xern.xrnwal.data.AccountKind
 import com.xern.xrnwal.data.AlreadyStored
 import com.xern.xrnwal.data.Bill
 import com.xern.xrnwal.data.BillCsv
@@ -16,6 +17,18 @@ import org.junit.Test
 import java.time.LocalDateTime
 
 class CsvTest {
+    @Test
+    fun anImportFindsPeopleByNameButYourAccountWinsAShared() {
+        val everyday = Account(id = 1, name = "Everyday")
+        val riley = Account(id = 101, name = " Riley ", kind = AccountKind.PERSON)
+        val samPerson = Account(id = 102, name = "Sam", kind = AccountKind.PERSON)
+        val samAccount = Account(id = 2, name = "sam")
+        val byName = BillCsv.accountsByName(listOf(samAccount, everyday, riley, samPerson))
+        assertEquals(riley, byName["riley"])
+        assertEquals(everyday, byName["everyday"])
+        assertEquals(samAccount, byName["sam"])
+    }
+
     @Test
     fun parserHandlesQuotesNewlinesAndBom() {
         val rows = Csv.parse("﻿a,b\r\n\"x,1\",\"say \"\"hi\"\"\"\n\"two\nlines\",z")

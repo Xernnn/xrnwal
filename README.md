@@ -220,6 +220,17 @@ share a number, and `/health` answers without a login. A copy
 that can't be read is moved aside, and the newest kept copy takes its place. Wrong passwords lock
 an address out for a while. Behind a proxy that passes the path on, it answers under `/xrnwal`.
 
+Devices can send just what they changed (`POST /changes`), which the server merges with the other
+devices' changes field by field, and listen for changes (`GET /changes?wait=25`), which reach every
+device listening as they are made. A log of what each version changed sits beside the earlier
+copies, a file a day, for 30 days. The protocol is in `docs/feature-spec.md`, "Sending changes".
+
+Once a day the server fetches every currency's exchange rate (`GET /rates`, `GET /rates/series`)
+and the closing prices of the shares, funds and coins in each wallet, which it writes into the
+wallet as changes of its own. These are the only requests it makes: the rate sources learn nothing
+about the wallets, and the price sources learn which symbols are held, not how many. Start it with
+`--no-fetch` to turn this off.
+
 `deploy.sh` runs the server tests and the laptop page's tests first and changes nothing if they
 fail; it installs the page (`web/`, without its tests) with the program. It runs the server as the
 runit service `xrnwal-sync` on port 5237 from `~/xrnwal-sync` (data in `~/xrnwal-sync/data`, log in

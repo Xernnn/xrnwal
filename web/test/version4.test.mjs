@@ -73,26 +73,28 @@ test('the new settings start as the phone has them, and the page may change them
   }
 })
 
-test('people are kept out of the accounts and every figure of them, as on the phone', () => {
+test('people are kept out of the accounts you pay from, and count in net assets as what they owe', () => {
   const doc = nextDoc(TODAY)
   const w = new Wallet(doc)
   assert.deepEqual(w.people.map(p => p.name), ['Sam', 'Riley'])
   assert.ok(w.accounts.every(a => a.kind !== PERSON))
   assert.ok(w.people.every(p => !w.accountById.has(p.id)))
-  // Net assets are what the accounts alone make; with the people gone from the copy, the same.
+  // Net assets are the accounts' and the people's: Sam owes $20 (an asset), you owe Riley $15 (a debt).
   const without = structuredClone(doc)
   without.accounts = without.accounts.filter(a => a.kind !== PERSON)
-  assert.deepEqual(w.netAssets(), new Wallet(without).netAssets())
-  assert.deepEqual(w.accountGroups().flatMap(([, list]) => list).map(a => a.id).sort(), new Wallet(without).accountGroups().flatMap(([, list]) => list).map(a => a.id).sort())
-  // A file's row naming a person goes to an account of that name, never to the person.
+  const alone = new Wallet(without).netAssets()
+  assert.deepEqual(w.netAssets(), { assets: alone.assets + 2000, debts: alone.debts - 1500, net: alone.net + 500 })
+  // The people have their own group on Accounts.
+  assert.deepEqual(w.accountGroups().find(([title]) => title === 'People')[1].map(p => p.name), ['Sam', 'Riley'])
+  // A file's row naming a person is that person, as Export writes a bill a person paid; never a new account.
   const file = writeCsv([
     ['Date', 'Time', 'Type', 'Category', 'Subcategory', 'Amount', 'Currency', 'Rate', 'Account', 'To Account', 'Fee', 'Ledger', 'Tags', 'Note', 'In Budget'],
     ['2026-12-10', '10:00:00', 'Expense', 'Food', '', '7.20', 'AUD', '', 'Sam', '', '', 'Daily', '', 'Bun', 'Yes']
   ])
   const { doc: imported } = run(doc, { kind: 'import.rows', rows: readBills(file, 'AUD').rows })
   const added = imported.bills.at(-1)
-  assert.notEqual(added.accountId, w.people[0].id)
-  assert.equal(imported.accounts.find(a => a.id === added.accountId).kind, 0)
+  assert.equal(added.accountId, w.people[0].id)
+  assert.equal(imported.accounts.length, doc.accounts.length)
 })
 
 test("deleting a bill takes its parts and shares, and Undo puts them back", () => {

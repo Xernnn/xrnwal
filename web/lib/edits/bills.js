@@ -5,20 +5,25 @@ import { addBill } from '../bills.js'
 import { sameTemplate, templateRow } from '../editor.js'
 import { addProblems, byId, EditProblem, nextId, registerEdit, remove, rowOf, rows } from '../edits.js'
 import { browserOffset } from '../periods.js'
+import { putSplits } from '../splits.js'
 import { billOf } from '../wallet.js'
 
 addProblems({ templateKept: 'Already a template' })
 
 /**
- * Add again today (Snapshot.againToday): the bill [id] copied to now, at today's rate, with its tags
- * and photo, recorded by no rule. {kind: 'bill.again', id, at}
+ * Add again today (Snapshot.againToday): the bill [id] copied to now, at today's rate, with its tags,
+ * photo, parts and shares, recorded by no rule. {kind: 'bill.again', id, at}
  */
 registerEdit('bill.again', (doc, edit, ctx) => {
   const wallet = ctx.wallet()
   const bill = billOf(rowOf(rows(doc, 'bills'), edit.id))
   const at = edit.at ?? ctx.now
   const rate = bill.currency === wallet.base ? 1 : wallet.rateByCode.get(bill.currency) ?? bill.rate
-  return addBill(doc, wallet, { ...bill, atMillis: at, offsetSeconds: browserOffset(at), recurringId: null, rate }, wallet.tagIdsOf(bill.id), { check: false })
+  const id = addBill(doc, wallet, { ...bill, atMillis: at, offsetSeconds: browserOffset(at), recurringId: null, rate }, wallet.tagIdsOf(bill.id), { check: false })
+  const parts = wallet.partsOf(bill.id)
+  const shares = wallet.sharesOf(bill.id)
+  if (parts.length || shares.length) putSplits(doc, rowOf(rows(doc, 'bills'), id), { parts, shares })
+  return id
 })
 
 // ---- templates (Repository.saveTemplate, deleteTemplate) ----

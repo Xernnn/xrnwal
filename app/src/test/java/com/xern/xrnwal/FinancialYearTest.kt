@@ -1,6 +1,8 @@
 package com.xern.xrnwal
 
+import com.xern.xrnwal.data.Allocations
 import com.xern.xrnwal.data.Bill
+import com.xern.xrnwal.data.BillShare
 import com.xern.xrnwal.data.BillType
 import com.xern.xrnwal.data.Insights
 import com.xern.xrnwal.data.Settings
@@ -88,7 +90,7 @@ class FinancialYearTest {
             bill(5, "2027-07-01", 999), // the year after
             bill(6, "2026-08-02", 50, BillType.INCOME),
         )
-        val points = Stats.trend(bills, fy, range, BillType.EXPENSE, rules)
+        val points = Stats.trend(bills, fy, range, BillType.EXPENSE, rules, Allocations.NONE)
         assertEquals(12, points.size)
         assertEquals("Jul", points.first().label)
         assertEquals("Jun", points.last().label)
@@ -97,6 +99,9 @@ class FinancialYearTest {
         assertEquals(day("2026-07-01"), points.first().date)
         assertEquals(day("2027-06-01"), points.last().date)
         assertEquals(700L, points.sumOf { it.cents })
+        // Only your own part of a shared bill, as a calendar year's trend counts it.
+        val shared = Allocations(emptyList(), listOf(BillShare(billId = 4, accountId = 90, amountCents = 150)), setOf(90L))
+        assertEquals(250L, Stats.trend(bills, fy, range, BillType.EXPENSE, rules, shared).last().cents)
 
         // Months begun by today while it holds it, else all twelve.
         assertEquals(6, Stats.averageUnits(fy, range, day("2026-12-17"), rules))
