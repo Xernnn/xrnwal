@@ -2,14 +2,23 @@
 // refuses it), nothing inline, every file the page names there, and the phone's every colour icon.
 
 import assert from 'node:assert/strict'
-import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { FLUENT } from '../lib/fluent.js'
 import { ROOT } from './support.mjs'
 
 const WEB = join(ROOT, 'web')
-const scripts = [...readdirSync(WEB).filter(f => f.endsWith('.js')), ...readdirSync(join(WEB, 'lib')).filter(f => f.endsWith('.js')).map(f => `lib/${f}`)]
+// Every script of the page, in its folders too (views/, lib/edits/), but not its tests.
+function scriptsIn(dir, prefix = '') {
+  return readdirSync(join(WEB, dir)).flatMap(f => {
+    const rel = prefix + f
+    if (['test', 'e2e', 'fonts', 'logos', 'css'].includes(rel)) return []
+    if (statSync(join(WEB, dir, f)).isDirectory()) return scriptsIn(join(dir, f), `${rel}/`)
+    return f.endsWith('.js') ? [rel] : []
+  })
+}
+const scripts = scriptsIn('.')
 
 test('no script makes HTML from a string or runs one', () => {
   for (const file of scripts) {

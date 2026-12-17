@@ -36,7 +36,7 @@ export function makeApi({ base = '/xrnwal/', auth = null, fetch = globalThis.fet
   async function call(path, { method = 'GET', body, headers = {} } = {}) {
     const h = { 'X-Xrn-Client': CLIENT, ...headers }
     if (auth) h.Authorization = auth
-    if (body !== undefined) h['Content-Type'] = 'application/json'
+    if (body !== undefined && !h['Content-Type']) h['Content-Type'] = 'application/json'
     const res = await fetch(base + path, { method, headers: h, body, cache: 'no-store', credentials: 'same-origin' })
     // 401: no login, or a wrong one. 403: a device login that is right but isn't for xrnwal (the
     // xrnhub window then sends this page the cookie instead); either way the page signs in itself.
@@ -82,7 +82,7 @@ export function makeApi({ base = '/xrnwal/', auth = null, fetch = globalThis.fet
         throw new ServerError(res.status, 'not a document')
       }
       if (!doc || typeof doc !== 'object' || !Array.isArray(doc.bills)) doc = null
-      return { doc, text, version: version(res), tag: res.headers.get('X-Tag') || '' }
+      return { doc, text, version: version(res), tag: res.headers.get('X-Tag') || '', updated: res.headers.get('X-Updated') || '' }
     },
 
     /**
@@ -96,7 +96,26 @@ export function makeApi({ base = '/xrnwal/', auth = null, fetch = globalThis.fet
       const res = await call('state', { method: 'PUT', body: JSON.stringify(doc), headers })
       if (res.status === 412) return null
       await ok(res)
-      return { version: version(res), tag: res.headers.get('X-Tag') || '' }
+      return { version: version(res), tag: res.headers.get('X-Tag') || '', updated: res.headers.get('X-Updated') || '' }
+    },
+
+    /** Keeps [blob] as the photo [name] (photoName's rules), for a bill to name afterwards. */
+    async putPhoto(name, blob) {
+      if (!photoName(name) || photoName(name) !== name) throw new Error('bad photo name')
+      await ok(await call(`photos/${encodeURIComponent(name)}`, { method: 'PUT', body: blob, headers: { 'Content-Type': blob.type || 'image/jpeg' } }))
+    },
+
+    /** The earlier copies the server keeps, newest first: [{id, version, updated, by, bills}]. */
+    async versions() {
+      const list = await (await ok(await call('versions'))).json()
+      return Array.isArray(list) ? list : []
+    },
+
+    /** One earlier copy's document, or null when it has gone. */
+    async earlier(id) {
+      const res = await call(`versions/${encodeURIComponent(id)}`)
+      if (res.status === 404) return null
+      return (await ok(res)).json()
     },
 
     /** A bill's photo, or null when the server has none by that name. */

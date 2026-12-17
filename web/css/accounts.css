@@ -1,0 +1,99 @@
+/* Accounts (views/accounts.js): the Net Assets card and its line over the months, the groups and
+   their rows, an account's page, a correction's Details, and Create and Edit account. The ticket and
+   the rows' first look are in style.css; this file adds to them. */
+
+/* ---- the top: Net Assets beside its line ---- */
+.accounts-top { display: grid; grid-template-columns: minmax(280px, 380px) minmax(0, 1fr); gap: 14px; align-items: stretch; }
+.accounts-top.alone { grid-template-columns: minmax(0, 1fr); }
+.accounts-top .ticket { display: flex; flex-direction: column; justify-content: center; }
+.net-card { display: flex; flex-direction: column; gap: 6px; padding: 16px 16px 6px; min-width: 0; }
+.net-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.net-title { font-size: 15px; font-weight: 650; }
+.net-figures { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.net-figure { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.net-value { font-size: 17px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.net-label { display: flex; align-items: center; gap: 6px; font-size: 12.5px; }
+.net-mark { width: 10px; height: 3px; border-radius: 2px; background: var(--accent); flex: none; }
+.net-plot { position: relative; height: 168px; margin: 2px -4px 0; border-radius: 12px; cursor: crosshair; outline: none; }
+.net-plot:focus-visible { box-shadow: 0 0 0 2px var(--accent); }
+.net-svg { display: block; overflow: visible; }
+.net-grid { stroke: var(--outline); stroke-width: 1; }
+.net-zero { stroke: var(--text); stroke-opacity: 0.35; stroke-width: 1; }
+.net-scale, .net-month { fill: var(--muted); font-size: 10.5px; font-family: inherit; }
+.net-scale { text-anchor: end; }
+.net-month { text-anchor: middle; }
+.net-month.on { fill: var(--text); font-weight: 650; }
+.net-area { fill: var(--accent); fill-opacity: 0.1; stroke: none; }
+.net-line { fill: none; stroke: var(--accent); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+.net-cursor { stroke: var(--text); stroke-opacity: 0.3; stroke-width: 1; }
+.net-dot-ring { fill: var(--surface); }
+.net-dot { fill: var(--accent); }
+
+/* ---- the groups ---- */
+.group-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.group-head .section-title { margin-right: auto; }
+.group-total { margin: 22px 6px 10px; font-size: 13px; font-weight: 600; color: var(--muted); }
+.account-row { position: relative; -webkit-user-select: none; user-select: none; transition: background 120ms; }
+.account-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.account-text .account-name { flex: none; }
+
+/* ---- an account's page and a ledger's: a card beside the history ---- */
+.split { display: grid; grid-template-columns: minmax(280px, 340px) minmax(0, 1fr); gap: 20px; align-items: start; }
+.split-side { position: sticky; top: 0; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.split-main { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.account-history .day { margin-top: 0; }
+.account-card { overflow: hidden; outline: none; }
+.account-card .account-ticket, .ledger-side-head { display: flex; align-items: center; gap: 14px; padding: 18px 18px 14px; }
+.account-head-text, .ledger-side-text { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.account-title { font-size: 17px; font-weight: 650; overflow-wrap: anywhere; }
+.account-note { font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.info-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.info-chip { padding: 2px 9px; border-radius: 999px; background: var(--variant); color: var(--muted); font-size: 12px; font-weight: 600; white-space: nowrap; }
+.account-card .list, .ledger-side .list { border-top: 1px solid var(--outline); padding: 0; }
+.account-card .list-row, .ledger-side .list-row { min-height: 46px; }
+.account-card .list > .list-row:first-child, .ledger-side .list > .list-row:first-child { border-radius: 0; }
+.balance-row .row-value { color: var(--text); font-size: 16px; font-weight: 650; }
+.row-value { font-variant-numeric: tabular-nums; }
+
+/* ---- a correction's Details ---- */
+.adjust-head { display: flex; align-items: center; gap: 12px; padding: 14px 16px; }
+.adjust-name { flex: 1; min-width: 0; font-weight: 650; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.adjust-diff { font-weight: 700; font-size: 16px; white-space: nowrap; }
+.adjust-sheet .panel.list { padding: 0; }
+button.bill-row.adjustment:hover { background: var(--hover); }
+
+/* ---- Create account: the types ---- */
+.type-groups { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 20px; align-items: start; }
+.type-group .section-title { margin-top: 4px; }
+.type-list { padding: 0; }
+.type-row { min-height: 60px; }
+.type-row .row-label { font-weight: 600; }
+
+/* ---- Create and Edit account, Edit ledger: the form beside how it will look ---- */
+.form-split { grid-template-columns: minmax(0, 600px) minmax(240px, 1fr); }
+.form-split .split-side { padding-top: 0; }
+.account-form, .ledger-form { display: flex; flex-direction: column; gap: 14px; padding: 18px 18px 14px; }
+.form-identity { display: flex; align-items: flex-end; gap: 14px; }
+.form-identity .field { flex: 1; }
+.look-button { display: grid; place-items: center; padding: 3px; border: 2px solid transparent; border-radius: 50%; background: none; flex: none; }
+.look-button:not(:disabled):hover { border-color: var(--accent); }
+.look-button:disabled { cursor: default; opacity: 1; }
+.account-form .swatches { grid-template-columns: repeat(auto-fill, 30px); gap: 8px; }
+.account-form .swatch { width: 30px; height: 30px; border-width: 2.5px; box-shadow: inset 0 0 0 2px var(--surface); }
+.account-form textarea.field-input { font: inherit; resize: vertical; min-height: 64px; }
+.amount-input { font-size: 18px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.form-list { margin: 0 -18px; padding: 0; border-top: 1px solid var(--outline); border-bottom: 1px solid var(--outline); }
+.form-list .list-row { padding: 8px 18px; border-radius: 0 !important; }
+.form-list .row-value { color: var(--text); font-weight: 600; }
+.form-actions { display: flex; justify-content: flex-end; gap: 8px; padding-top: 2px; }
+.form-actions .solid { min-width: 110px; }
+.form-preview .section-title { margin-top: 4px; }
+.preview-row .account-row { pointer-events: none; }
+
+@media (max-width: 900px) {
+  .accounts-top { grid-template-columns: minmax(0, 1fr); }
+  .split, .form-split { grid-template-columns: minmax(0, 1fr); }
+  .split-side { position: static; }
+  .form-preview { display: none; }
+  .type-groups { grid-template-columns: minmax(0, 1fr); }
+}

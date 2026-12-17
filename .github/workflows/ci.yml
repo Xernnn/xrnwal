@@ -67,7 +67,7 @@ jobs:
 
       - name: Page code tests, and the page in Chrome
         if: ${{ !cancelled() }}
-        timeout-minutes: 10
+        timeout-minutes: 20
         run: |
           node --test web/test/*.test.mjs
-          XRNWAL_CHROME=/usr/bin/google-chrome node --test web/e2e/page.e2e.mjs
+          XRNWAL_CHROME=/usr/bin/google-chrome node --test --test-concurrency=2 web/e2e/*.e2e.mjs

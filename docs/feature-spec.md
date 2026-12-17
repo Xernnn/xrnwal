@@ -487,43 +487,73 @@ reason.
 ## Laptop page
 
 The sync server serves a page at its address ending in `/xrnwal/`, shown in the xrnhub window as
-Wallet. It works on the copy the phone syncs, with the phone's own rules for every figure, and
-follows the phone's look: its dark and light palettes as the system has them, the accent and the
-expense and income colours from the synced settings, MiSans and the phone's icons. Wide windows get
-a side bar and two columns; narrow ones a bar at the foot and one column.
+Wallet. It works on the copy the phone syncs, with the phone's own rules for every figure and every
+change, and follows the phone's look: its dark and light palettes (as the system has them, or as
+chosen on this laptop), the accent and the expense and income colours from the synced settings,
+MiSans and the phone's icons. Wide windows get a side bar and two columns; narrow ones a bar at the
+foot and one column. Since 0.2.0 it has every page of the phone's but those that only make sense on
+a phone (below).
 
 - **Sign-in:** the sync login, which sets the cookie the other home-server pages share. In the
   xrnhub window the window's device login signs it in, with no form.
-- **Home:** the accounting month, with previous and next; the ledger the phone last showed
-  (`homeLedger`) or any other, or every ledger; Expenses, Income and Balance in the card style
-  the phone uses, with Balance Carryover as set; the budget ring with Budget, Carried, Remaining or
-  Exceeded and Daily avg; the bills by day, newest first, with each day's totals, and Today with
-  nothing yet; search over every bill, as the phone's.
-- **Accounts:** Net Assets, Assets and Debts, the eye (kept on this laptop), the accounts grouped
-  as on the phone with foreign balances in the base beside them; an account opens its bills and
-  corrections, each transfer as it moved that account, its fee on the paying side.
-- **Reports:** the month's Expenses, Income and Balance over every ledger or one, and each type's
-  category ranking with its pie, shares, bill counts and bars, top-level or every category.
-- **Budget:** the month's budget, carried, remaining or exceeded and daily average, Rollover and
-  its first month, and the category budgets. Read only.
-- **Add / edit bill:** Expenses, Income and Transfer; the category grid with the parent's
-  subcategories; the account (its currency comes with it), Payment and Receive accounts and a fee
-  for a transfer, tags, Counted in the budget, a note, the date (not after today for a new bill) and
-  time, the currency among those with a rate, and the keypad with + − × ÷ in the owner's number
-  format, its ≈ base estimate for a foreign amount. Enter saves (working out a sum first), Escape
-  closes, `n` opens a new bill and the number and operator keys type into the keypad. The phone's
-  refusals read as on the phone. A bill's photo opens from it. Delete has Undo.
-- **Saving:** the page changes the one bill edited, as the phone's Save would (a transfer has no
+- **Home:** a week, month or year (accounting months and the first day of the week as set), with
+  previous and next, a picker that dims empty periods, and This month; the ledger the phone last
+  showed or any other, or every ledger; Expenses, Income and Balance in the card style chosen, with
+  Balance Carryover; the budget card with the next recurring expense; the open checklists; the bills
+  by day with each day's totals, Today with nothing yet, and Upcoming: the recurring bills of the
+  next seven days. Search over every bill, and the Filter from it. ← → step the period, T goes to
+  today's, F opens the Filter, `/` searches.
+- **Calendar:** the accounting month's grid with each day's expense and income, the month's figures,
+  and the day picked with its bills and +. Arrows move the day, PageUp, PageDown, `[` and `]` the
+  month, T today; Enter or a double click adds a bill on the day.
+- **Filter:** words (comma separated, as the phone matches them), bill type, category, ledger,
+  account, tags, amount (typed or the phone's ranges) and time, with Records, Expenses and Income
+  over the bills found. Other pages open it with a query in its address.
+- **Add / edit bill:** everything the phone's page has: templates (use, save, delete), the category
+  grid with subcategories, the account card with balances and New account, tags (made in place),
+  Counted in the budget, a photo (from a file, dropped or pasted; shrunk and sent as the phone sends
+  its own), a note with recommendations, the date picker and typed time with the day's other bills'
+  times and Same time as last, the currency and its ≈ base estimate, the keypad with + − × ÷, a
+  transfer's accounts, swap (the currency moving with it) and fee, the ledger, Add again today and
+  Delete with Undo. Enter saves, Ctrl+Enter saves and opens the next, Alt+1 to 3 switch the type,
+  Escape closes, `n` opens a new bill, and the number and operator keys type into the keypad.
+  `#/bill/<id>` opens a bill over Home, which the laptop's search links to.
+- **Reports:** week, month, year or any span, over every ledger or one, filtered by tags, ledgers and
+  accounts; the trend line with its average (fitted or scrolled), each type's category ranking with
+  its pie, a category's own bills, Spending pace, Daily spending with weekday averages, Income and
+  expenses and Categories by month over twelve accounting months, Net Assets, and the ten largest
+  bills. Charts answer the pointer and the arrow keys.
+- **Accounts:** Net Assets, Assets and Debts, the eye (kept on this laptop), Net Assets over twelve
+  months, the accounts grouped with logos and foreign balances; making, changing, archiving,
+  deleting and reordering accounts; Balance Correction and a correction's details; an account's
+  history with transfers and corrections.
+- **Budget:** the switch, the monthly amount, Rollover and its first month, and category budgets
+  made, changed and deleted.
+- **Mine:** the nickname and avatar, the all-time figures, and every tool: Savings Plan (the three
+  types, deposits from a paying account, the schedule), Recurring Transactions (the phone's repeats,
+  and the question about dates already past: link the bills there, add the missing ones or skip),
+  My Ledgers, Category (in use and not, subcategories, icons, order), Tags, Checklist, Appearance,
+  Reminders, Shops (learned from the banks' notices), Exchange Rate, Filter, Data synchronization
+  (the server's copy and the earlier copies, which can be gone back to), Export Data and Import Data
+  (the phone's CSV, both ways), Start of Month, Balance Carryover, Preference Settings, and
+  Currencies and exchange rates (rates typed, the base changed as the phone changes it).
+- **Everywhere:** a right click (or the menu key) offers what a long press offers on the phone;
+  rows reorder by dragging or with Alt and the arrows; N makes a new one on a list page; Enter and
+  Escape answer every dialog; deleting has Undo where the phone has it.
+- **Saving:** every change is one edit, which leaves the copy as the phone's own action would,
+  cascades included (a ledger deleted takes its bills, their tags and its recurring rules). A bill
+  saved changes only that bill, as the phone's Save would (a transfer has no
   category, the others no second account or fee; a new currency takes its rate now; the amount
   fixed into an account in another currency is worked out again only when the amount, type,
-  account or currency changed). A bill keeps its moment unless its date or time were changed;
-  then it is in the laptop's zone. A new bill takes the next id, the moment the editor opened and
+  account or currency changed, or when the bill had none). A bill keeps its moment unless its date
+  or time were changed; then it is in the laptop's zone. A new bill takes the next id, the moment the editor opened and
   the laptop's zone. The whole copy goes up with `If-Match` and `X-Base-Tag`, as the phone sends
   it. When another device wrote first, the page reads that copy and does the same edit to it, so
   it never writes over a newer copy, and the phone takes the page's copy as following its own.
   Everything the page doesn't edit, keys it doesn't know included, goes back as it came.
 - **Read only:** a copy from a newer app, one whose settings can't be read, or one with a whole
   number past 2^53 (which a browser can't keep exactly) is shown but never written.
-- **Not on the page yet:** adding photos, the calendar, weeks and years, trend charts, editing
-  budgets, accounts, categories, tags, ledgers, templates or recurring rules, swapping a transfer's
-  accounts across currencies, and the account a new bill starts on following the page's last bill.
+- **Only on the phone:** the app lock, haptics, app icons, widgets, the language, reading the
+  banks' notifications and their drafts, the camera, backups to a file, and refreshing the rates from
+  the rate service (the page reaches only its own server). The page never records a recurring
+  rule's due bills by itself, so the phone and the page never both record the same one.

@@ -14,11 +14,15 @@ export const CREDIT = 1
 
 /** The settings the page reads, with the phone's defaults for any a copy lacks. */
 export const DEFAULT_SETTINGS = {
+  nickname: 'Me',
+  avatar: '🦊',
+  themeMode: 1,
   accent: 0,
   activeLedger: 0,
   baseCurrency: 'AUD',
   budgetEnabled: true,
   showTagsOnCard: true,
+  checklistOnHome: true,
   startDay: 1,
   weekendRule: 0,
   belonging: 0,
@@ -28,6 +32,7 @@ export const DEFAULT_SETTINGS = {
   decimals: 0,
   firstDayOfWeek: 1,
   cardStyle: 1,
+  noteSuggestions: false,
   showAccountOnCard: true,
   expenseColor: 0xffff3b30,
   incomeColor: 0xff00d639,
@@ -35,6 +40,9 @@ export const DEFAULT_SETTINGS = {
   incomeArrowColor: 0xff00d639,
   arrowsReversed: false,
   includeFuture: true,
+  welcomeSeen: false,
+  ratesUpdatedAt: 0,
+  trendScroll: false,
   lastAccountId: null,
   homeLedger: 0,
   rolloverFrom: null
@@ -93,6 +101,12 @@ export class Wallet {
     this.deposits = list('deposits')
     this.rates = [...list('rates')].sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0) || (a.code < b.code ? -1 : a.code > b.code ? 1 : 0))
     this.adjustments = list('adjustments')
+    this.recurring = [...list('recurring')].sort((a, b) => a.id - b.id)
+    this.checklists = [...list('checklists')].map(c => ({ sort: 0, ...c })).sort(bySortThenId)
+    this.checklistItems = [...list('checklistItems')].map(i => ({ done: false, sort: 0, ...i })).sort(bySortThenId)
+    this.reminders = [...list('reminders')].sort((a, b) => a.id - b.id)
+    this.templates = [...list('templates')].sort(bySortThenId)
+    this.shops = list('shops')
     this.base = this.settings.baseCurrency
     this.rules = periodRules(this.settings)
     this.format = moneyFormat(this.settings.separators, this.settings.decimals)
@@ -102,12 +116,24 @@ export class Wallet {
     this.categoryById = new Map(this.categories.map(c => [c.id, c]))
     this.tagById = new Map(this.tags.map(t => [t.id, t]))
     this.billById = new Map(this.bills.map(b => [b.id, b]))
+    this.planById = new Map(this.plans.map(p => [p.id, p]))
+    this.ruleById = new Map(this.recurring.map(r => [r.id, r]))
     this.rateByCode = new Map(this.rates.map(r => [r.code, r.rate]))
     this.tagsByBill = new Map()
     for (const bt of this.billTags) {
       if (!this.tagsByBill.has(bt.billId)) this.tagsByBill.set(bt.billId, [])
       this.tagsByBill.get(bt.billId).push(bt.tagId)
     }
+  }
+
+  /**
+   * This wallet with only some of its bills, corrections and deposits, everything else shared: what
+   * the balances read at an earlier moment (Snapshot.copy in data/NetWorth.kt).
+   */
+  withOnly({ bills = this.bills, adjustments = this.adjustments, deposits = this.deposits } = {}) {
+    const w = Object.create(Wallet.prototype)
+    Object.assign(w, this, { bills, adjustments, deposits })
+    return w
   }
 
   // ---- names and lookups ----

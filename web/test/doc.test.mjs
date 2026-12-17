@@ -94,6 +94,14 @@ test('another currency takes its rate now; an amount into a foreign account is f
   assert.deepEqual([usd.currency, usd.rate, usd.toAmountCents], ['USD', 1.52, Math.round(Math.round(1450 * 1.52) / 1)])
 })
 
+test("a foreign bill that never had what it put into the account gets it on any save, as on the phone", () => {
+  // An A$20 bill from the dong wallet with nothing fixed (imported, or from before the field): the
+  // phone's Save works it out whatever was changed, so a note edit fixes it at today's rate.
+  const doc = update(fresh(), 11, { currency: 'AUD', amountCents: 2000 })
+  billIn(doc, 11).toAmountCents = null
+  assert.equal(billIn(update(doc, 11, { note: 'Bun cha' }), 11).toAmountCents, Math.round(2000 / 0.0000588))
+})
+
 test('a new bill gets the next id and every field the phone writes, in the phone order', () => {
   const before = fresh()
   const form = { type: EXPENSE, categoryId: 2, accountId: 1, toAccountId: null, amountCents: 650, currency: 'AUD', feeCents: 0, note: ' Tea ', ledgerId: 1, inBudget: true, when: null, tagIds: [2, 1, 99] }
