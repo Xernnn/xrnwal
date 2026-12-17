@@ -205,6 +205,7 @@ fun BillEditScreen(id: Long, date: Long, initialType: Int, template: Long = 0, d
     val repo = LocalRepo.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val ui = LocalAppUi.current
     val existing = remember { s.bills.firstOrNull { it.id == id } }
     // A bill read from a bank's notice, which saving records. One the reader couldn't make out comes with
     // the amount picked for it.
@@ -217,19 +218,20 @@ fun BillEditScreen(id: Long, date: Long, initialType: Int, template: Long = 0, d
     val settling = remember {
         if (existing != null || settle == 0L) null
         else s.personById[settle]?.let { person ->
-            s.settleUp(person, s.accountById[s.billStart(settings.baseCurrency, settings.lastAccountId).accountId], s.newBillLedger(settings), System.currentTimeMillis())
+            s.settleUp(person, s.accountById[s.billStart(settings.baseCurrency, settings.lastAccountId).accountId], s.newBillLedger(ui.ledgerPick), System.currentTimeMillis())
         }
     }
     val opened = remember {
-        existing ?: notice?.let { s.billOf(it, s.newBillLedger(settings)) } ?: settling
+        existing ?: notice?.let { s.billOf(it, s.newBillLedger(ui.ledgerPick)) } ?: settling
     }
     // A new bill opened from a template (the app icon's menu) starts filled from it.
     val filled = remember { if (existing == null) s.templates.firstOrNull { it.id == template }?.let(s::fill) else null }
 
     var tab by remember { mutableIntStateOf(opened?.type ?: filled?.type ?: initialType) }
     var categoryId by remember { mutableStateOf(opened?.categoryId ?: filled?.categoryId) }
-    // A new bill never starts in an archived ledger; one already in one shows it, and can be moved out.
-    var ledgerId by remember { mutableLongStateOf(opened?.ledgerId ?: s.newBillLedger(settings)) }
+    // A new bill starts in the ledger Home shows, or the default one while it shows All ledgers
+    // (docs/default-ledger.md); never in an archived ledger. One already in one shows it, and can be moved out.
+    var ledgerId by remember { mutableLongStateOf(opened?.ledgerId ?: s.newBillLedger(ui.ledgerPick)) }
     val usable = s.accounts.filter { !it.archived }
     val start = remember { s.billStart(settings.baseCurrency, settings.lastAccountId) }
     var accountId by remember { mutableStateOf(if (opened != null) opened.accountId else filled?.accountId ?: start.accountId) }
@@ -247,7 +249,6 @@ fun BillEditScreen(id: Long, date: Long, initialType: Int, template: Long = 0, d
     }
     // The bill saved a moment ago, for the next part of the same receipt: one tap gives this one its
     // time, and a second puts back the page's own.
-    val ui = LocalAppUi.current
     val sameTime = remember { if (opened == null) ui.lastEntry.sameTimeFor(at, System.currentTimeMillis()) else null }
     var timeBefore by remember { mutableStateOf<LocalDateTime?>(null) }
     var tagIds by remember { mutableStateOf(if (existing != null) s.tagIdsOf(existing.id) else notice?.tags ?: filled?.tagIds.orEmpty()) }

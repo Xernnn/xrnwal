@@ -30,6 +30,10 @@ data class Settings(
     val avatar: String = "🦊",
     val themeMode: Int = THEME_DARK,
     val accent: Int = 0,
+    /**
+     * The ledger Home showed, kept by builds before 2.2. Home now opens on the default ledger and a
+     * ledger picked there lasts only for the moment (docs/default-ledger.md), so it is read no more.
+     */
     val activeLedger: Long = ALL_LEDGERS,
     val baseCurrency: String = "AUD",
     val budgetEnabled: Boolean = true,
@@ -77,10 +81,10 @@ data class Settings(
     /** The account of the expense or income recorded last, which a new bill starts on. */
     val lastAccountId: Long? = null,
     /**
-     * The ledger Home showed ([activeLedger]) when this phone last sent a change to the server, for
-     * xrnhub to count what Home counts. Unlike [activeLedger] it is in the server's copy, taken from
-     * it with the rest, and set only as a change goes up ([sharingHomeLedger]), so a switch of
-     * ledger alone sends nothing. Older apps ignore it, as they ignore any setting they lack.
+     * The ledger Home showed when a phone 2.0 or 2.1 last sent a change, which the page and xrnhub read.
+     * Home now opens on the default ledger (docs/default-ledger.md), which they work out from the
+     * ledgers themselves, so nothing reads or writes it any more. A copy that has it keeps it as it came,
+     * taken from the server with the rest.
      */
     val homeLedger: Long = ALL_LEDGERS,
     /**
@@ -161,11 +165,11 @@ data class Settings(
     )
 
     /**
-     * How this phone is looking at the wallet: the ledger shown, amounts hidden, the trend scrolled,
-     * and the account a new bill starts on. They belong to the phone like the lock: synced, every
-     * ledger switch or tap on the eye changed the server's copy, so the next sync sent up a whole
-     * new one and took a place among its kept copies, and taking the server's copy changed this
-     * phone's view.
+     * How this phone is looking at the wallet: amounts hidden, the trend scrolled, and the account a
+     * new bill starts on, with the ledger earlier builds showed ([activeLedger]), still kept out of the
+     * copy. They belong to the phone like the lock: synced, every ledger switch or tap on the eye
+     * changed the server's copy, so the next sync sent up a whole new one and took a place among its
+     * kept copies, and taking the server's copy changed this phone's view.
      */
     fun withViewOf(other: Settings): Settings = copy(
         activeLedger = other.activeLedger,
@@ -173,9 +177,6 @@ data class Settings(
         trendScroll = other.trendScroll,
         lastAccountId = other.lastAccountId,
     )
-
-    /** Before a change goes up to the server: its copy names the ledger Home shows now. */
-    fun sharingHomeLedger(): Settings = copy(homeLedger = activeLedger)
 
     companion object {
         const val THEME_LIGHT = 0
@@ -240,8 +241,7 @@ class SettingsStore(private val prefs: SharedPreferences, private val clock: () 
 
     /**
      * What a backup file and the server's copy hold: everything but the app lock and the view
-     * ([Settings.withViewOf]), which belong to this phone. The ledger Home showed when a change last
-     * went up is in it, as [Settings.homeLedger].
+     * ([Settings.withViewOf]), which belong to this phone.
      */
     override fun export(): String = json.encodeToString(state.value.withoutLock().withViewOf(Settings()))
 
@@ -254,13 +254,6 @@ class SettingsStore(private val prefs: SharedPreferences, private val clock: () 
         val restored = json.decodeFromString<Settings>(text)
         val here = state.value
         save(restored.withLockOf(here).withViewOf(here), emptyMap())
-    }
-
-    /** See [Settings.sharingHomeLedger]. True when that changed what [export] holds. */
-    fun shareHomeLedger(): Boolean {
-        val before = state.value.homeLedger
-        update { it.sharingHomeLedger() }
-        return state.value.homeLedger != before
     }
 
     override fun waiting(): Map<String, Long> = waitingKeys.value
@@ -316,10 +309,6 @@ class SettingsStore(private val prefs: SharedPreferences, private val clock: () 
         // Every key the copy lacks takes its default, as a copy read whole does.
         val defaults = shared(Settings()).mapValues { JsonNull as JsonElement }
         save(withValues(defaults + copy, kept.keys), kept)
-    }
-
-    override fun beforeSending() {
-        shareHomeLedger()
     }
 
     @Synchronized

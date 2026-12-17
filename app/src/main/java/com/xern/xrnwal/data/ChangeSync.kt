@@ -39,9 +39,6 @@ interface SyncSettings {
     /** The settings string of a whole copy, keeping this phone's waiting keys when [keepWaiting], forgetting them otherwise. */
     fun replace(text: String, keepWaiting: Boolean)
 
-    /** Just before changes go up: they name the ledger Home shows ([Settings.homeLedger]). */
-    fun beforeSending()
-
     /** Marks each key whose value here differs from [text], a copy's settings, as changed here now and not sent. */
     fun changedSince(text: String)
 }
@@ -403,7 +400,6 @@ class ChangeSync(
     /** Sends what waits here, and puts in the answer. False with nothing to send. */
     private suspend fun sendWaiting(state: SyncMeta): Boolean {
         if (!hasWaiting()) return false
-        settings.beforeSending()
         val (changes, upTo) = db.transaction { sql ->
             val waiting = waitingRows(sql, limit = BATCH)
             outgoing(sql, waiting) to (waiting.lastOrNull()?.seq ?: 0L)

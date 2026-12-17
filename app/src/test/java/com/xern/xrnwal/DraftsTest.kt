@@ -712,9 +712,13 @@ class DraftsTest {
 
     @Test
     fun aDraftGoesIntoTheLedgerANewBillWould() {
-        assertEquals(2L, wallet.newBillLedger(Settings(activeLedger = 2)))
-        assertEquals(1L, wallet.newBillLedger(Settings()))
-        assertEquals(1L, wallet.newBillLedger(Settings(activeLedger = 99)))
+        // Recorded from Home: the ledger picked there; from its notification, the default ledger.
+        assertEquals(2L, wallet.newBillLedger(2))
+        assertEquals(1L, wallet.newBillLedger(null))
+        assertEquals(1L, wallet.newBillLedger(99))
+        // The default ledger is the first by sort, whatever Home showed before.
+        val tripFirst = wallet.copy(ledgers = wallet.ledgers.map { if (it.id == 2L) it.copy(sort = -1) else it })
+        assertEquals(2L, tripFirst.newBillLedger(null))
     }
 
     @Test

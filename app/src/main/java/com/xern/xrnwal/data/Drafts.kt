@@ -412,12 +412,13 @@ private const val MAX_STEPS = 2_000
 // Recording
 
 /**
- * The ledger a new bill goes in: the one Home shows, or the first in use while it shows them all. Never
- * an archived one (docs/archived.md), but where every ledger is, as two devices archiving one each at
- * once can leave them.
+ * The ledger a new bill goes in (docs/default-ledger.md): [pick], the ledger picked on Home for the
+ * moment ([com.xern.xrnwal.ui.AppUi.ledgerPick]), while it is one in use; else, with All ledgers or no
+ * pick, as for a bank notice recorded from its notification, the default ledger. Never an archived one
+ * (docs/archived.md), but where every ledger is, as two devices archiving one each at once can leave them.
  */
-fun Snapshot.newBillLedger(settings: Settings): Long =
-    settings.activeLedger.takeIf { ledgerById[it]?.archived == false } ?: ledgersInUse.firstOrNull()?.id ?: ledgers.firstOrNull()?.id ?: 0
+fun Snapshot.newBillLedger(pick: Long?): Long =
+    pick?.takeIf { ledgerById[it]?.archived == false } ?: defaultLedger.takeIf { it != ALL_LEDGERS } ?: ledgers.firstOrNull()?.id ?: 0
 
 /** Whether a draft can be recorded as it stands: its currency has a rate. */
 fun Snapshot.hasRate(draft: Draft): Boolean = knownRate(draft.currency) != null

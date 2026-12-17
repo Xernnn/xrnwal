@@ -100,13 +100,27 @@ data class ReportFilter(
     val ledgers: Set<Long> = emptySet(),
     val accounts: Set<Long> = emptySet(),
 ) {
-    val active: Boolean get() = tags.isNotEmpty() || ledgers.isNotEmpty() || accounts.isNotEmpty()
+    /** Whether this differs from how Reports opens ([opening]): the Filter is marked, and Reset has something to undo. */
+    fun active(s: Snapshot): Boolean = this != opening(s)
+
+    /**
+     * Whether the monthly budget and net assets go with what this counts: nothing but ledgers picked, and
+     * those the default ledger alone, as Reports opens and Home's card has them, or none, every ledger in
+     * use, which the budget spans. Not with a filtered few.
+     */
+    fun withBudget(s: Snapshot): Boolean =
+        tags.isEmpty() && accounts.isEmpty() && (ledgers.isEmpty() || ledgers == s.openingLedgers)
 
     /** With no ledger picked, every ledger's in use; with some, those, archived or not (docs/archived.md). */
     fun matches(bill: Bill, snapshot: Snapshot): Boolean =
         (if (ledgers.isEmpty()) !snapshot.isArchived(bill.ledgerId) else bill.ledgerId in ledgers) &&
             (accounts.isEmpty() || bill.accountId in accounts || bill.toAccountId in accounts) &&
             (tags.isEmpty() || snapshot.tagIdsOf(bill.id).any { it in tags })
+
+    companion object {
+        /** How Reports opens, and what Reset gives (docs/default-ledger.md): the default ledger picked. */
+        fun opening(s: Snapshot): ReportFilter = ReportFilter(ledgers = s.openingLedgers)
+    }
 }
 
 @Composable
@@ -149,7 +163,10 @@ fun ReportsScreen() {
     LaunchedEffect(period) { ui.reportPeriod = period }
     var pick by remember { mutableStateOf(false) }
     var showFilter by remember { mutableStateOf(false) }
-    var filter by remember { mutableStateOf(ReportFilter()) }
+    // It opens on the default ledger (docs/default-ledger.md), worked out again once the wallet has
+    // loaded, and goes back to it when the app is opened anew.
+    var filter by remember(s.ledgers.isEmpty()) { mutableStateOf(ReportFilter.opening(s)) }
+    OnOpenedAnew { filter = filter.copy(ledgers = s.openingLedgers) }
     val view = remember { ReportView() }
     // Counted as Home counts them: future bills only with Include future bills on.
     val bills = remember(s, filter, settings.includeFuture, today) { s.bills.filter { filter.matches(it, s) }.counted(settings.includeFuture, today) }
@@ -166,12 +183,12 @@ fun ReportsScreen() {
             Text(
                 "Filter",
                 Modifier.align(Alignment.CenterEnd).clickable { showFilter = true }.padding(8.dp),
-                color = if (filter.active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                color = if (filter.active(s)) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                 style = MaterialTheme.typography.bodyLarge,
             )
         }
         // The monthly budget, when it applies to what's shown: not to a filtered few.
-        EndlessPager(pages, Modifier.weight(1f)) { ReportPage(it, bills, view, withBudget = !filter.active) }
+        EndlessPager(pages, Modifier.weight(1f)) { ReportPage(it, bills, view, withBudget = filter.withBudget(s)) }
     }
 
     if (pick) {
@@ -623,7 +640,7 @@ private fun ReportFilterDialog(initial: ReportFilter, onDismiss: () -> Unit, onA
             ChipGroup("Accounts", s.accounts.map { it.id to it.name.trim() }, filter.accounts) { filter = filter.copy(accounts = it) }
         }
         Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            GhostButton("Reset", Modifier.weight(1f)) { filter = ReportFilter() }
+            GhostButton("Reset", Modifier.weight(1f)) { filter = ReportFilter.opening(s) }
             PrimaryButton("Confirm", Modifier.weight(1f)) { onApply(filter) }
         }
     }

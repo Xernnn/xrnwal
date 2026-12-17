@@ -152,8 +152,26 @@ data class Snapshot(
     /** Whether ledger [id] may be archived: one in use, but not the last, which new bills start in. */
     fun canArchiveLedger(id: Long): Boolean = ledgerById[id]?.archived == false && ledgersInUse.size > 1
 
-    /** The ledger Home shows for the stored choice [chosen]: All ledgers in place of one deleted or archived. */
-    fun homeLedgerFor(chosen: Long): Long = if (chosen == ALL_LEDGERS || ledgerById[chosen]?.archived == false) chosen else ALL_LEDGERS
+    /**
+     * The default ledger (docs/default-ledger.md): the first in use by sort, then id, as My Ledgers lists
+     * them. Home, Reports and Search open on it, and a bill recorded with no page open starts in it.
+     * [ALL_LEDGERS] while no ledger is in use.
+     */
+    val defaultLedger: Long by lazy { ledgersInUse.minWithOrNull(compareBy<Ledger>({ it.sort }, { it.id }))?.id ?: ALL_LEDGERS }
+
+    /** The ledger chips Reports and Search open with: the [defaultLedger], or none while no ledger is in use. */
+    val openingLedgers: Set<Long> get() = if (defaultLedger == ALL_LEDGERS) emptySet() else setOf(defaultLedger)
+
+    /**
+     * The ledger Home shows for [pick], the one picked on its switcher for the moment
+     * ([com.xern.xrnwal.ui.AppUi.ledgerPick]): with none, the [defaultLedger]; All ledgers or a ledger
+     * in use, as picked; one since archived or deleted, the [defaultLedger].
+     */
+    fun homeLedgerFor(pick: Long?): Long = when {
+        pick == ALL_LEDGERS -> ALL_LEDGERS
+        pick != null && ledgerById[pick]?.archived == false -> pick
+        else -> defaultLedger
+    }
 
     /** [ledgerId]'s bills, or with [ALL_LEDGERS] those of every ledger in use ([billsInUse]). */
     fun inLedger(ledgerId: Long): List<Bill> =
@@ -197,7 +215,7 @@ data class Snapshot(
      * no rate here any more keeps the rate the bill had, rather than counting one to one with the base.
      * A bill of an archived ledger goes again into [newLedger], as a new bill never starts in one.
      */
-    fun againToday(bill: Bill, nowMillis: Long, newLedger: Long = ledgersInUse.firstOrNull()?.id ?: bill.ledgerId): Bill {
+    fun againToday(bill: Bill, nowMillis: Long, newLedger: Long = defaultLedger.takeIf { it != ALL_LEDGERS } ?: bill.ledgerId): Bill {
         val rate = if (bill.currency == baseCurrency) 1.0 else rateByCode[bill.currency] ?: bill.rate
         val copy = bill.copy(
             id = 0, atMillis = nowMillis, offsetSeconds = localOffset(nowMillis), recurringId = null, rate = rate, toAmountCents = null,

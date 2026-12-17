@@ -665,6 +665,7 @@ fun RecurringEditScreen(id: Long) {
     val settings = prefs()
     val f = fmt()
     val nav = LocalNav.current
+    val ui = LocalAppUi.current
     val repo = LocalRepo.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -685,7 +686,8 @@ fun RecurringEditScreen(id: Long) {
     var accountId by remember { mutableStateOf(existing?.accountId) }
     var toAccountId by remember { mutableStateOf(existing?.toAccountId) }
     var ledgerId by remember {
-        mutableLongStateOf(existing?.ledgerId ?: s.newBillLedger(settings))
+        // A new rule starts where a new bill would: in Home's ledger, else the default one.
+        mutableLongStateOf(existing?.ledgerId ?: s.newBillLedger(ui.ledgerPick))
     }
     var dialog by remember { mutableStateOf<String?>(null) }
     var pendingPast by remember { mutableStateOf<Recurring?>(null) }

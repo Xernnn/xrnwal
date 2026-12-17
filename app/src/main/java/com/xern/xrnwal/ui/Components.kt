@@ -651,8 +651,11 @@ fun DayHeader(date: LocalDate, bills: List<Bill>) {
     }
 }
 
-/** Deletes and copies that can be taken back for a few seconds, instead of asking first. */
-class BillUndo(private val repo: Repository, private val scope: CoroutineScope) {
+/**
+ * Deletes and copies that can be taken back for a few seconds, instead of asking first. [ledgerPick]
+ * gives the ledger picked on Home for the moment ([AppUi.ledgerPick]), which a bill made here starts in.
+ */
+class BillUndo(private val repo: Repository, private val scope: CoroutineScope, private val ledgerPick: () -> Long? = { null }) {
     val host = SnackbarHostState()
 
     /** Undo puts the bill back whole: its tags, and the parts and shares it was split into (docs/next.md part 3). */
@@ -668,7 +671,7 @@ class BillUndo(private val repo: Repository, private val scope: CoroutineScope) 
     fun copyToToday(bill: Bill, tagIds: List<Long>) {
         scope.launch {
             val s = repo.snapshot.value
-            val copy = s.againToday(bill, System.currentTimeMillis(), s.newBillLedger(repo.store.settings.value))
+            val copy = s.againToday(bill, System.currentTimeMillis(), s.newBillLedger(ledgerPick()))
             val id = repo.saveBill(copy, tagIds, s.partsOf(bill.id), s.sharesOf(bill.id))
             repo.store.update { it.recorded(copy, new = true) }
             offer("Added again for today") { repo.deleteBill(id) }
@@ -677,12 +680,13 @@ class BillUndo(private val repo: Repository, private val scope: CoroutineScope) 
 
     /** Records a bill to confirm as it stands, or under [categoryId]. */
     fun record(draft: Draft, categoryId: Long? = null) {
-        scope.launch { repo.recordDraft(draft.id, categoryId)?.let { recorded(listOf(it)) } }
+        scope.launch { repo.recordDraft(draft.id, categoryId, ledgerPick())?.let { recorded(listOf(it)) } }
     }
 
     /** Records each of [drafts] as it stands, with one Undo for them all. */
     fun recordAll(drafts: List<Draft>) {
-        scope.launch { recorded(drafts.mapNotNull { repo.recordDraft(it.id) }) }
+        val pick = ledgerPick()
+        scope.launch { recorded(drafts.mapNotNull { repo.recordDraft(it.id, ledgerPick = pick) }) }
     }
 
     fun recorded(recorded: List<Recorded>) {
