@@ -20,6 +20,7 @@ import * as checklists from './views/checklists.js'
 import * as currencies from './views/currencies.js'
 import * as data from './views/data.js'
 import * as filter from './views/filter.js'
+import * as holdings from './views/holdings.js'
 import * as home from './views/home.js'
 import * as ledgers from './views/ledgers.js'
 import * as mine from './views/mine.js'
@@ -30,10 +31,12 @@ import * as reports from './views/reports.js'
 import * as savings from './views/savings.js'
 import * as settings from './views/settings.js'
 import * as shops from './views/shops.js'
+import * as subscriptions from './views/subscriptions.js'
 import * as tags from './views/tags.js'
+import * as tax from './views/tax.js'
 
 const ROUTES = {}
-for (const m of [home, calendar, reports, analysis, accounts, people, budget, mine, savings, recurring, ledgers, categories, tags, checklists, settings, currencies, data, reminders, filter, shops]) {
+for (const m of [home, calendar, reports, analysis, accounts, people, budget, mine, savings, recurring, ledgers, categories, tags, checklists, settings, currencies, data, reminders, filter, shops, tax, subscriptions, holdings]) {
   for (const [name, def] of Object.entries(m.routes)) {
     if (name in ROUTES) throw new Error(`route ${name} twice`)
     ROUTES[name] = def
@@ -60,7 +63,8 @@ hooks.signedOut = () => {
   signInView()
 }
 hooks.heard = heard
-hooks.openEditor = openEditor
+// A lot's transfer opens its lot on the holding's page, not the bill editor (views/holdings.js).
+hooks.openEditor = (id, ...rest) => (holdings.openLotOf(id) ? undefined : openEditor(id, ...rest))
 
 // ---- start, sign-in ---------------------------------------------------------------------------
 

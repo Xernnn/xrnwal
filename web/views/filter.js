@@ -17,6 +17,7 @@ import { selectable } from '../select.js'
 import { render, S, today, uiOf } from '../state.js'
 import { glyph, h, icon } from '../ui.js'
 import { lazyBlocks, routeName } from './home.js'
+import { taxKindsOf } from '../lib/tax.js'
 
 const ui = () => uiOf('filter', () => ({ query: emptyQuery(), minText: '', maxText: '', shown: null, from: null }))
 
@@ -118,9 +119,9 @@ function section(key, title, isSet, clear, ...body) {
 /** Chips for [options] ([{id, label, lead}]) where several may be on: [key] is [u]'s query's list. */
 function listSection(u, key, title, options, attrs = () => ({})) {
   const q = u.query
-  const chosen = q[key]
+  const chosen = q[key] ?? []
   return section(key, title, chosen.length > 0, () => change(u, { ...u.query, [key]: [] }),
-    h('div', { class: 'filter-chips' }, options.map(o => chip(o.label, chosen.includes(o.id), () => change(u, { ...u.query, [key]: toggled(u.query[key], o.id) }), o.lead, attrs(o)))))
+    h('div', { class: 'filter-chips' }, options.map(o => chip(o.label, chosen.includes(o.id), () => change(u, { ...u.query, [key]: toggled(u.query[key] ?? [], o.id) }), o.lead, attrs(o)))))
 }
 
 const typeSection = u => listSection(u, 'types', 'Bill type', BILL_TYPES.map(([id, label]) => ({ id, label })), o => ({ 'data-type': String(o.id) }))
@@ -133,6 +134,10 @@ const ledgerSection = u => listSection(u, 'ledgers', 'Ledger', S.wallet.ledgers.
 const accountSection = u => listSection(u, 'accounts', 'Account', S.wallet.accounts.map(a => ({ id: a.id, label: a.name.trim(), lead: accountBubble(a, 20) })), o => ({ 'data-account': String(o.id) }))
 
 const tagSection = u => listSection(u, 'tags', 'Tags', S.wallet.tags.map(t => ({ id: t.id, label: t.name, lead: h('span', { class: 'tag-dot', style: { background: argb(t.color) } }) })), o => ({ 'data-tag': String(o.id) }))
+
+/** Tax labels (docs/next.md part 4): bills with any of those chosen. Only while the wallet has labels. */
+const taxSection = u => listSection(u, 'taxKinds', 'Tax label', taxKindsOf(S.copy?.doc).map(t => ({ id: t.id, label: t.name })), o => ({ 'data-tax': String(o.id) }))
+const hasTax = () => taxKindsOf(S.copy?.doc).length > 0
 
 /** Min and Max as typed in the owner's format, and the presets (AmountDialog), answering as typed. */
 function amountSection(u, where = 'panel') {
@@ -216,7 +221,7 @@ function timeSection(u) {
         const period = q.start !== null && q.end !== null ? { kind: 'custom', start: q.start, end: q.end } : { kind: 'month', ym: monthOf(t, w.rules) }
         periodPicker(pick, {
           period,
-          kinds: ['week', 'month', 'year', 'custom'],
+          kinds: ['week', 'month', 'year', 'fy', 'custom'],
           rules: w.rules,
           today: t,
           has: p => hasBills(w, p),
@@ -234,7 +239,7 @@ function timeSection(u) {
 
 /** The panel's sections for [u]'s query. */
 function sections(u) {
-  return [typeSection(u), categorySection(u), ledgerSection(u), accountSection(u), S.wallet.tags.length ? tagSection(u) : null, amountSection(u), timeSection(u)]
+  return [typeSection(u), categorySection(u), ledgerSection(u), accountSection(u), S.wallet.tags.length ? tagSection(u) : null, hasTax() ? taxSection(u) : null, amountSection(u), timeSection(u)]
 }
 
 /** The narrow window's row (FilterScreen's DropPills) for [u]'s query: each opens its choices under it. */
@@ -253,6 +258,7 @@ function pills(u) {
     pill('ledgers', 'Ledger', q.ledgers.length > 0, () => ledgerSection(u)),
     pill('accounts', 'Account', q.accounts.length > 0, () => accountSection(u)),
     S.wallet.tags.length ? pill('tags', 'Tags', q.tags.length > 0, () => tagSection(u)) : null,
+    hasTax() ? pill('taxKinds', 'Tax label', (q.taxKinds ?? []).length > 0, () => taxSection(u)) : null,
     pill('amount', 'Amount', q.minCents !== null || q.maxCents !== null, () => amountSection(u, 'pop')),
     dateChip(u, 'start', 'From', 'pill filter-pill'),
     dateChip(u, 'end', 'To', 'pill filter-pill'))

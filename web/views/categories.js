@@ -3,8 +3,9 @@
 // a click opening the panel under its row with the category, its subcategories and + Subcategory,
 // and the editor: type, icon and name, and Delete for one nothing uses.
 
-import { confirmDialog, iconDialog, pageHead, segmented, sheet } from '../components.js'
+import { chooseDialog, confirmDialog, iconDialog, listRow, pageHead, segmented, sheet } from '../components.js'
 import { categoryInUse, categoryLists, subcategoriesOf } from '../lib/manage.js'
+import { taxKindOf, taxKindsOf } from '../lib/tax.js'
 import { EXPENSE, INCOME } from '../lib/wallet.js'
 import { render, S, uiOf, write } from '../state.js'
 import { bubble, h, icon } from '../ui.js'
@@ -116,11 +117,15 @@ function categorySheet({ existing = null, type = EXPENSE, parent = null } = {}) 
   const name = h('input', { class: 'field-input cat-name-input', type: 'text', value: existing?.name ?? '', placeholder: 'Enter category name', 'aria-label': 'Category name', maxlength: '40' })
   const pick = h('button', { class: 'cat-icon-pick', type: 'button', 'aria-label': 'Icon', title: 'Icon', on: { click: async () => { const p = await iconDialog({ selected: iconText }); if (p) { iconText = p; draw() } } } })
   const tabs = h('div', { class: 'cat-sheet-tabs' })
+  // The tax label its new bills take (docs/next.md part 4), while the wallet has labels.
+  const kinds = taxKindsOf(S.copy?.doc)
+  let taxId = taxKindOf(S.copy?.doc, existing?.taxId)?.id ?? null
+  const taxRow = h('div', { class: 'panel list cat-tax', hidden: !kinds.length })
   const s = sheet({
     title: existing ? 'Edit category' : parent ? 'Add subcategory' : 'Custom',
     size: 'small',
     className: 'category-sheet',
-    body: [tabs, pick, name],
+    body: [tabs, pick, name, taxRow],
     actions: [
       existing ? { label: 'Delete', danger: true, run: () => deleteCategory(existing, s) } : null,
       { label: 'Cancel', run: () => s.close() },
@@ -131,16 +136,25 @@ function categorySheet({ existing = null, type = EXPENSE, parent = null } = {}) 
     pick.replaceChildren(bubble(iconText, 76))
     tabs.replaceChildren(creatingTop ? segmented([[EXPENSE, 'Expenses'], [INCOME, 'Income']], tab, t => { tab = t; draw() }, { label: 'Type' }) : [])
     tabs.hidden = !creatingTop
+    taxRow.replaceChildren(listRow({ title: 'Tax label', value: taxKindOf(S.copy?.doc, taxId)?.name ?? 'None', attrs: { 'data-row': 'tax' }, onClick: async () => {
+      const picked = await chooseDialog({ title: 'Tax label', selected: taxId, options: [...kinds.map(k => ({ value: k.id, label: k.name })), { value: null, label: 'None' }] })
+      if (picked !== undefined) { taxId = picked; draw() }
+    } }))
   }
   async function save() {
     if (!name.value.trim()) {
       name.focus()
       return
     }
-    const made = await write(existing
+    const saved = existing
       ? { kind: 'category.save', id: existing.id, name: name.value, icon: iconText }
-      : { kind: 'category.save', type: tab, name: name.value, icon: iconText, parentId: parent?.id ?? null })
+      : { kind: 'category.save', type: tab, name: name.value, icon: iconText, parentId: parent?.id ?? null }
+    const before = taxKindOf(S.copy?.doc, existing?.taxId)?.id ?? null
+    const made = existing && taxId !== before
+      ? await write({ kind: 'batch', edits: [saved, { kind: 'category.tax', id: existing.id, taxId }] })
+      : await write(saved)
     if (made === null) return
+    if (!existing && taxId !== null) await write({ kind: 'category.tax', id: made, taxId })
     s.close()
     if (creatingTop && tab !== ui().tab) {
       ui().tab = tab

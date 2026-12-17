@@ -1,0 +1,436 @@
+{
+  "rule": [
+    "The tax pack of a financial year (docs/next.md part 4): the same on the phone and the laptop page, checked against this case.",
+    "A bill: {id, type, day, categoryId, accountId, amountCents, currency, rate, note, photo, taxId}; day is its own local day. settings give the base currency and fyStartMonth; year is the year the financial year starts in.",
+    "Counted: expenses (type 0) and incomes (type 1) whose day is in the financial year (fyRange) and whose taxId names a tax label; transfers never; every ledger.",
+    "counted(bill): the bill as recorded, its parts and shares (billShares) making no difference: an expense is round(amountCents * rate), half away from zero; an income is -round(amountCents * rate). In the base currency.",
+    "labels: the tax labels by sort then id, only those with bills; each one's bills by day then id, and total, the sum of counted.",
+    "missing: the labelled bills whose photo is null or empty.",
+    "income: every income in the year, labelled or not, round(amountCents * rate) summed under its category's top-level category (\"Uncategorised\" for none); by cents, largest first, then name.",
+    "receipts: [billId, file name] for each labelled bill with a photo that can be read (unreadable lists those that cannot), in the labels' order: \"<YYYY-MM-DD> <amount, 2 decimals> <words>.<ext>\", words being the note, else the category's own name, else \"Bill\", with each of \\ / : * ? \" < > | and control characters made a space, runs of white space one space, trimmed, cut to 60 UTF-16 units and trimmed again; ext the photo's extension after its last dot in lower case when it is 1 to 5 letters or digits, else jpg. A name taken already (compared in lower case) gets \" (2)\", \" (3)\"... before the extension.",
+    "csv: Csv.write (a byte order mark, quoted where needed, CR LF): the header Kind,Label,Date,Category,Note,Amount,Currency,Counted,Receipt; for each label a Bill row per bill (label, date, the category's own name, note, the amount and counted with 2 decimals, currency, the receipt's name or empty), then its Total row; then an Income row per income category (its name under Category, its cents under Counted).",
+    "name: the files' name, \"xrnwal-tax-\" and the label without \"FY \" and with its dash a hyphen."
+  ],
+  "input": {
+    "settings": {
+      "baseCurrency": "AUD",
+      "fyStartMonth": 7
+    },
+    "year": 2025,
+    "categories": [
+      {
+        "id": 1,
+        "type": 0,
+        "name": "Transport",
+        "parentId": null
+      },
+      {
+        "id": 2,
+        "type": 0,
+        "name": "Education",
+        "parentId": null
+      },
+      {
+        "id": 3,
+        "type": 0,
+        "name": "Food",
+        "parentId": null
+      },
+      {
+        "id": 4,
+        "type": 0,
+        "name": "Charity",
+        "parentId": null,
+        "taxId": 30
+      },
+      {
+        "id": 5,
+        "type": 1,
+        "name": "Salary",
+        "parentId": null
+      },
+      {
+        "id": 6,
+        "type": 1,
+        "name": "Interest",
+        "parentId": null
+      },
+      {
+        "id": 7,
+        "type": 1,
+        "name": "Bank interest",
+        "parentId": 6
+      }
+    ],
+    "taxKinds": [
+      {
+        "id": 10,
+        "name": "Work",
+        "sort": 1
+      },
+      {
+        "id": 20,
+        "name": "Study",
+        "sort": 0
+      },
+      {
+        "id": 30,
+        "name": "Donations",
+        "sort": 2
+      },
+      {
+        "id": 40,
+        "name": "Unused",
+        "sort": 3
+      }
+    ],
+    "accounts": [
+      {
+        "id": 1,
+        "name": "Everyday",
+        "kind": 0,
+        "currency": "AUD"
+      },
+      {
+        "id": 100,
+        "name": "Sam",
+        "kind": 2,
+        "currency": "AUD"
+      }
+    ],
+    "bills": [
+      {
+        "id": 1,
+        "type": 0,
+        "day": "2025-06-30",
+        "categoryId": 1,
+        "accountId": 1,
+        "amountCents": 5000,
+        "currency": "AUD",
+        "rate": 1,
+        "note": "Taxi",
+        "photo": "t1.jpg",
+        "taxId": 10
+      },
+      {
+        "id": 2,
+        "type": 0,
+        "day": "2025-07-01",
+        "categoryId": 1,
+        "accountId": 1,
+        "amountCents": 18900,
+        "currency": "AUD",
+        "rate": 1,
+        "note": "Train to conference",
+        "photo": "a1.JPG",
+        "taxId": 10
+      },
+      {
+        "id": 3,
+        "type": 0,
+        "day": "2025-09-15",
+        "categoryId": 3,
+        "accountId": 1,
+        "amountCents": 9000,
+        "currency": "AUD",
+        "rate": 1,
+        "note": "Client dinner",
+        "photo": "c3.png",
+        "taxId": 10
+      },
+      {
+        "id": 4,
+        "type": 0,
+        "day": "2025-09-15",
+        "categoryId": 1,
+        "accountId": 1,
+        "amountCents": 1250,
+        "currency": "USD",
+        "rate": 1.5,
+        "note": "Train to conference",
+        "photo": "a1.JPG",
+        "taxId": 10
+      },
+      {
+        "id": 5,
+        "type": 0,
+        "day": "2025-09-15",
+        "categoryId": 1,
+        "accountId": 1,
+        "amountCents": 1250,
+        "currency": "USD",
+        "rate": 1.5,
+        "note": "Train to conference",
+        "photo": "e5.jpg",
+        "taxId": 10
+      },
+      {
+        "id": 6,
+        "type": 0,
+        "day": "2026-02-01",
+        "categoryId": 2,
+        "accountId": 1,
+        "amountCents": 34900,
+        "currency": "AUD",
+        "rate": 1,
+        "note": "",
+        "photo": "p6.webp",
+        "taxId": 20
+      },
+      {
+        "id": 7,
+        "type": 0,
+        "day": "2026-03-10",
+        "categoryId": 4,
+        "accountId": 1,
+        "amountCents": 5000,
+        "currency": "AUD",
+        "rate": 1,
+        "note": "Food bank: \"winter\" appeal",
+        "photo": null,
+        "taxId": 30
+      },
+      {
+        "id": 8,
+        "type": 0,
+        "day": "2026-03-11",
+        "categoryId": 4,
+        "accountId": 100,
+        "amountCents": 2500,
+        "currency": "AUD",
+        "rate": 1,
+        "note": "Shelter",
+        "photo": "d8.png",
+        "taxId": 30
+      },
+      {
+        "id": 9,
+        "type": 1,
+        "day": "2026-04-01",
+        "categoryId": 5,
+        "accountId": 1,
+        "amountCents": 18900,
+        "currency": "AUD",
+        "rate": 1,
+        "note": "Reimbursement",
+        "photo": null,
+        "taxId": 10
+      },
+      {
+        "id": 10,
+        "type": 1,
+        "day": "2026-06-30",
+        "categoryId": 5,
+        "accountId": 1,
+        "amountCents": 520000,
+        "currency": "AUD",
+        "rate": 1,
+        "note": "Pay",
+        "photo": null,
+        "taxId": null
+      },
+      {
+        "id": 11,
+        "type": 1,
+        "day": "2026-05-01",
+        "categoryId": 7,
+        "accountId": 1,
+        "amountCents": 1234,
+        "currency": "AUD",
+        "rate": 1,
+        "note": "",
+        "photo": null,
+        "taxId": null
+      },
+      {
+        "id": 12,
+        "type": 1,
+        "day": "2026-05-02",
+        "categoryId": null,
+        "accountId": 1,
+        "amountCents": 5000,
+        "currency": "AUD",
+        "rate": 1,
+        "note": "Gift",
+        "photo": null,
+        "taxId": null
+      },
+      {
+        "id": 13,
+        "type": 2,
+        "day": "2026-01-05",
+        "categoryId": null,
+        "accountId": 1,
+        "amountCents": 7000,
+        "currency": "AUD",
+        "rate": 1,
+        "note": "To savings",
+        "photo": null,
+        "taxId": 10
+      },
+      {
+        "id": 14,
+        "type": 0,
+        "day": "2026-07-01",
+        "categoryId": 2,
+        "accountId": 1,
+        "amountCents": 1000,
+        "currency": "AUD",
+        "rate": 1,
+        "note": "Next year",
+        "photo": null,
+        "taxId": 20
+      },
+      {
+        "id": 15,
+        "type": 0,
+        "day": "2026-02-02",
+        "categoryId": 2,
+        "accountId": 1,
+        "amountCents": 1000,
+        "currency": "AUD",
+        "rate": 1,
+        "note": "Label gone",
+        "photo": null,
+        "taxId": 99
+      },
+      {
+        "id": 16,
+        "type": 0,
+        "day": "2025-12-24",
+        "categoryId": 3,
+        "accountId": 1,
+        "amountCents": 4000,
+        "currency": "AUD",
+        "rate": 1,
+        "note": "Textbooks/stationery for the semester, from the campus shop at the north gate",
+        "photo": "x.",
+        "taxId": 20
+      },
+      {
+        "id": 17,
+        "type": 0,
+        "day": "2026-01-10",
+        "categoryId": 2,
+        "accountId": 1,
+        "amountCents": 1000,
+        "currency": "AUD",
+        "rate": 1,
+        "note": "Book",
+        "photo": "gone.png",
+        "taxId": 20
+      }
+    ],
+    "billShares": [
+      {
+        "billId": 3,
+        "accountId": 100,
+        "amountCents": 6000
+      },
+      {
+        "billId": 8,
+        "accountId": 100,
+        "amountCents": 1000
+      }
+    ],
+    "unreadable": [
+      "gone.png"
+    ]
+  },
+  "expected": {
+    "name": "xrnwal-tax-2025-26",
+    "label": "FY 2025–26",
+    "labels": [
+      {
+        "name": "Study",
+        "billIds": [
+          16,
+          17,
+          6
+        ],
+        "counted": [
+          4000,
+          1000,
+          34900
+        ],
+        "total": 39900
+      },
+      {
+        "name": "Work",
+        "billIds": [
+          2,
+          3,
+          4,
+          5,
+          9
+        ],
+        "counted": [
+          18900,
+          9000,
+          1875,
+          1875,
+          -18900
+        ],
+        "total": 12750
+      },
+      {
+        "name": "Donations",
+        "billIds": [
+          7,
+          8
+        ],
+        "counted": [
+          5000,
+          2500
+        ],
+        "total": 7500
+      }
+    ],
+    "missing": 2,
+    "income": [
+      [
+        "Salary",
+        538900
+      ],
+      [
+        "Uncategorised",
+        5000
+      ],
+      [
+        "Interest",
+        1234
+      ]
+    ],
+    "receipts": [
+      [
+        16,
+        "2025-12-24 40.00 Textbooks stationery for the semester, from the campus shop.jpg"
+      ],
+      [
+        6,
+        "2026-02-01 349.00 Education.webp"
+      ],
+      [
+        2,
+        "2025-07-01 189.00 Train to conference.jpg"
+      ],
+      [
+        3,
+        "2025-09-15 90.00 Client dinner.png"
+      ],
+      [
+        4,
+        "2025-09-15 12.50 Train to conference.jpg"
+      ],
+      [
+        5,
+        "2025-09-15 12.50 Train to conference (2).jpg"
+      ],
+      [
+        8,
+        "2026-03-11 25.00 Shelter.png"
+      ]
+    ],
+    "csv": "﻿Kind,Label,Date,Category,Note,Amount,Currency,Counted,Receipt\r\nBill,Study,2025-12-24,Food,\"Textbooks/stationery for the semester, from the campus shop at the north gate\",40.00,AUD,40.00,\"2025-12-24 40.00 Textbooks stationery for the semester, from the campus shop.jpg\"\r\nBill,Study,2026-01-10,Education,Book,10.00,AUD,10.00,\r\nBill,Study,2026-02-01,Education,,349.00,AUD,349.00,2026-02-01 349.00 Education.webp\r\nTotal,Study,,,,,,399.00,\r\nBill,Work,2025-07-01,Transport,Train to conference,189.00,AUD,189.00,2025-07-01 189.00 Train to conference.jpg\r\nBill,Work,2025-09-15,Food,Client dinner,90.00,AUD,90.00,2025-09-15 90.00 Client dinner.png\r\nBill,Work,2025-09-15,Transport,Train to conference,12.50,USD,18.75,2025-09-15 12.50 Train to conference.jpg\r\nBill,Work,2025-09-15,Transport,Train to conference,12.50,USD,18.75,2025-09-15 12.50 Train to conference (2).jpg\r\nBill,Work,2026-04-01,Salary,Reimbursement,189.00,AUD,-189.00,\r\nTotal,Work,,,,,,127.50,\r\nBill,Donations,2026-03-10,Charity,\"Food bank: \"\"winter\"\" appeal\",50.00,AUD,50.00,\r\nBill,Donations,2026-03-11,Charity,Shelter,25.00,AUD,25.00,2026-03-11 25.00 Shelter.png\r\nTotal,Donations,,,,,,75.00,\r\nIncome,,,Salary,,,,5389.00,\r\nIncome,,,Uncategorised,,,,50.00,\r\nIncome,,,Interest,,,,12.34,\r\n"
+  }
+}

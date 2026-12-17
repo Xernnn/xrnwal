@@ -54,7 +54,7 @@ class NetWorthTest {
 
     @Test
     fun eachMonthEndsWithWhatTheBalancesReadThenAndTheLastIsNow() {
-        val points = s.netWorth(PeriodRules(), today)
+        val points = s.netWorth(PeriodRules(), today).map { NetPoint(it.month, it.cents) }
         // Opening: $1.000 + $5.000 + ₫1.000.000 at $0,00006 = $60; the archived account never counts.
         val opening = 100_000L + 500_000 + 6_000
         assertEquals(
@@ -119,7 +119,7 @@ class NetWorthTest {
         // November's page: November closes at its end, without December's card bill or January's rent.
         assertEquals(
             listOf(NetPoint(YearMonth.of(2026, 10), opening - 10_000), NetPoint(YearMonth.of(2026, 11), opening - 10_000 + 50_000 - 100)),
-            s.netWorth(PeriodRules(), today, through = YearMonth.of(2026, 11)),
+            s.netWorth(PeriodRules(), today, through = YearMonth.of(2026, 11)).map { NetPoint(it.month, it.cents) },
         )
         // A window running past this month stops at now.
         val toJanuary = s.netWorth(PeriodRules(), today, through = YearMonth.of(2027, 1))
