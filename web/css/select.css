@@ -1,0 +1,21 @@
+/* Picked bills (select.js): the rows lit, and the bar at the foot that changes them at once. */
+.bill-row.picked, button.bill-row.picked:hover { background: color-mix(in srgb, var(--accent) 16%, transparent); box-shadow: inset 0 0 0 1.5px var(--accent); }
+
+.pick-bar { position: fixed; left: calc(50% + 46px); bottom: 18px; z-index: 9; transform: translateX(-50%); display: flex; align-items: center; gap: 2px; max-width: calc(100% - 124px); padding: 6px 6px 6px 16px; border: 1px solid var(--outline); border-radius: 16px; background: var(--surface); box-shadow: var(--shadow); overflow-x: auto; }
+.pick-count { margin-right: 8px; font-weight: 650; white-space: nowrap; }
+.pick-action { display: inline-flex; align-items: center; gap: 6px; padding: 8px 10px; border: 0; border-radius: 10px; background: none; color: var(--text); font-size: 13px; white-space: nowrap; }
+.pick-action:hover:not(:disabled) { background: var(--hover); }
+.pick-action:disabled { opacity: 0.4; cursor: default; }
+.pick-close { width: 34px; height: 34px; margin-left: 4px; }
+body.picking .toast { bottom: 90px; }
+body.picking .main { padding-bottom: 110px; }
+
+@media (max-width: 900px) {
+  .pick-label { display: none; }
+  .pick-action { padding: 9px; }
+}
+
+@media (max-width: 640px) {
+  .pick-bar { left: 50%; bottom: 68px; max-width: calc(100% - 16px); padding-left: 12px; }
+  body.picking .toast { bottom: 132px; }
+}

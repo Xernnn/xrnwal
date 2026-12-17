@@ -12,6 +12,7 @@ import { dateText, monthOf, periodRange } from '../lib/periods.js'
 import { argb, totals } from '../lib/wallet.js'
 import { coverBubble } from '../parts.js'
 import { accountBubble, dayBlock } from '../rows.js'
+import { selectable } from '../select.js'
 import { render, S, today, uiOf } from '../state.js'
 import { glyph, h, icon } from '../ui.js'
 import { lazyBlocks, routeName } from './home.js'
@@ -35,6 +36,7 @@ function filterView(args) {
   }
   const q = u.query
   const results = applyQuery(w, q)
+  selectable(results.map(b => b.id))
   const narrow = NARROW.matches
   return h('div', { class: `filter-page${narrow ? ' narrow' : ''}` },
     pageHead({
