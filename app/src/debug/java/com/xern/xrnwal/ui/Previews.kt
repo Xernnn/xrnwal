@@ -143,7 +143,7 @@ internal val sampleSnapshot = Snapshot(
     budgets = listOf(Budget(id = 1, amountCents = 380_000)),
 )
 
-internal val sampleSettings = Settings(activeLedger = 1, welcomeSeen = true)
+internal val sampleSettings = Settings(welcomeSeen = true)
 
 /** SharedPreferences held in memory, for a settings store nothing is saved from. */
 private class PreviewPrefs : SharedPreferences {

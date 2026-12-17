@@ -30,6 +30,10 @@ data class Settings(
     val avatar: String = "🦊",
     val themeMode: Int = THEME_DARK,
     val accent: Int = 0,
+    /**
+     * The ledger Home showed, kept by builds before 2.2. Home now opens on the default ledger and a
+     * ledger picked there lasts only for the moment (docs/default-ledger.md), so it is read no more.
+     */
     val activeLedger: Long = ALL_LEDGERS,
     val baseCurrency: String = "AUD",
     val budgetEnabled: Boolean = true,
@@ -161,11 +165,11 @@ data class Settings(
     )
 
     /**
-     * How this phone is looking at the wallet: the ledger shown, amounts hidden, the trend scrolled,
-     * and the account a new bill starts on. They belong to the phone like the lock: synced, every
-     * ledger switch or tap on the eye changed the server's copy, so the next sync sent up a whole
-     * new one and took a place among its kept copies, and taking the server's copy changed this
-     * phone's view.
+     * How this phone is looking at the wallet: amounts hidden, the trend scrolled, and the account a
+     * new bill starts on, with the ledger earlier builds showed ([activeLedger]), still kept out of the
+     * copy. They belong to the phone like the lock: synced, every ledger switch or tap on the eye
+     * changed the server's copy, so the next sync sent up a whole new one and took a place among its
+     * kept copies, and taking the server's copy changed this phone's view.
      */
     fun withViewOf(other: Settings): Settings = copy(
         activeLedger = other.activeLedger,

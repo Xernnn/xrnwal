@@ -37,7 +37,7 @@ class WidgetSeriesTest {
     )
 
     private val ledgers = listOf(Ledger(id = 1, name = "General"), Ledger(id = 2, name = "Trip"))
-    private val settings = Settings(activeLedger = 1, includeFuture = false)
+    private val settings = Settings(includeFuture = false)
 
     @Test
     fun paceFollowsTheOverallBudgetAcrossLedgersWhenOneIsSet() {
@@ -85,6 +85,9 @@ class WidgetSeriesTest {
         assertEquals(200_000L, pace.limit)
         assertEquals(5_000L, pace.spentToday)
         assertEquals((200_000L - 40_000) / 9, pace.allowanceToday)
+        // The widgets count the default ledger (docs/default-ledger.md): with Trip listed first, Trip's.
+        val tripFirst = s.copy(ledgers = ledgers.map { if (it.id == 2L) it.copy(sort = -1) else it })
+        assertEquals(listOf(90_000L, 0L), WidgetSeries.of(tripFirst, settings, today).pace.let { listOf(it.spent, it.limit) })
 
         val nothing = WidgetSeries.of(Snapshot(ledgers = ledgers), settings, today).pace
         assertEquals(0L, nothing.limit)

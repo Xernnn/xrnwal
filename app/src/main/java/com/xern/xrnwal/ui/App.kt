@@ -136,7 +136,12 @@ fun WalletRoot(activity: MainActivity) {
     val nav = rememberNavController()
     val ui = remember { AppUi(LocalDate.now(), settings.periodRules) }
     val scope = rememberCoroutineScope()
-    val undo = remember { BillUndo(repo, scope) }
+    val undo = remember { BillUndo(repo, scope) { ui.ledgerPick } }
+    // Come back to after more than a minute away, the app opens as anew: Home on the default ledger.
+    DisposableEffect(activity, ui) {
+        activity.onOpenedAnew = ui::openedAnew
+        onDispose { activity.onOpenedAnew = null }
+    }
 
     WalletTheme(settings) {
         CompositionLocalProvider(
@@ -179,7 +184,7 @@ fun WalletRoot(activity: MainActivity) {
                 val route = repo.snapshot.mapNotNull { linkRoute(link, lockShown, it) }.first()
                 // It goes over what is open, so Back leads there. A page a link opened before is there once.
                 if (route == START) {
-                    ui.tab = 0
+                    ui.openTab(0)
                     nav.navigate(route) { launchSingleTop = true }
                 } else {
                     nav.navigate(route) { popUpTo(route) { inclusive = true } }
@@ -314,7 +319,7 @@ private fun MainShell() {
                 else -> MineScreen()
             }
         }
-        BottomBar(ui.tab, onSelect = { ui.tab = it }, onAdd = { nav.addBill() })
+        BottomBar(ui.tab, onSelect = ui::openTab, onAdd = { nav.addBill() })
     }
 }
 

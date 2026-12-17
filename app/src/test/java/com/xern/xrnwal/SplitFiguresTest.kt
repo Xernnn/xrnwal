@@ -134,7 +134,7 @@ class SplitFiguresTest {
 
     @Test
     fun theWidgetsCountYourPart() {
-        val figures = WidgetFigures.of(s, Settings(activeLedger = 1), LocalDate.of(2026, 11, 5))
+        val figures = WidgetFigures.of(s, Settings(), LocalDate.of(2026, 11, 5))
         assertEquals(3_000L, figures.today.expense)
         assertEquals(24_430L, figures.month.expense)
     }

@@ -22,7 +22,6 @@ import com.xern.xrnwal.data.inRange
 import com.xern.xrnwal.data.totals
 import com.xern.xrnwal.domain.Period
 import com.xern.xrnwal.ui.Fmt
-import com.xern.xrnwal.ui.activeLedger
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -49,7 +48,8 @@ data class WidgetFigures(val today: Totals, val month: Totals, val balance: Long
             val rules = settings.periodRules
             val period = Period.Month(rules.monthOf(today))
             val range = period.range(rules)
-            val ledgerBills = s.inLedger(s.activeLedger(settings))
+            // The default ledger, as Home opens (docs/default-ledger.md).
+            val ledgerBills = s.inLedger(s.defaultLedger)
             val counted = if (settings.includeFuture) ledgerBills else ledgerBills.filter { it.date <= today }
             val month = counted.inRange(range).totals(s.allocations)
             return WidgetFigures(

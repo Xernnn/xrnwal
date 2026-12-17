@@ -10,7 +10,6 @@ import com.xern.xrnwal.data.Category
 import com.xern.xrnwal.data.CurrencyRate
 import com.xern.xrnwal.data.Ledger
 import com.xern.xrnwal.data.Recurring
-import com.xern.xrnwal.data.Settings
 import com.xern.xrnwal.data.Snapshot
 import com.xern.xrnwal.data.Stats
 import com.xern.xrnwal.data.dueSteps
@@ -20,7 +19,6 @@ import com.xern.xrnwal.data.upcoming
 import com.xern.xrnwal.domain.PeriodRules
 import com.xern.xrnwal.ui.BillQuery
 import com.xern.xrnwal.ui.ReportFilter
-import com.xern.xrnwal.ui.activeLedger
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
@@ -82,10 +80,11 @@ class ArchivedLedgersTest {
         assertEquals(figures(expected["allLedgers"]!!.jsonObject), figures(s.inLedger(ALL_LEDGERS)))
         // The calendar and the widgets read the same list.
         assertEquals(listOf(3L), s.ledgersArchived.map { it.id })
-        // Home open on a ledger since archived shows All ledgers, as for one deleted.
-        assertEquals(ALL_LEDGERS, s.activeLedger(Settings(activeLedger = 3)))
-        assertEquals(ALL_LEDGERS, s.activeLedger(Settings(activeLedger = 9)))
-        assertEquals(2L, s.activeLedger(Settings(activeLedger = 2)))
+        // Home open on a ledger since archived shows the default ledger, as for one deleted.
+        assertEquals(1L, s.homeLedgerFor(3))
+        assertEquals(1L, s.homeLedgerFor(9))
+        assertEquals(2L, s.homeLedgerFor(2))
+        assertEquals(ALL_LEDGERS, s.homeLedgerFor(ALL_LEDGERS))
         // Its own page still has every bill of it.
         assertEquals(listOf(103L, 104L), s.inLedger(3).map { it.id }.sorted())
     }
@@ -159,9 +158,9 @@ class ArchivedLedgersTest {
 
     @Test
     fun aNewBillNeverStartsInAnArchivedLedger() {
-        assertEquals(1L, s.newBillLedger(Settings(activeLedger = 3)))
-        assertEquals(1L, s.newBillLedger(Settings(activeLedger = ALL_LEDGERS)))
-        assertEquals(2L, s.newBillLedger(Settings(activeLedger = 2)))
+        assertEquals(1L, s.newBillLedger(3))
+        assertEquals(1L, s.newBillLedger(ALL_LEDGERS))
+        assertEquals(2L, s.newBillLedger(2))
         // Added again for today, a bill of the archived ledger goes into one in use.
         val old = s.bills.single { it.id == 103L }
         assertEquals(2L, s.againToday(old, today.toEpochDay() * 86_400_000L, newLedger = 2).ledgerId)
@@ -176,6 +175,109 @@ class ArchivedLedgersTest {
         // Back in use, it records the steps it passed, as a rule paused does.
         val inUse = s.ledgers.map { it.copy(archived = false) }
         assertEquals(mapOf(201L to 3, 202L to 3), dueSteps(s.recurring, inUse, s.accountById.keys, then).associate { (rule, steps) -> rule.id to steps.size })
+    }
+
+    /** The case's wallet as each variant of `expected.defaultLedger` has it (its last rule). */
+    private fun variant(name: String): Snapshot = when (name) {
+        "asIs" -> s
+        "onceMainIsArchived" -> s.copy(ledgers = s.ledgers.map { if (it.id == 1L) it.copy(archived = true) else it })
+        "onceTripIsBeforeMain" -> s.copy(ledgers = s.ledgers.map { if (it.id == 2L) it.copy(sort = -1) else it })
+        else -> error("No variant $name")
+    }
+
+    @Test
+    fun homeReportsAndSearchOpenOnTheDefaultLedger() {
+        val defaults = expected["defaultLedger"]!!.jsonObject
+        assertEquals(setOf("asIs", "onceMainIsArchived", "onceTripIsBeforeMain"), defaults.keys)
+        for ((name, id) in defaults) {
+            val wallet = variant(name)
+            val default = id.jsonPrimitive.long
+            assertEquals(name, default, wallet.defaultLedger)
+            // Home with nothing picked, Reports and Search as they open, and a bill recorded with no page open.
+            assertEquals(name, default, wallet.homeLedgerFor(null))
+            assertEquals(name, ReportFilter(ledgers = setOf(default)), ReportFilter.opening(wallet))
+            assertEquals(name, setOf(default), BillQuery.opening(wallet, pick = null).ledgers)
+            assertEquals(name, default, wallet.newBillLedger(null))
+        }
+        // As the wallet is, Home opens counting what picked [1] counts, and so do Reports.
+        val opens = expected["picked"]!!.jsonArray.map { it.jsonObject }.single { ids(it["ledgers"]) == listOf(defaults.long("asIs")) }
+        assertEquals(figures(opens), figures(s.inLedger(s.homeLedgerFor(null))))
+        val reports = ReportFilter.opening(s)
+        assertEquals(figures(opens), figures(s.bills.filter { reports.matches(it, s) }))
+    }
+
+    @Test
+    fun aLedgerPickedOnHomeLastsWhileItIsInUse() {
+        // All ledgers stays All ledgers, and a ledger in use stays picked.
+        assertEquals(ALL_LEDGERS, s.homeLedgerFor(ALL_LEDGERS))
+        assertEquals(2L, s.homeLedgerFor(2))
+        // Archived or deleted, Home shows the default ledger: the first in use once Main is archived.
+        val tripArchived = s.copy(ledgers = s.ledgers.map { if (it.id == 2L) it.copy(archived = true) else it })
+        assertEquals(1L, tripArchived.homeLedgerFor(2))
+        assertEquals(2L, variant("onceMainIsArchived").homeLedgerFor(1))
+        assertEquals(1L, s.copy(ledgers = s.ledgers.filter { it.id != 2L }).homeLedgerFor(2))
+        // No ledger in use at all, as two devices archiving one each at once can leave them: All ledgers.
+        val none = s.copy(ledgers = s.ledgers.map { it.copy(archived = true) })
+        assertEquals(ALL_LEDGERS, none.defaultLedger)
+        assertEquals(ALL_LEDGERS, none.homeLedgerFor(null))
+        assertEquals(emptySet<Long>(), ReportFilter.opening(none).ledgers)
+        assertEquals(ALL_LEDGERS, Snapshot().defaultLedger)
+    }
+
+    @Test
+    fun aNewBillOrRuleStartsInHomesLedgerOrTheDefault() {
+        // A ledger picked on Home, while it is in use.
+        assertEquals(2L, s.newBillLedger(2))
+        // All ledgers, nothing picked, or a pick since archived or deleted: the default ledger.
+        for (pick in listOf(ALL_LEDGERS, null, 3L, 9L)) assertEquals("$pick", 1L, s.newBillLedger(pick))
+        assertEquals(2L, variant("onceTripIsBeforeMain").newBillLedger(null))
+        assertEquals(2L, variant("onceMainIsArchived").newBillLedger(ALL_LEDGERS))
+        // Never 0 while there is a ledger: with every one archived, the first.
+        assertEquals(1L, s.copy(ledgers = s.ledgers.map { it.copy(archived = true) }).newBillLedger(null))
+        assertEquals(0L, Snapshot().newBillLedger(null))
+    }
+
+    @Test
+    fun reportsOpenOnTheDefaultLedgerWithTheBudgetAndNetAssets() {
+        val opening = ReportFilter.opening(s)
+        // As Reports opens: not marked, nothing to Reset, and the budget and net assets shown.
+        assertFalse(opening.active(s))
+        assertTrue(opening.withBudget(s))
+        // Every ledger in use (every chip cleared): marked, but the budget spans exactly those.
+        assertTrue(ReportFilter().active(s))
+        assertTrue(ReportFilter().withBudget(s))
+        // Another ledger, several, an archived one, or any other filter: marked, no budget.
+        for (other in listOf(setOf(2L), setOf(1L, 2L), setOf(3L), setOf(1L, 3L))) {
+            val filter = ReportFilter(ledgers = other)
+            assertTrue("$other", filter.active(s))
+            assertFalse("$other", filter.withBudget(s))
+        }
+        for (filter in listOf(opening.copy(tags = setOf(7)), opening.copy(accounts = setOf(1)), ReportFilter(accounts = setOf(1)))) {
+            assertTrue("$filter", filter.active(s))
+            assertFalse("$filter", filter.withBudget(s))
+        }
+        // The default ledger moved: Reports opens on the new one, and the old one alone is a filter.
+        val tripFirst = variant("onceTripIsBeforeMain")
+        assertFalse(ReportFilter(ledgers = setOf(2)).active(tripFirst))
+        assertTrue(ReportFilter(ledgers = setOf(1)).active(tripFirst))
+        assertFalse(ReportFilter(ledgers = setOf(1)).withBudget(tripFirst))
+    }
+
+    @Test
+    fun searchOpensOnTheLedgerHomeShows() {
+        // Nothing picked on Home (or opened from another tab, where the pick went back): the default ledger.
+        assertEquals(BillQuery(ledgers = setOf(1)), BillQuery.opening(s, pick = null))
+        // A ledger picked on Home: that one.
+        assertEquals(BillQuery(ledgers = setOf(2)), BillQuery.opening(s, pick = 2))
+        // All ledgers on Home: no ledger picked, every ledger in use.
+        assertEquals(BillQuery(), BillQuery.opening(s, pick = ALL_LEDGERS))
+        // A pick since archived: the default ledger, as Home shows.
+        assertEquals(BillQuery(ledgers = setOf(1)), BillQuery.opening(s, pick = 3))
+        // What it finds as it opens: the default ledger's bills only.
+        val search = expected["search"]!!.jsonObject
+        val text = search["query"]!!.jsonPrimitive.content
+        assertEquals(listOf(101L), BillQuery.opening(s, pick = null).copy(text = text).apply(s).map { it.id })
+        assertEquals(emptyList<Long>(), BillQuery.opening(s, pick = 2).copy(text = text).apply(s).map { it.id })
     }
 
     @Test

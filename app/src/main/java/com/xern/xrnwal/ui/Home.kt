@@ -66,10 +66,10 @@ fun HomeScreen() {
     val settings = prefs()
     val ui = LocalAppUi.current
     val nav = LocalNav.current
-    val repo = LocalRepo.current
     val today = LocalDate.now()
     val rules = settings.periodRules
-    val ledgerId = s.activeLedger(settings)
+    // The default ledger, or the one picked for the moment (docs/default-ledger.md).
+    val ledgerId = s.homeLedgerFor(ui.ledgerPick)
     val ledgerBills = remember(s, ledgerId) { s.inLedger(ledgerId) }
     val pages = rememberEndlessPages(ui.homePeriod, Period::shifted)
     val period = pages.current
@@ -111,7 +111,7 @@ fun HomeScreen() {
             IconButton({ nav.navigate("filter") }) { Icon(Icons.Filled.Search, "Search", Modifier.size(28.dp)) }
             IconButton({ nav.navigate("calendar") }) { Icon(Icons.Filled.CalendarMonth, "Calendar", Modifier.size(28.dp)) }
         }
-        EndlessPager(pages, Modifier.fillMaxSize()) { HomePage(it, counted) }
+        EndlessPager(pages, Modifier.fillMaxSize()) { HomePage(it, ledgerId, counted) }
     }
 
     if (pickPeriod) {
@@ -128,7 +128,7 @@ fun HomeScreen() {
             onDismiss = { pickLedger = false },
             onCreate = { pickLedger = false; nav.navigate("ledger/edit") },
         ) { id ->
-            repo.store.update { it.copy(activeLedger = id) }
+            ui.ledgerPick = id
             pickLedger = false
         }
     }
@@ -136,7 +136,7 @@ fun HomeScreen() {
 
 /** One period's page. It works out its own figures, so the pages either side can show theirs while turning. */
 @Composable
-private fun HomePage(period: Period, counted: List<Bill>) {
+private fun HomePage(period: Period, ledgerId: Long, counted: List<Bill>) {
     val s = snap()
     val settings = prefs()
     val nav = LocalNav.current
@@ -153,7 +153,6 @@ private fun HomePage(period: Period, counted: List<Bill>) {
         (byDay.keys + if (today in range) setOf(today) else emptySet()).sortedDescending()
     }
     // Under Today, what recurring rules record in the next week; only on the period holding today.
-    val ledgerId = s.activeLedger(settings)
     val upcoming = remember(s, ledgerId, range, today) {
         if (today in range) s.upcoming(LocalDateTime.now(), ledgerId).takeIf { it.bills.isNotEmpty() } else null
     }
@@ -491,7 +490,8 @@ fun CalendarScreen() {
     // Accounting months, counted as Home counts them: future bills only with Include future bills on.
     val months = rememberEndlessPages(rules.monthOf(today)) { month, steps -> month.plusMonths(steps.toLong()) }
     var selected by remember { mutableStateOf(today) }
-    val ledgerId = s.activeLedger(settings)
+    // Opened over Home, it shows Home's ledger.
+    val ledgerId = s.homeLedgerFor(LocalAppUi.current.ledgerPick)
     val bills = remember(s, ledgerId, settings.includeFuture, today) { s.inLedger(ledgerId).counted(settings.includeFuture, today) }
     val byDay = remember(bills) { bills.groupBy { it.date } }
 
