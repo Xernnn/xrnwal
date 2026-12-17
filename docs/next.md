@@ -135,6 +135,32 @@ over past months uses today's rates.
 - **Net worth over time** values each past month at that month's rates.
 - The phone stops calling the outside service: it asks its own server.
 
+**The editor's rate** (decided while building it; `RateRules.editorRate` on the phone, `editorRate` in
+`web/lib/rates.js`). The rate a bill is saved at is, in this order:
+
+1. a rate typed for this bill in the editor (a tap on its ≈ estimate), while the bill is still in that
+   currency: it stays through a change of day, and goes with a change of currency; *Day's rate* takes
+   it back;
+2. the saved bill's own rate (or what swapping a transfer's accounts left), while it is in its own
+   currency on its own day: opening and saving a bill changes nothing;
+3. the server's rate of the bill's day, for a currency that follows the server (`ratesAuto` on and not
+   in `ratesManual`), once the app has it;
+4. the saved bill's own rate still, or for a new bill or another currency the copy's rate, as before.
+
+So a new bill takes its day's rate, moving a bill to another day takes that day's, moving it back
+restores its own, and a rate the server can't give (no login, a day before its first, a currency kept
+by hand) is never put over a saved bill's own. A lot's bill follows the same rule for the lot's day.
+The edit carries the rate it worked out, so replaying it on a newer copy gives the same.
+
+**Who writes the daily rates.** One device a day: the phone updates on the first open (and in its
+six-hourly background work) of each day it is used, by its own clock; the page updates only when
+nothing has for a whole day (`ratesUpdatedAt` 24 hours old). Both skip it while `ratesAuto` is off.
+The refresh on Exchange Rate updates at once. Neither touches a currency in `ratesManual`. Typing a
+rate on Currencies (or a currency's page) puts its currency in `ratesManual`, unless it is the rate
+the server offered when adding it; turning *Manual* off gives it back and takes today's rate. Without
+a sync login the phone asks nothing, rates stay as typed, and Currencies offers *Sign in* instead of
+*Automatic*.
+
 ## 3. Split bills, and money between you and other people
 
 ### Split bills

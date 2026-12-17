@@ -168,8 +168,9 @@ class HoldingBook(
 }
 
 // One book per wallet read: the snapshot's lists don't change, so the last one is kept for them.
-private class BookKey(val lots: List<Lot>, val valuations: List<Valuation>, val prices: List<Price>, val rates: List<CurrencyRate>, val base: String) {
-    fun same(s: Snapshot) = lots === s.lots && valuations === s.valuations && prices === s.prices && rates === s.rates && base == s.baseCurrency
+// (and the server's rates by day, Snapshot.dayRates, which change as the phone hears more of them).
+private class BookKey(val lots: List<Lot>, val valuations: List<Valuation>, val prices: List<Price>, val rates: List<CurrencyRate>, val base: String, val dayRates: (String, java.time.LocalDate) -> Double?) {
+    fun same(s: Snapshot) = lots === s.lots && valuations === s.valuations && prices === s.prices && rates === s.rates && base == s.baseCurrency && dayRates === s.dayRates
 }
 
 @Volatile private var lastBook: Pair<BookKey, HoldingBook>? = null
@@ -178,7 +179,7 @@ private class BookKey(val lots: List<Lot>, val valuations: List<Valuation>, val 
 fun Snapshot.holdingBook(): HoldingBook {
     lastBook?.let { (key, book) -> if (key.same(this)) return book }
     val book = HoldingBook(lots, valuations, prices) { code, day -> rateOn(code, day) }
-    lastBook = BookKey(lots, valuations, prices, rates, baseCurrency) to book
+    lastBook = BookKey(lots, valuations, prices, rates, baseCurrency, dayRates) to book
     return book
 }
 
@@ -204,9 +205,10 @@ fun Snapshot.lotOfBill(billId: Long): Pair<Holding, Lot>? {
  * The transfer [lot] moves through [accountId], as [holding]'s units come in or go out: out of the
  * account for a purchase, into it for a sale; or null when no money moved (a cost of 0). [before]
  * is the bill it had, whose id, ledger, rate and time of day it keeps. [atMillis] is when a new one
- * is dated, on the lot's day.
+ * is dated, on the lot's day. [rate], when given, is the bill's rate instead: the lot day's, as the
+ * lot's page works it out (Rates.billRate).
  */
-fun Snapshot.lotBill(lot: Lot, holding: Holding, accountId: Long, ledgerId: Long, atMillis: Long, before: Bill? = null): Bill? {
+fun Snapshot.lotBill(lot: Lot, holding: Holding, accountId: Long, ledgerId: Long, atMillis: Long, before: Bill? = null, rate: Double? = null): Bill? {
     if (lot.cents == 0L) return null
     val sale = lot.unitCount.signum() < 0
     val currency = holding.currency
@@ -218,7 +220,7 @@ fun Snapshot.lotBill(lot: Lot, holding: Holding, accountId: Long, ledgerId: Long
         toAccountId = if (sale) accountId else null,
         amountCents = Math.abs(lot.cents),
         currency = currency,
-        rate = before?.takeIf { it.currency == currency }?.rate ?: rate(currency),
+        rate = rate ?: before?.takeIf { it.currency == currency }?.rate ?: rate(currency),
         note = lotNote(lot, holding),
         atMillis = atMillis,
         inBudget = before?.inBudget ?: true,

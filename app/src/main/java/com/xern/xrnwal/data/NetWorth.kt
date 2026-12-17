@@ -30,10 +30,12 @@ data class Worth(val byKind: List<Long>, val assets: Long, val debts: Long) {
 }
 
 /**
- * A currency's rate to the base on [day]. Every holding's figure asks here, so a rate kept per day can
- * come in this one place; until then it is today's ([Snapshot.rate]).
+ * A currency's rate to the base on [day]. Every holding's figure asks here: the server's rate of that
+ * day for a currency that follows it, once the phone has heard it ([Snapshot.dayRates], data/Rates.kt),
+ * else the copy's, today's ([Snapshot.rate]).
  */
-fun Snapshot.rateOn(code: String, day: LocalDate): Double = rate(code)
+fun Snapshot.rateOn(code: String, day: LocalDate): Double =
+    if (code == baseCurrency) 1.0 else dayRates(code, day) ?: rate(code)
 
 /**
  * Net worth at the end of [day]: [Snapshot.netAssets] (the accounts and, once they count, the people)

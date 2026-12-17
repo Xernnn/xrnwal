@@ -210,7 +210,10 @@ function doEdit(out, edit, now) {
       if (Object.hasOwn(raw, 'taxId')) row.taxId = null
       else delete row.taxId
     }
-    if ('currency' in c && c.currency !== before.currency) row.rate = wallet.rate(c.currency)
+    // The rate the editor worked out (its day's, or one typed: lib/rates.js's editorRate), else
+    // today's for a new currency, as the phone's draft() values it.
+    if (typeof c.rate === 'number' && Number.isFinite(c.rate) && c.rate > 0) row.rate = c.rate
+    else if ('currency' in c && c.currency !== before.currency) row.rate = wallet.rate(c.currency)
     if (c.when) {
       row.atMillis = browserMillis(c.when.day, c.when.minutes)
       row.offsetSeconds = browserOffset(row.atMillis)

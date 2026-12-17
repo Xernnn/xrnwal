@@ -667,9 +667,14 @@ fun LotEditScreen(holdingId: Long, lotId: Long, startSale: Boolean) {
                 val atMillis = if (before != null && before.date == day) before.atMillis
                 else BillCsv.millisOf(day.atTime(before?.dateTime?.toLocalTime() ?: LocalTime.now()))
                 val ledgerId = s.activeLedger(settings).takeIf { it != ALL_LEDGERS } ?: s.ledgers.firstOrNull()?.id ?: 0
-                val bill = accountId?.let { s.lotBill(lot, holding, it, ledgerId, atMillis, before) }
                 saving = true
                 scope.launch {
+                    // Its bill at the lot day's rate, as a bill's editor gives it (data/Rates.kt billRate).
+                    val rate = if (accountId == null || holding.currency == s.baseCurrency) null else {
+                        repo.rates.ensureDay(day, listOf(holding.currency), s.rates.map { it.code })
+                        repo.rates.billRate(holding.currency, day, s::rate, basis = before)
+                    }
+                    val bill = accountId?.let { s.lotBill(lot, holding, it, ledgerId, atMillis, before, rate) }
                     repo.saveLot(lot, bill)
                     nav.leavePage()
                 }

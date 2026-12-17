@@ -137,6 +137,11 @@ export function editCases(today) {
     ['holding.reorder', { kind: 'holding.reorder', ids: [holding('Car'), holding('Index fund')] }],
     ['holding.delete', { kind: 'holding.delete', id: holding('Index fund') }],
     ['lot.save', { kind: 'lot.save', holdingId: holding('Index fund'), sale: false, epochDay: today - 1, units: '2.5', cents: 25000, accountId: 2, at: noon }],
+    // Each day's exchange rates (lib/edits/rates.js): the update leaves VND, kept by hand, as it is.
+    ['rates.update', { kind: 'rates.update', rates: { USD: 1.49, VND: 0.00007 }, at: noon }],
+    ['rate.typed', { kind: 'rate.typed', code: 'USD', rate: 1.6 }],
+    ['rate.auto', { kind: 'rate.auto', code: 'VND', rate: 0.000061 }],
+    ['a bill at its own rate', { kind: 'update', id: bill('Pho').id, changed: { rate: 0.0000601 } }],
     ['lot.delete', { kind: 'lot.delete', id: doc.lots[0].id }],
     ['valuation.save', { kind: 'valuation.save', holdingId: holding('Car'), epochDay: today, valueCents: 1500000 }],
     ['valuation.delete', { kind: 'valuation.delete', holdingId: holding('Car'), epochDay: doc.valuations.find(v => v.holdingId === holding('Car')).epochDay }]

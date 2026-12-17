@@ -36,6 +36,8 @@ import java.util.concurrent.TimeUnit
 class RecurringWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val repo = (applicationContext as WalletApp).repository
+        // Today's exchange rates from the phone's own server, once a day (Repository.updateRates).
+        repo.updateRates()
         repo.runRecurring()
         repo.expireDrafts()
         // A yearly subscription comes due as the days pass, with nothing in the wallet changing.

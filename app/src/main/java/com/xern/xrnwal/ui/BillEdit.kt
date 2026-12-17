@@ -113,6 +113,7 @@ import com.xern.xrnwal.data.newBillLedger
 import com.xern.xrnwal.data.fill
 import com.xern.xrnwal.data.baseEstimate
 import com.xern.xrnwal.data.knownRate
+import com.xern.xrnwal.data.TypedRate
 import com.xern.xrnwal.data.templateLabel
 import com.xern.xrnwal.data.timesOn
 import com.xern.xrnwal.data.LastEntry
@@ -266,6 +267,11 @@ fun BillEditScreen(id: Long, date: Long, initialType: Int, template: Long = 0, d
     var pickedTax by remember { mutableStateOf(existing?.taxId) }
     // The bill as stored, or as a swap of its accounts left it: saving keeps its rate and fixed amount where they still fit.
     var basis by remember { mutableStateOf(existing) }
+    // The day [basis] was on, whose own rate holds only there, and a rate typed for this bill (data/Rates.kt editorRate).
+    var basisDay by remember { mutableStateOf(existing?.date) }
+    var typedRate by remember { mutableStateOf<TypedRate?>(null) }
+    // Moves on as the server's rates come, so the rate and its estimate are worked out again.
+    val rateVersion by repo.rates.version.collectAsState()
     val undo = LocalBillUndo.current
     val budgetTick = rememberTick()
 
@@ -284,6 +290,11 @@ fun BillEditScreen(id: Long, date: Long, initialType: Int, template: Long = 0, d
     }
 
     var dialog by remember { mutableStateOf<String?>(null) }
+
+    // A bill in another currency asks the server for its day's rates when the phone hasn't heard them.
+    LaunchedEffect(currency, at.toLocalDate()) {
+        if (currency != settings.baseCurrency) repo.rates.ensureDay(at.toLocalDate(), listOf(currency), s.rates.map { it.code })
+    }
 
     /** Fills the page from [t], as [fill] checks it against the wallet; the date and photo stay the page's. */
     fun use(t: BillTemplate) {
@@ -345,6 +356,12 @@ fun BillEditScreen(id: Long, date: Long, initialType: Int, template: Long = 0, d
     // The page closes only after the write, so a second tap can arrive first and record the bill twice.
     var saving by remember { mutableStateOf(false) }
 
+    /**
+     * The rate the bill is saved at (docs/next.md part 2, "The editor's rate"): one typed for it, its
+     * own while in its currency on its own day, else its day's from the server, else its own or the copy's.
+     */
+    fun billRate(): Double = repo.rates.billRate(currency, at.toLocalDate(), s::rate, typedRate, basis, basisDay)
+
     /** The page as a bill of [type], valued as it will be saved. */
     fun draft(type: Int, cents: Long): Bill = Bill(
         id = existing?.id ?: 0,
@@ -355,7 +372,7 @@ fun BillEditScreen(id: Long, date: Long, initialType: Int, template: Long = 0, d
         toAccountId = if (type == BillType.TRANSFER) toAccountId else null,
         amountCents = cents,
         currency = currency,
-        rate = basis?.takeIf { it.currency == currency }?.rate ?: s.rate(currency),
+        rate = billRate(),
         feeCents = if (type == BillType.TRANSFER) feeCents else 0,
         note = note.trim(),
         photo = photo,
@@ -494,6 +511,7 @@ fun BillEditScreen(id: Long, date: Long, initialType: Int, template: Long = 0, d
                             feeCents = turned.feeCents
                         }
                         basis = turned
+                        basisDay = at.toLocalDate()
                     },
                 )
             } else {
@@ -674,12 +692,17 @@ fun BillEditScreen(id: Long, date: Long, initialType: Int, template: Long = 0, d
                     Column(horizontalAlignment = Alignment.End) {
                         AmountText(amount, settings.moneyFormat)
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            // What a foreign amount comes to in the base, at the rate the bill will be saved at.
-                            val rate = basis?.takeIf { it.currency == currency }?.rate ?: s.knownRate(currency)
+                            // What a foreign amount comes to in the base, at the rate the bill will be saved at;
+                            // a tap shows that rate, to type another.
+                            val own = typedRate?.currency == currency || basis?.currency == currency
+                            val rate = if (rateVersion >= 0 && (own || s.knownRate(currency) != null)) billRate() else null
                             baseEstimate(amount, currency, settings.baseCurrency, rate)?.let {
                                 Text(
                                     "≈ ${f.money(it)}",
-                                    Modifier.padding(end = 8.dp),
+                                    Modifier
+                                        .padding(end = 8.dp)
+                                        .clickable { dialog = "rate" }
+                                        .semantics { contentDescription = "Rate" },
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     fontSize = 13.sp,
                                     maxLines = 1,
@@ -786,6 +809,24 @@ fun BillEditScreen(id: Long, date: Long, initialType: Int, template: Long = 0, d
         }
         "currency" -> CurrencyDialog(onDismiss = { dialog = null }) {
             currency = it
+            dialog = null
+        }
+        // The bill's own rate, typed: kept through a change of day, gone with a change of currency.
+        "rate" -> InputDialog(
+            "1 $currency in ${settings.baseCurrency}",
+            rateInput(billRate()),
+            numeric = true,
+            below = if (typedRate?.currency == currency) {
+                {
+                    TextButton({
+                        typedRate = null
+                        dialog = null
+                    }, Modifier.fillMaxWidth()) { Text("Day's rate") }
+                }
+            } else null,
+            onDismiss = { dialog = null },
+        ) { text ->
+            parseRate(text)?.let { if (it != billRate()) typedRate = TypedRate(currency, it) }
             dialog = null
         }
         "date" -> DateTimeDialog(

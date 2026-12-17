@@ -15,7 +15,6 @@ import com.xern.xrnwal.data.Budget
 import com.xern.xrnwal.data.Category
 import com.xern.xrnwal.data.CurrencyRate
 import com.xern.xrnwal.data.Ledger
-import com.xern.xrnwal.data.MarketRates
 import com.xern.xrnwal.data.PhotoFiles
 import com.xern.xrnwal.data.Rebased
 import com.xern.xrnwal.data.Recurring
@@ -993,21 +992,6 @@ class DomainTest {
             assertEquals(table, "INTEGER", column["affinity"]!!.jsonPrimitive.content)
             assertEquals(table, "false", column["notNull"]?.jsonPrimitive?.content ?: "false")
         }
-    }
-
-    @Test
-    fun aRefreshedRateThatIsNotAPositiveNumberIsLeftOut() {
-        // As open.er-api.com answers: how much of each currency one Australian dollar buys.
-        val body = """{"result":"success","base_code":"AUD","rates":{"AUD":1,"USD":0.65,"VND":16500,""" +
-            """"ZERO":0,"BELOW":-2,"TINY":1e-320,"HUGE":1e400}}"""
-        val rates = MarketRates.parse(body) ?: emptyMap()
-        assertEquals(setOf("AUD", "USD", "VND"), rates.keys)
-        assertEquals(1.0 / 16500, rates["VND"] ?: 0.0, 1e-15)
-        assertEquals(1.0, rates["AUD"] ?: 0.0, 0.0)
-        // One rate written as text loses only itself, not the whole refresh.
-        assertEquals(setOf("USD"), MarketRates.parse("""{"rates":{"USD":0.65,"VND":"16500"}}""")?.keys)
-        assertNull(MarketRates.parse("""{"result":"error","error-type":"unsupported-code"}"""))
-        assertNull(MarketRates.parse("""{"rates":{"ZERO":0}}"""))
     }
 
     @Test
