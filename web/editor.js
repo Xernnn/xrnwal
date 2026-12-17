@@ -725,6 +725,7 @@ function categoryPick() {
   const tops = topCategories(form.type)
   const chosenTop = w.topCategory(form.categoryId)?.id ?? null
   const stop = tops.some(c => c.id === chosenTop) ? chosenTop : tops[0]?.id
+  const size = matchMedia('(max-width: 900px)').matches ? 48 : 56
   const grid = h('div', { class: 'category-grid', role: 'radiogroup', 'aria-label': 'Category',
     on: { keydown: ev => {
       const tiles = [...grid.querySelectorAll('.category[data-category]')]
@@ -739,9 +740,9 @@ function categoryPick() {
     } } },
   tops.map(c => h('button', { class: `category${c.id === chosenTop ? ' on' : ''}${c.id === e.bounce ? ' pop' : ''}`, type: 'button', role: 'radio', 'aria-checked': String(c.id === chosenTop), tabindex: c.id === stop ? '0' : '-1',
     'data-category': String(c.id), 'data-focus': `ed-cat-${c.id}`, on: { click: () => pickCategory(c.id, `ed-cat-${c.id}`) } },
-  bubble(c.icon, 54), h('span', { class: 'category-name', text: c.name }))),
+  bubble(c.icon, size), h('span', { class: 'category-name', text: c.name }))),
   form.type === INCOME ? h('button', { class: 'category edit-tile', type: 'button', 'data-focus': 'ed-cat-edit', on: { click: () => leaveFor('#/categories') } },
-    h('span', { class: 'bubble edit-bubble' }, icon('edit')), h('span', { class: 'category-name', text: 'Edit' })) : null)
+    h('span', { class: 'bubble edit-bubble', style: { width: `${size}px`, height: `${size}px` } }, icon('edit')), h('span', { class: 'category-name', text: 'Edit' })) : null)
   e.bounce = null
   const parent = w.topCategory(form.categoryId)
   const subs = parent ? w.categories.filter(c => c.parentId === parent.id && c.active) : []
@@ -833,8 +834,10 @@ function suggestions() {
   const e = S.editor
   const w = S.wallet
   const form = e.form
-  const notes = w.settings.noteSuggestions && form.type !== TRANSFER ? noteSuggestions(w, form.categoryId, form.note) : []
-  return h('div', { class: 'note-picks', role: 'group', 'aria-label': 'Notes', 'data-part': 'notes', hidden: !notes.length },
+  const on = !!w.settings.noteSuggestions
+  const notes = on && form.type !== TRANSFER ? noteSuggestions(w, form.categoryId, form.note) : []
+  // While they are on, their row keeps its room, so the page doesn't move as a note is typed.
+  return h('div', { class: `note-picks${notes.length ? '' : ' none'}`, role: 'group', 'aria-label': 'Notes', 'data-part': 'notes', hidden: !on },
     notes.map(n => h('button', { class: 'note-pick', type: 'button', text: n, title: n, on: { click: () => { form.note = n; draw({ focus: 'ed-note' }) } } })))
 }
 
@@ -897,16 +900,29 @@ function when() {
     draw({ focus: field === hour ? 'ed-hour' : 'ed-minute', select: true })
   }
   for (const field of [hour, minute]) {
-    field.addEventListener('focus', () => field.select())
+    // A click into a field selects all of it, so what is typed replaces it.
+    let fresh = false
+    field.addEventListener('focus', () => { fresh = true; field.select() })
+    field.addEventListener('mouseup', ev => { if (fresh) ev.preventDefault(); fresh = false })
     field.addEventListener('input', () => {
+      fresh = false
       field.value = field.value.replace(/\D/g, '')
       typed()
-      if (field === hour && field.value.length === 2) minute.focus()
+      // On to the minutes once the hour can't take another digit: "12", or "7".
+      if (field === hour && (field.value.length === 2 || Number(field.value) > (h24 ? 2 : 1))) minute.focus()
     })
     field.addEventListener('keydown', ev => {
       if (ev.key === 'ArrowUp' || ev.key === 'ArrowDown') {
         ev.preventDefault()
         step(field, ev.key === 'ArrowUp' ? 1 : -1)
+      } else if (!h24 && /^[ap]$/i.test(ev.key) && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
+        // a or p sets the half of the day.
+        ev.preventDefault()
+        const after = /^p$/i.test(ev.key)
+        if (after !== e.at.minutes >= 720) {
+          setTime((e.at.minutes + 720) % 1440)
+          draw({ focus: field.dataset.focus, select: true })
+        }
       }
     })
     field.addEventListener('blur', () => {
@@ -990,11 +1006,10 @@ function draw({ focus = null, select = false } = {}) {
   const scrolls = veil ? [...veil.querySelectorAll('[data-scroll]')].map(el => [el.dataset.scroll, el.scrollTop, el.scrollLeft]) : []
   const transfer = e.form.type === TRANSFER
 
-  const sheetEl = h('div', { class: `editor${e.busy ? ' busy' : ''}${transfer ? ' is-transfer' : ''}`, role: 'dialog', 'aria-modal': 'true', 'aria-label': e.existing ? 'Edit bill' : 'Add bill', tabindex: '-1' },
+  const sheetEl = h('div', { class: `editor${e.busy ? ' busy' : ''}${transfer ? ' is-transfer' : ''}${pointerMode ? ' pointer' : ''}`, role: 'dialog', 'aria-modal': 'true', 'aria-label': e.existing ? 'Edit bill' : 'Add bill', tabindex: '-1' },
     head(),
-    templateRow(),
     h('div', { class: 'editor-body' },
-      h('div', { class: 'editor-pick', 'data-scroll': 'pick' }, transfer ? transferPick() : categoryPick()),
+      h('div', { class: 'editor-pick', 'data-scroll': 'pick' }, templateRow(), transfer ? transferPick() : categoryPick()),
       h('div', { class: 'editor-entry' }, chips(), suggestions(), h('div', { class: 'entry-surface' }, amountBox(), when(), keypad()))))
 
   if (!veil) {
@@ -1002,6 +1017,7 @@ function draw({ focus = null, select = false } = {}) {
     veil = h('div', {
       class: 'editor-veil',
       on: {
+        pointerdown: () => setPointer(true),
         mousedown: ev => { if (ev.target === veil) closeEditor() },
         dragenter: ev => { if ([...(ev.dataTransfer?.types ?? [])].includes('Files')) { depth++; veil.classList.add('dropping') } },
         dragleave: () => { if (--depth <= 0) { depth = 0; veil.classList.remove('dropping') } },
@@ -1073,6 +1089,17 @@ function drawAmount() {
 // ---- keys -------------------------------------------------------------------------------------
 
 const KEY_OPS = { '*': '×', x: '×', X: '×', '/': '÷', '+': '+', '-': '-' }
+const NAVIGATION_KEYS = new Set(['Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End'])
+
+/**
+ * Whether the mouse moved the editor last: then the control a redraw puts the keyboard back on shows
+ * no focus ring, which only Tab and the arrows bring back.
+ */
+let pointerMode = false
+function setPointer(on) {
+  pointerMode = on
+  document.querySelector('.editor')?.classList.toggle('pointer', on)
+}
 
 /**
  * The editor's keys: Escape closes, Enter saves (Ctrl+Enter saves and starts the next bill), Alt+1/2/3
@@ -1082,6 +1109,7 @@ const KEY_OPS = { '*': '×', x: '×', X: '×', '/': '÷', '+': '+', '-': '-' }
 function editorKey(ev) {
   const e = S.editor
   if (!e) return false
+  if (NAVIGATION_KEYS.has(ev.key)) setPointer(false)
   if (ev.key === 'Escape') {
     ev.preventDefault()
     closeEditor()
