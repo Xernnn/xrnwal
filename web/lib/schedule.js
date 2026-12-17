@@ -120,7 +120,8 @@ const before = (a, b) => a.day < b.day || (a.day === b.day && a.minutes < b.minu
 
 /**
  * When the steps due by [now] ({day, minutes}) and not yet recorded fall, as [{day, minutes}]. None
- * while its ledger or an account it names is gone (Recurring.due).
+ * while its ledger or an account it names is gone (Recurring.due). [ledgers] are those rules record
+ * into: the ledgers in use ([recordingRules]).
  */
 export function due(row, now, ledgers, accounts) {
   if (!ledgers.has(row.ledgerId) || accountGone(row, accounts)) return []
@@ -137,6 +138,12 @@ export function due(row, now, ledgers, accounts) {
   }
   return out
 }
+
+/**
+ * The rules that record bills: those of the ledgers in use. An archived ledger's rules record none
+ * (docs/archived.md), here or when one is saved with dates gone by (lib/planning.js's pastDates).
+ */
+export const recordingRules = wallet => wallet.recurring.filter(r => wallet.ledgerInUse(r.ledgerId))
 
 /** The dates of steps [from] up to, not including, [until]. */
 export const datesOf = (row, from, until) => Array.from({ length: Math.max(until - from, 0) }, (_, i) => occurrence(repeatOf(row), row.startEpochDay, from + i))
@@ -191,12 +198,13 @@ const MAX_STEPS = 2000
 
 /**
  * The bills recurring rules will record after [now] ({day, minutes}) up to the end of the [days]th
- * day from it, soonest first, in [ledgerId] (or every ledger), with their expense and income totals
- * in the base at today's rates (data/Upcoming.kt). Each is {rule, day, minutes, baseCents}.
+ * day from it, soonest first, in [ledgerId] (or every ledger in use), with their expense and income
+ * totals in the base at today's rates (data/Upcoming.kt). Each is {rule, day, minutes, baseCents}.
+ * An archived ledger's rules record nothing, so none of theirs come.
  */
 export function upcoming(wallet, now, ledgerId, days = 7) {
   const last = now.day + days
-  const ledgers = new Set(wallet.ledgerById.keys())
+  const ledgers = new Set(wallet.ledgersInUse.map(l => l.id))
   const accounts = new Set(wallet.accountById.keys())
   const found = []
   for (const row of wallet.recurring) {

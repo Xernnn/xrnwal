@@ -35,10 +35,12 @@ export function liveFilter(f, wallet) {
 
 /**
  * What Reports counts: the bills the filter lets through, future ones only with Include future bills
- * on (Snapshot.counted), as ReportsScreen works them out once for every card.
+ * on (Snapshot.counted), as ReportsScreen works them out once for every card. With no ledger picked,
+ * the ledgers in use; picked, exactly those, archived or not (docs/archived.md).
  */
 export function reportBills(wallet, filter, today) {
-  const picked = filterActive(filter) ? wallet.bills.filter(b => matchesFilter(b, filter, wallet)) : wallet.bills
+  const pool = filter?.ledgers?.length ? wallet.bills : wallet.billsInUse
+  const picked = filterActive(filter) ? pool.filter(b => matchesFilter(b, filter, wallet)) : pool
   return wallet.counted(picked, today)
 }
 

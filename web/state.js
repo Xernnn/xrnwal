@@ -219,11 +219,14 @@ export const arrows = settings => ({ expense: settings.arrowsReversed ? '↓' : 
 
 export const ledgerCover = ledger => (ledger ? LEDGER_COVERS[ledger.cover] ?? LEDGER_COVERS[0] : '📚')
 
-/** The ledger Home shows: the one picked on this page, else the one the phone last showed. */
+/**
+ * The ledger Home shows: the one picked on this page, else the one the phone last showed. One archived
+ * since is All ledgers, as one deleted is (docs/archived.md).
+ */
 export function shownLedger() {
   const w = S.wallet
   const picked = S.ui.home?.ledger ?? null
-  if (picked !== null && (picked === ALL_LEDGERS || w.ledgerById.has(picked))) return picked
+  if (picked !== null && (picked === ALL_LEDGERS || w.ledgerInUse(picked))) return picked
   return w.homeLedger()
 }
 

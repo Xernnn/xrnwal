@@ -15,7 +15,7 @@ import { billDay, billMinutes, billOf, TRANSFER } from './wallet.js'
  *
  * {categoryId}: one of the bill's own type (a transfer has none; a split bill keeps its parts).
  * {accountId}: an open account of your own, and for a transfer not the one it goes to.
- * {ledgerId}: one that exists. {taxId}: a label that exists, or null; not on a transfer.
+ * {ledgerId}: one in use (docs/archived.md): a bill moves out of an archived ledger, never into one. {taxId}: a label that exists, or null; not on a transfer.
  * {inBudget}: not on a transfer, which has no such choice. {addTags, removeTags}: any bill.
  * {shiftDays}: not past today, or past the bill's own day when that is later (the date picker's
  * latest). {delete}: any bill.
@@ -32,7 +32,7 @@ export function cannot(w, extras, bill, change, today) {
     if (!a || a.archived || a.kind === PERSON) return 'account'
     if (transfer && bill.toAccountId === a.id) return 'same'
   }
-  if ('ledgerId' in change && !w.ledgerById.has(change.ledgerId)) return 'ledger'
+  if ('ledgerId' in change && !w.ledgerInUse(change.ledgerId)) return 'ledger'
   if ('taxId' in change && (transfer || (change.taxId !== null && !extras.taxById.has(change.taxId)))) return 'tax'
   if ('inBudget' in change && transfer) return 'budget'
   if (change.shiftDays) {
@@ -168,12 +168,12 @@ export const pairKey = (a, b) => (a < b ? `${a}-${b}` : `${b}-${a}`)
 /**
  * Bills that look entered twice: the same type, account (and, for a transfer, the same account it
  * goes to), currency and amount, within a day of each other, and not both recorded by the same
- * recurring rule. [dismissed] holds the pairs marked "Not duplicates" (pairKey). Newest first:
+ * recurring rule, among the ledgers in use. [dismissed] holds the pairs marked "Not duplicates" (pairKey). Newest first:
  * [{a, b}], [a] the later.
  */
 export function duplicatePairs(w, dismissed = new Set()) {
   const groups = new Map()
-  for (const b of w.bills) {
+  for (const b of w.billsInUse) {
     const key = [b.type, b.accountId, b.type === TRANSFER ? b.toAccountId : '', b.currency, b.amountCents].join('|')
     if (!groups.has(key)) groups.set(key, [])
     groups.get(key).push(b)

@@ -6,12 +6,13 @@
 // others where they were, as ReorderGrid's onMove saves only the group dragged in.
 
 import { addProblems, EditProblem, freshId, nameOf, putSettings, registerEdit, remove, removeWhere, reorder, rowOf, rows, safeCents, settingsOf } from '../edits.js'
-import { canDeleteLedger, categoryInUse, changeCurrency, correction } from '../manage.js'
+import { canArchiveLedger, canDeleteLedger, categoryInUse, changeCurrency, correction } from '../manage.js'
 import { browserOffset } from '../periods.js'
 import { ALL_LEDGERS, CREDIT, EXPENSE, INCOME, SAVINGS } from '../wallet.js'
 
 addProblems({
   lastLedger: "The last ledger can't be deleted",
+  lastLedgerArchived: "The last ledger can't be archived",
   categoryInUse: 'Bills or recurring items use this category',
   balance: 'Please enter an amount',
   kind: "That can't be saved here",
@@ -136,14 +137,28 @@ registerEdit('adjustment.delete', (doc, edit) => {
 
 // ---- ledgers (LedgerEditScreen, Repository.deleteLedger) ----
 
-/** {kind: 'ledger.save', id?, name, cover, currency}: a ledger made (last) or changed. */
+/** {kind: 'ledger.save', id?, name, cover, currency}: a ledger made (last, in use) or changed. */
 registerEdit('ledger.save', (doc, edit, ctx) => {
   const name = nameOf(edit.name)
   const cover = Number.isInteger(edit.cover) && edit.cover >= 0 && edit.cover <= 5 ? edit.cover : 0
   const currency = String(edit.currency || ctx.wallet().base)
   const ledgers = rows(doc, 'ledgers')
-  if (edit.id === undefined || edit.id === null) return add(doc, 'ledgers', { id: 0, name, cover, currency, sort: ledgers.length })
+  if (edit.id === undefined || edit.id === null) return add(doc, 'ledgers', { id: 0, name, cover, currency, sort: ledgers.length, archived: false })
   return Object.assign(rowOf(ledgers, edit.id), { name, cover, currency }).id
+})
+
+/**
+ * {kind: 'ledger.archive', id, archived}: Archive and Unarchive on a ledger's page and menu
+ * (docs/archived.md). Its bills and rules stay, counted only on its own page. The last ledger in use
+ * can't be archived. An archived ledger makes the copy version 5 (lib/doc.js's usesVersion5).
+ */
+registerEdit('ledger.archive', (doc, edit, ctx) => {
+  const row = rowOf(rows(doc, 'ledgers'), edit.id)
+  const archived = edit.archived === true
+  if (archived === (row.archived === true)) return row.id
+  if (archived && !canArchiveLedger(ctx.wallet(), row.id)) throw new EditProblem('lastLedgerArchived')
+  row.archived = archived
+  return row.id
 })
 
 /**

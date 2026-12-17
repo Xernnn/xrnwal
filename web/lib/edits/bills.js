@@ -12,14 +12,16 @@ addProblems({ templateKept: 'Already a template' })
 
 /**
  * Add again today (Snapshot.againToday): the bill [id] copied to now, at today's rate, with its tags,
- * photo, parts and shares, recorded by no rule. {kind: 'bill.again', id, at}
+ * photo, parts and shares, recorded by no rule. {kind: 'bill.again', id, at}. A new bill never starts
+ * in an archived ledger (docs/archived.md): one again from there goes in the ledger a new bill takes.
  */
 registerEdit('bill.again', (doc, edit, ctx) => {
   const wallet = ctx.wallet()
   const bill = billOf(rowOf(rows(doc, 'bills'), edit.id))
   const at = edit.at ?? ctx.now
   const rate = bill.currency === wallet.base ? 1 : wallet.rateByCode.get(bill.currency) ?? bill.rate
-  const id = addBill(doc, wallet, { ...bill, atMillis: at, offsetSeconds: browserOffset(at), recurringId: null, rate }, wallet.tagIdsOf(bill.id), { check: false })
+  const ledgerId = wallet.archivedIds.has(bill.ledgerId) ? wallet.newBillLedger(wallet.homeLedger()) : bill.ledgerId
+  const id = addBill(doc, wallet, { ...bill, ledgerId, atMillis: at, offsetSeconds: browserOffset(at), recurringId: null, rate }, wallet.tagIdsOf(bill.id), { check: false })
   const parts = wallet.partsOf(bill.id)
   const shares = wallet.sharesOf(bill.id)
   if (parts.length || shares.length) putSplits(doc, rowOf(rows(doc, 'bills'), id), { parts, shares })

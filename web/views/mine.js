@@ -28,8 +28,9 @@ export const TILES = {
 function mineView() {
   const w = S.wallet
   const s = w.settings
-  const t = totals(w.bills)
-  const records = w.bills.filter(b => b.type !== TRANSFER).length
+  // The ledgers in use: an archived ledger's bills count only on its own page (docs/archived.md).
+  const t = totals(w.billsInUse)
+  const records = w.billsInUse.filter(b => b.type !== TRANSFER).length
   const a = arrows(s)
   const nickname = s.nickname ?? 'Me'
   const avatar = s.avatar ?? '🦊'

@@ -30,7 +30,7 @@ function labelMenu(t) {
   ]
 }
 
-const labelBills = id => S.wallet.bills.filter(b => b.taxId === id).length
+const labelBills = id => S.wallet.billsInUse.filter(b => b.taxId === id).length
 
 function labelsView() {
   const w = S.wallet

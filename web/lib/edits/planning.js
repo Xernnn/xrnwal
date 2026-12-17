@@ -176,9 +176,12 @@ registerEdit('recurring.save', (doc, edit, ctx) => {
   if (problem === 'Choose two different accounts') throw new EditProblem('same')
   if (problem) throw new EditProblem('accounts')
   safeCents(r.amountCents)
-  if (!rows(doc, 'ledgers').some(l => l.id === r.ledgerId)) throw new EditProblem('ledger')
+  const ledger = rows(doc, 'ledgers').find(l => l.id === r.ledgerId)
+  if (!ledger) throw new EditProblem('ledger')
   const list = rows(doc, 'recurring')
   const before = edit.id === undefined || edit.id === null ? null : rowOf(list, edit.id)
+  // A rule stays in an archived ledger, where it records nothing, but none is made or moved into one.
+  if (ledger.archived === true && before?.ledgerId !== r.ledgerId) throw new EditProblem('ledger')
   // A category deleted since may stay on the rule that has it, as the phone keeps it; never a new one.
   const kept = before !== null && before.categoryId === r.categoryId
   if (!transfer && !kept && !rows(doc, 'categories').some(c => c.id === r.categoryId)) throw new EditProblem('rule.category')

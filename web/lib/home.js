@@ -115,12 +115,12 @@ const seen = new WeakMap()
 
 /**
  * Whether any bill falls in [period], for the picker's faint months (PeriodDialog: the months of
- * every bill, whatever the ledger) and, better than the phone, its faint years. Weeks are never faint.
+ * every bill, whatever the ledger in use) and, better than the phone, its faint years. Weeks are never faint.
  */
 export function hasBills(w, period) {
   let months = seen.get(w)
   if (!months) {
-    months = new Set(w.bills.map(b => monthOf(billDay(b), w.rules)))
+    months = new Set(w.billsInUse.map(b => monthOf(billDay(b), w.rules)))
     seen.set(w, months)
   }
   if (period.kind === 'month') return months.has(period.ym)
@@ -131,7 +131,7 @@ export function hasBills(w, period) {
   // A financial year (tax-subs) goes by the calendar: any bill on its days.
   if (period.kind === 'fy') {
     const r = periodRange(period, w.rules)
-    return w.bills.some(b => billDay(b) >= r.start && billDay(b) <= r.end)
+    return w.billsInUse.some(b => billDay(b) >= r.start && billDay(b) <= r.end)
   }
   return true
 }

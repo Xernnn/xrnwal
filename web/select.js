@@ -178,8 +178,9 @@ async function chooseAccount() {
   if (id !== undefined) apply({ accountId: id })
 }
 
+/** The ledgers in use: bills move out of an archived ledger, never into one (docs/archived.md). */
 async function chooseLedger() {
-  const options = S.wallet.ledgers.map(l => ({ value: l.id, label: l.name, icon: coverBubble(l, 34) }))
+  const options = S.wallet.ledgersInUse.map(l => ({ value: l.id, label: l.name, icon: coverBubble(l, 34) }))
   const id = await chooseDialog({ title: 'Ledger', options })
   if (id !== undefined) apply({ ledgerId: id })
 }

@@ -61,6 +61,7 @@ a.bill-row:hover { background: var(--hover); }
 .filter-section-title { font-size: 13px; font-weight: 600; color: var(--muted); }
 .clear-section { width: 28px; height: 28px; border-radius: 9px; color: var(--muted); }
 .filter-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.filter-subtitle { margin: 12px 0 8px; font-size: 12.5px; font-weight: 600; color: var(--muted); }
 .filter-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-height: 30px; padding: 4px 12px; border: 0; border-radius: 999px; background: var(--variant); color: var(--text); font-size: 13px; }
 .filter-chip:hover { box-shadow: inset 0 0 0 1px var(--outline); }
 .filter-chip.on { background: var(--accent); color: var(--on-accent); font-weight: 600; }

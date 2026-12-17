@@ -174,14 +174,14 @@ const OFFSETS = 18 * 3600
 /**
  * What stops the page from going back to the copy [doc], or null: the server's rule (a document with a
  * list of bills) and what the phone's BackupReader refuses, as it would fail on them once it took the
- * copy: a newer app's format (past version 4), settings it can't read or out of range, a reminder at
+ * copy: a newer app's format (past version 5), settings it can't read or out of range, a reminder at
  * no minute of the day, a shop of no type, a rate that isn't a positive number, an offset no zone has,
  * and version 4's rows it couldn't work with (Holding.problem, Lot.problem, Valuation.problem,
  * Price.problem, Subscription.problem).
  */
 export function copyProblem(doc) {
   if (!doc || typeof doc !== 'object' || Array.isArray(doc) || !Array.isArray(doc.bills)) return 'This copy has no bills list'
-  if ((doc.version ?? 3) > 4) return 'This copy was made by a newer version of the app'
+  if ((doc.version ?? 3) > 5) return 'This copy was made by a newer version of the app'
   if (hasUnsafe(doc)) return 'This copy has numbers too large for this page'
   let s
   try {
