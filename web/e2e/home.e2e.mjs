@@ -280,8 +280,20 @@ test('on a narrow window the filters are pills, each opening its choices', async
     assert.equal(await page.eval('document.querySelector(".filter-pop .filter-chip[data-category=\'4\']").getAttribute("aria-pressed")'), 'true', 'the choices stay open, drawn again')
     assert.equal(await page.eval('document.querySelector(".filter-pill[data-pill=categories]").classList.contains("on")'), true)
     assert.equal(await one('.filter-summary .stat-value'), String(applyQuery(w, { ...emptyQuery(), categories: [4] }).length))
+    // The page scrolling by itself, as it may when drawn again after a choice, leaves them open.
+    assert.ok(await page.eval('(m => { m.scrollTop = m.scrollHeight; return m.scrollTop })(document.querySelector(".main"))') > 0)
+    await settle()
+    assert.equal(await page.eval('!!document.querySelector(".filter-pop")'), true, 'open after the page scrolled by itself')
+    await page.eval('document.querySelector(".main").scrollTop = 0')
+    await settle()
     await page.press('Escape')
     await page.waitFor('!document.querySelector(".filter-pop")', 'the choices closed')
+    // A turn of the wheel outside them closes them.
+    await page.click('.filter-pill[data-pill=ledgers]')
+    await page.waitFor('document.querySelector(".filter-pop")', 'the ledger choices')
+    await settle()
+    await page.call('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 20, y: 700, deltaX: 0, deltaY: 120 })
+    await page.waitFor('!document.querySelector(".filter-pop")', 'the choices closed by the wheel')
   } finally {
     await page.call('Emulation.setDeviceMetricsOverride', { width: 1094, height: 862, deviceScaleFactor: 1, mobile: false })
   }

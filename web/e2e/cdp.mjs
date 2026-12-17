@@ -129,6 +129,8 @@ export async function launch({ width = 1094, height = 862, startTimeout = 30_000
     await call('Runtime.enable')
     await call('Log.enable')
     await call('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false })
+    // XRNWAL_SLOW=6 runs the page six times slower, as a busy CI machine may.
+    if (process.env.XRNWAL_SLOW) await call('Emulation.setCPUThrottlingRate', { rate: Number(process.env.XRNWAL_SLOW) })
     let mods = 0
 
     const page = {

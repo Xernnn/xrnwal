@@ -204,7 +204,9 @@ export function popover(anchor, content, { className = '', align = 'start', onCl
   const outside = ev => {
     if (!el.contains(ev.target) && !(anchor instanceof Element && anchor.contains(ev.target))) close()
   }
-  const onScroll = ev => {
+  // A turn of the wheel outside closes it, as the page moves away under it. Not any scroll: the page
+  // drawn again after a choice made in it can scroll by itself, and that must leave it open.
+  const onWheel = ev => {
     if (!el.contains(ev.target)) close()
   }
   function close() {
@@ -213,7 +215,7 @@ export function popover(anchor, content, { className = '', align = 'start', onCl
     el.remove()
     dropLayer(layer)
     document.removeEventListener('mousedown', outside, true)
-    document.removeEventListener('scroll', onScroll, true)
+    document.removeEventListener('wheel', onWheel, true)
     removeEventListener('resize', close)
     onClose?.()
   }
@@ -223,7 +225,7 @@ export function popover(anchor, content, { className = '', align = 'start', onCl
   setTimeout(() => {
     if (closed) return
     document.addEventListener('mousedown', outside, true)
-    document.addEventListener('scroll', onScroll, true)
+    document.addEventListener('wheel', onWheel, { capture: true, passive: true })
     addEventListener('resize', close)
   })
   requestAnimationFrame(() => (el.querySelector('.on, [autofocus]') ?? el).focus?.({ preventScroll: true }))
