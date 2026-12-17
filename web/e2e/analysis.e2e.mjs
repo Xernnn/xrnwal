@@ -48,7 +48,7 @@ const count = selector => page.eval(`document.querySelectorAll(${JSON.stringify(
 async function stored(check, what) {
   const until = Date.now() + 5000
   for (;;) {
-    if (check(doc())) return
+    if (check(doc())) return page.drawn()
     if (Date.now() > until) throw new Error(`the server never stored ${what}`)
     await settle(50)
   }

@@ -176,6 +176,15 @@ async function launchOnce({ width = 1094, height = 862, startTimeout = 30_000 } 
       // Waits up to 5 s for the element, as a person waits for what they mean to click: the page
       // draws some things (an Undo, a saved row) only once the server has answered, a moment after a
       // test that watches the server sees the write, and on a slow machine that moment is long.
+      /**
+       * Waits until the page has no save in flight (state.js keeps body.saving on from a write until
+       * its answer is drawn). A test that saw the server store a write reads the page only after this:
+       * the server stores it a moment before the page has the answer, and on a slow machine that
+       * moment is long enough to read the page as it was.
+       */
+      async drawn(timeout = 10_000) {
+        await page.waitFor('!document.body.classList.contains("saving")', 'the page to draw what it saved', timeout)
+      },
       async box(selector, timeout = 5_000) {
         const find = `(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return null; el.scrollIntoView({ block: 'nearest' }); const r = el.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height } })()`
         const until = Date.now() + timeout

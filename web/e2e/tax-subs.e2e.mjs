@@ -71,7 +71,7 @@ async function storedWhen(check, what) {
   const until = Date.now() + 10_000
   for (;;) {
     const doc = stored()
-    if (check(doc)) return doc
+    if (check(doc)) return page.drawn().then(() => doc)
     if (Date.now() > until) throw new Error(`timed out waiting for the copy: ${what}`)
     await pause(50)
   }

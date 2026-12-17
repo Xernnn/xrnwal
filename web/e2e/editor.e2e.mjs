@@ -57,6 +57,7 @@ const value = expression => page.eval(expression)
 const toast = start => page.waitFor(`document.querySelector(".toast")?.textContent.startsWith(${JSON.stringify(start)})`, `the toast "${start}"`)
 async function until(check, what, timeout = 5000) {
   for (const end = Date.now() + timeout; !check(); await settle(50)) if (Date.now() > end) throw new Error(`timed out waiting for ${what}`)
+  await page.drawn()
 }
 async function newBill() {
   await page.press('n')

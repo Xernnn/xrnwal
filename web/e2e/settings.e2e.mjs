@@ -55,7 +55,7 @@ const saved = async (check, what) => {
   const until = Date.now() + 5000
   for (;;) {
     try {
-      if (check(stored())) return
+      if (check(stored())) return page.drawn()
     } catch {
       // Not written yet.
     }
