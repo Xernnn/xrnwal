@@ -122,8 +122,8 @@ cases.
 
 The app lock and this phone's view (the ledger shown, hidden amounts, the account a new bill starts
 on) never leave the phone: taking the server's copy, or restoring a backup file, keeps this phone's
-own. The one exception is the ledger Home shows, which each change sent up names as `homeLedger`, so
-xrnhub counts what Home counts; a switch of ledger alone sends nothing. The login is stored encrypted with a key in the phone's keystore, and the release build only
+own. Home, Reports and Search open on the default ledger, the first in use, and a ledger picked
+goes back to it on another tab or when the app is opened anew ([docs/default-ledger.md](docs/default-ledger.md)). The login is stored encrypted with a key in the phone's keystore, and the release build only
 accepts `https://` addresses.
 
 ## Build and test
