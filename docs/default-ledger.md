@@ -26,7 +26,10 @@ A pick is kept on the device that made it and never goes to the server.
    as Home shows the budget beside the default ledger's figures; any other filter hides them, as
    before. Reset is offered whenever the filter differs from the one Reports opens with.
 3. **Search** (and the bills of a category or day opened from Home or Reports): the ledger chips start
-   with the default ledger picked.
+   with the ledger Home shows picked: the default ledger, or the one picked on Home, or none (every
+   ledger in use) while Home shows All ledgers. From another tab Home is back on the default ledger,
+   so Search starts on it there. The laptop page's search box on Home looks in the ledger Home shows
+   too, and hands it to the Filter.
 4. **A new bill** starts in the ledger Home shows, or the default ledger while Home shows All
    ledgers; never an archived one. A new recurring rule the same. Bank-notice drafts recorded from a
    notification, and the home-screen widgets, use the default ledger.
