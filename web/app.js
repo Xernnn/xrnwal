@@ -9,6 +9,7 @@ import { closeEditor, editorDirty, openEditor } from './editor.js'
 import { LockedOut, SignedOut } from './lib/api.js'
 import { removesRow } from './lib/changes.js'
 import { PROBLEMS } from './lib/doc.js'
+import { ensureHoldingRates, updateRates } from './rates.js'
 import { api, hooks, listener, openEditor as openViaHook, READ_ONLY, S, setCopy, theme, today, VERSION } from './state.js'
 import { h, icon, toast } from './ui.js'
 import * as accounts from './views/accounts.js'
@@ -82,6 +83,10 @@ async function start() {
   listener.start()
   if (!S.wallet) return gate('Nothing synced yet', true, true)
   render()
+  // Today's exchange rates, when the phone hasn't put them in the copy for a day, and the days the
+  // holdings' figures are valued at (rates.js).
+  updateRates()
+  ensureHoldingRates()
 }
 
 const tile = size => h('img', { class: 'tile', src: '/xrnwal/icon.svg', width: size, height: size, alt: 'xrnwal' })
@@ -318,6 +323,8 @@ setInterval(() => {
   if (today() !== shownDay) {
     shownDay = today()
     if (!S.editor && !anyLayer()) render()
+    updateRates()
+    ensureHoldingRates()
   }
 }, 60_000)
 

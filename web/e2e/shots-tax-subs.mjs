@@ -9,6 +9,7 @@
 
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
+import { plusMonths } from '../lib/periods.js'
 import { nextDoc, receiptPng } from '../test/sample.mjs'
 import { LOGIN, USER, startServer } from '../test/support.mjs'
 import { launch } from './cdp.mjs'
@@ -29,7 +30,16 @@ const HEIGHT = 862
 const server = await startServer()
 const browser = await launch({ width: WIDTH, height: HEIGHT })
 try {
-  await server.phonePut(nextDoc(today))
+  // With a magazine tracked but stopped four months ago, to show Subscriptions' Ended.
+  const doc = nextDoc(today)
+  const top = Math.max(...doc.bills.map(b => b.id), ...doc.subscriptions.map(s => s.id))
+  for (let back = 9; back >= 4; back--) {
+    const magazine = { ...doc.bills.find(b => b.note === 'Music'), id: top + 10 - back, atMillis: ((plusMonths(today, -back) * 86400) + 2 * 3600) * 1000, amountCents: 850, note: 'Magazine' }
+    delete magazine.taxId
+    doc.bills.push(magazine)
+  }
+  doc.subscriptions.push({ id: top + 20, key: 'magazine', name: 'Magazine', categoryId: 9, cadence: 'MONTHLY', status: 0, recurringId: null })
+  await server.phonePut(doc)
   await fetch(`${server.origin}/photos/receipt-1.png`, { method: 'PUT', headers: { Authorization: server.auth }, body: receiptPng() })
   const page = await browser.newPage()
   await page.zone(ZONE)

@@ -8,6 +8,7 @@ import { bookOf, cleanSymbol, kindIcon, KINDS, kindName, lotAccountId, lotOfBill
 import { compact, labelEvery, scaleSpan } from '../lib/manage.js'
 import { amountText, parseAmount } from '../lib/planning.js'
 import { dateText, MONTH_NAMES, ymd } from '../lib/periods.js'
+import { lotRate } from '../rates.js'
 import { go, hidden, render, S, shown, today, uiOf, write } from '../state.js'
 import { bubble, h, icon, toast } from '../ui.js'
 import { moreButton, saveOrder, sortable, svg, withMenu } from './manage-kit.js'
@@ -360,7 +361,9 @@ function lotSheet(x, lot, sale = false) {
     const cents = d.amount.trim() ? parseAmount(w, d.amount, x.currency) : 0
     if (cents === null || cents < 0) { problem.textContent = 'Please enter the amount'; amount.focus(); return }
     s.close()
-    const edit = { kind: 'lot.save', holdingId: x.id, sale: d.sale, epochDay: d.day, units: d.units, cents, accountId: d.accountId, at: Date.now() }
+    // Its bill at the lot day's rate, as a bill's editor gives it (rates.js lotRate).
+    const rate = x.currency === w.base || d.accountId === null ? null : await lotRate(x.currency, d.day, bill)
+    const edit = { kind: 'lot.save', holdingId: x.id, sale: d.sale, epochDay: d.day, units: d.units, cents, accountId: d.accountId, at: Date.now(), ...(rate === null ? {} : { rate }) }
     if (lot) edit.id = lot.id
     if ((await write(edit)) !== null) toast(lot ? 'Saved' : d.sale ? 'Sale added' : 'Purchase added')
   }

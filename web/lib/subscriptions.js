@@ -159,9 +159,13 @@ export function subscriptionList(found, decisions) {
 /** Python's casefold for what a note holds: lower case, with ß as ss, ς as σ and ſ as s. */
 export const fold = text => (typeof text === 'string' ? text : '').trim().toLowerCase().replace(/ß/g, 'ss').replace(/ς/g, 'σ').replace(/ſ/g, 's')
 
-/** A year of each cadence, as the hub reads it: any case, or its number. */
+/** A year of each cadence, as the hub reads it: any case, or its number; and its step. */
 const PER_YEAR = { week: 52, weekly: 52, month: 12, monthly: 12, year: 1, yearly: 1 }
 const perYearOf = cadence => (typeof cadence === 'number' ? [52, 12, 1][cadence] : PER_YEAR[fold(cadence)]) ?? 0
+const STEP = { 52: WEEKLY, 12: MONTHLY, 1: YEARLY }
+
+/** Whether one last charged on [day], each [cadence], has stopped by [today]: two charges missed, give or take 3 days. */
+export const stoppedBy = (day, cadence, today) => today > stepOn(stepOn(day, cadence), cadence) + SLACK
 
 /** [cents] / 12 rounded half to even, as Python's round. */
 export function twelfth(cents) {
@@ -171,13 +175,15 @@ export function twelfth(cents) {
 }
 
 /**
- * Per year and Per month of the tracked subscriptions (docs/cases/subscription-totals.json, the rule
- * xrnhub's Review counts by): each row of [decisions] with status 0, at its newest bill's own part
- * times a year of its cadence. [bills]: {type, categoryId, note, recurringId, day, own}. Gives
- * {count, items: [{id, lastCents, yearCents}], perYear, perMonth}.
+ * Per year and Per month of the tracked subscriptions on [today] (docs/cases/subscription-totals.json,
+ * the rule xrnhub's Review counts by): each row of [decisions] with status 0, at its newest bill's own
+ * part times a year of its cadence; one whose newest bill is two charges late has stopped and counts
+ * nothing. [bills]: {type, categoryId, note, recurringId, day, own}. Gives {count, items: [{id,
+ * lastCents, yearCents}], ended: [the stopped rows' ids], perYear, perMonth}.
  */
-export function subscriptionTotals(decisions, bills) {
+export function subscriptionTotals(decisions, bills, today) {
   const items = []
+  const ended = []
   for (const s of decisions ?? []) {
     if (s?.status !== TRACKED) continue
     const names = new Set([fold(s.name), fold(s.key)].filter(Boolean))
@@ -189,10 +195,14 @@ export function subscriptionTotals(decisions, bills) {
       if (mine && (last === null || b.day > last.day || (b.day === last.day && b.own > last.own))) last = b
     }
     const perYear = perYearOf(s.cadence)
+    if (last && perYear && stoppedBy(last.day, STEP[perYear], today)) {
+      ended.push(s.id)
+      continue
+    }
     items.push({ id: s.id, lastCents: last ? last.own : null, yearCents: last && perYear ? last.own * perYear : 0 })
   }
   const perYear = items.reduce((sum, x) => sum + x.yearCents, 0)
-  return { count: items.length, items, perYear, perMonth: twelfth(perYear) }
+  return { count: items.length, items, ended, perYear, perMonth: twelfth(perYear) }
 }
 
 /** The phone's notice for a tracked one charged more than the time before, within the last week; its key, or null. */
@@ -207,8 +217,9 @@ export function dueNotice(s, today) {
 
 /**
  * The Subscriptions page's reading of wallet [w] (lib/wallet.js) and its copy [doc] on [today]: every
- * bill of every ledger, then subscriptionList's list, [hidden] (those marked Not a subscription), and
- * what the tracked ones cost by subscriptionTotals: [perMonth], [perYear].
+ * bill of every ledger, then subscriptionList's list less the tracked ones that have stopped, which
+ * are [ended]; [hidden] (those marked Not a subscription); and what the tracked ones cost by
+ * subscriptionTotals: [perMonth], [perYear].
  */
 export function subscriptionsOf(w, doc, today) {
   const bills = w.bills.map(b => ({ id: b.id, type: b.type, categoryId: b.categoryId, amountCents: b.amountCents, currency: b.currency, rate: b.rate, note: b.note, day: localDay(b.atMillis, b.offsetSeconds) }))
@@ -216,6 +227,9 @@ export function subscriptionsOf(w, doc, today) {
   const decisions = Array.isArray(doc?.subscriptions) ? doc.subscriptions : []
   const hidden = found.filter(f => decisionOf(decisions, f.key)?.status === NOT_ONE)
   const costs = w.bills.map(b => ({ type: b.type, categoryId: b.categoryId, note: b.note, recurringId: b.recurringId ?? null, day: localDay(b.atMillis, b.offsetSeconds), own: ownCents(b) }))
-  const { perMonth, perYear } = subscriptionTotals(decisions, costs)
-  return { list: subscriptionList(found, decisions).list, perMonth, perYear, hidden }
+  const totals = subscriptionTotals(decisions, costs, today)
+  const stopped = new Set(totals.ended)
+  const shown = subscriptionList(found, decisions).list
+  const isEnded = s => s.status === TRACKED && stopped.has(s.decisionId)
+  return { list: shown.filter(s => !isEnded(s)), ended: shown.filter(isEnded), perMonth: totals.perMonth, perYear: totals.perYear, hidden }
 }

@@ -106,7 +106,7 @@ function ledgerFor(doc, wallet) {
 }
 
 /**
- * {kind: 'lot.save', id?, holdingId, sale, epochDay, units, cents, accountId, at}: units bought (or
+ * {kind: 'lot.save', id?, holdingId, sale, epochDay, units, cents, accountId, at, rate?}: units bought (or
  * sold, with [sale]) on [epochDay], [units] the text typed (above 0, at most 10 places) and [cents]
  * what they cost or made, in the holding's currency (0 or more). With [accountId], the money moves
  * through that account in the same step: a transfer out of it to no account for a purchase, into it
@@ -139,7 +139,9 @@ registerEdit('lot.save', (doc, edit, ctx) => {
   const beforeRow = had === null ? null : bills.find(b => b.id === had) ?? null
   const before = beforeRow ? billOf(beforeRow) : null
   let billId = null
-  const fields = accountId === null ? null : lotBillFields(wallet, lotFields, holding, accountId, ledgerFor(doc, wallet), 0, before)
+  // [rate]: the bill's rate as the page worked it out (the lot day's: web/rates.js lotRate), so a replay gives the same.
+  const rate = typeof edit.rate === 'number' && Number.isFinite(edit.rate) && edit.rate > 0 ? edit.rate : null
+  const fields = accountId === null ? null : lotBillFields(wallet, lotFields, holding, accountId, ledgerFor(doc, wallet), 0, before, rate)
   if (fields) {
     if (before) {
       // The bill it had, moved to the lot's day at its own time of day when the day changed.

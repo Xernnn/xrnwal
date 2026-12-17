@@ -22,6 +22,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -36,6 +37,7 @@ class SubscriptionTotalsTest {
     private val case: JsonObject = Json.parseToJsonElement(File("../docs/cases/subscription-totals.json").readText()).jsonObject
     private val input = case["input"]!!.jsonObject
     private val expected = case["expected"]!!.jsonObject
+    private val today = LocalDate.parse(input["today"]!!.jsonPrimitive.content)
 
     private fun JsonElement?.longOrNull(): Long? = if (this == null || this is JsonNull) null else jsonPrimitive.long
     private fun dayMillis(iso: String) = LocalDate.parse(iso).toEpochDay() * 86_400_000L + 12 * 3_600_000L
@@ -86,8 +88,9 @@ class SubscriptionTotalsTest {
 
     @Test
     fun theTrackedOnesCostWhatTheHubCountsToTheCent() {
-        val totals = SubscriptionFinder.totals(snapshot.subscriptions, snapshot.bills, snapshot.allocations)
+        val totals = SubscriptionFinder.totals(snapshot.subscriptions, snapshot.bills, snapshot.allocations, today)
         val items = expected["items"]!!.jsonArray.map { it.jsonObject }
+        assertEquals(expected["ended"]!!.jsonArray.map { it.jsonPrimitive.long }.toSet(), totals.ended)
         assertEquals(expected["count"]!!.jsonPrimitive.int, totals.items.size)
         assertEquals(items.map { it["id"]!!.jsonPrimitive.long }, totals.items.map { it.id })
         assertEquals(items.map { it["lastCents"].longOrNull() }, totals.items.map { it.lastCents })
@@ -101,11 +104,24 @@ class SubscriptionTotalsTest {
 
     @Test
     fun foundButUndecidedIsListedAndCostsNothing() {
-        val today = LocalDate.parse(input["today"]!!.jsonPrimitive.content)
         val listing = SubscriptionFinder.list(SubscriptionFinder.find(snapshot.bills, today), snapshot.subscriptions)
         assertTrue(listing.list.any { it.key == "rent" && it.status == null })
-        val rentOnly = SubscriptionFinder.totals(emptyList(), snapshot.bills, snapshot.allocations)
+        val rentOnly = SubscriptionFinder.totals(emptyList(), snapshot.bills, snapshot.allocations, today)
         assertEquals(0L, rentOnly.perYear)
+    }
+
+    @Test
+    fun twoChargesLateItHasStoppedAndIsListedUnderEnded() {
+        val listing = SubscriptionFinder.list(SubscriptionFinder.find(snapshot.bills, today), snapshot.subscriptions)
+        val totals = SubscriptionFinder.totals(snapshot.subscriptions, snapshot.bills, snapshot.allocations, today)
+        val (ended, live) = listing.list.partition { it.status == SubscriptionStatus.TRACKED && it.decisionId in totals.ended }
+        assertEquals(listOf("old app", "podcast"), ended.map { it.key }.sorted())
+        // Last charged 14 October: due 14 November and 14 December, and 3 days on is today. It still counts.
+        assertTrue(live.any { it.key == "language app" && it.status == SubscriptionStatus.TRACKED })
+        // Month ends step as java.time's plusMonths, one step after the other: 31 January, 28 February, 28 March.
+        val jan31 = LocalDate.parse("2026-01-31")
+        assertFalse(SubscriptionFinder.stoppedBy(jan31, "MONTHLY", LocalDate.parse("2026-03-31")))
+        assertTrue(SubscriptionFinder.stoppedBy(jan31, "MONTHLY", LocalDate.parse("2026-04-01")))
     }
 
     @Test
@@ -126,12 +142,17 @@ class SubscriptionTotalsTest {
             Subscription(3, "music", "Music", null, "YEARLY", SubscriptionStatus.NOT_ONE, null),
             Subscription(4, "none", "None", 1, "MONTHLY", SubscriptionStatus.TRACKED, null),
         )
-        val t = SubscriptionFinder.totals(rows, bills, Allocations.NONE)
+        val t = SubscriptionFinder.totals(rows, bills, Allocations.NONE, LocalDate.parse("2026-11-20"))
         assertEquals(
             listOf(SubscriptionFinder.Cost(1, 1299, 1299L * 12), SubscriptionFinder.Cost(2, 2500, 2500L * 52), SubscriptionFinder.Cost(4, null, 0)),
             t.items,
         )
         assertEquals(1299L * 12 + 2500L * 52, t.perYear)
+        // The gym's last charge was 10 November: due the 17th and 24th, and 3 days on is the 27th.
+        assertEquals(emptySet<Long>(), SubscriptionFinder.totals(rows, bills, Allocations.NONE, LocalDate.parse("2026-11-27")).ended)
+        val late = SubscriptionFinder.totals(rows, bills, Allocations.NONE, LocalDate.parse("2026-11-28"))
+        assertEquals(setOf(2L), late.ended)
+        assertEquals(listOf(1L, 4L), late.items.map { it.id })
         assertEquals(listOf(2L, 2L, 3L, 0L, -2L), listOf(18L, 30L, 31L, -6L, -18L).map(SubscriptionFinder::twelfth))
     }
 }

@@ -51,8 +51,8 @@ object SubscriptionFinder {
     /** What one tracked row costs: its newest bill's own part ([lastCents], null with none) and a year of it. */
     data class Cost(val id: Long, val lastCents: Long?, val yearCents: Long)
 
-    /** What the tracked rows cost: each, a year of them all, and a month of that. */
-    data class Totals(val items: List<Cost>, val perYear: Long, val perMonth: Long)
+    /** What the tracked rows cost: each, a year of them all, and a month of that; [ended], the ids of those that have stopped. */
+    data class Totals(val items: List<Cost>, val perYear: Long, val perMonth: Long, val ended: Set<Long> = emptySet())
 
     private val DIACRITICS = Regex("\\p{M}+")
     private val NOT_WORD = Regex("[^\\p{L}\\p{N}]+")
@@ -209,6 +209,10 @@ object SubscriptionFinder {
         else -> 0
     }
 
+    /** Whether one last charged on [day], each [cadence], has stopped by [today]: two charges missed, give or take 3 days. */
+    fun stoppedBy(day: LocalDate, cadence: String, today: LocalDate): Boolean =
+        today > stepOn(stepOn(day, cadence), cadence).plusDays(SLACK)
+
     /** [cents] / 12 rounded half to even, as Python's round. */
     fun twelfth(cents: Long): Long {
         val low = Math.floorDiv(cents, 12L)
@@ -217,15 +221,17 @@ object SubscriptionFinder {
     }
 
     /**
-     * Per year and Per month of the tracked rows of [decisions] (docs/cases/subscription-totals.json,
-     * the rule xrnhub's Review counts by): each row with status Track on its own, at its newest bill's
-     * own part ([by]) times a year of its cadence. Its bills: its recurring rule's when it has one,
-     * else those in its category (any, with none) whose note is its name or key, case-folded; every
-     * ledger's expenses, ahead of today too. Found ones not decided count not.
+     * Per year and Per month of the tracked rows of [decisions] on [today]
+     * (docs/cases/subscription-totals.json, the rule xrnhub's Review counts by): each row with status
+     * Track on its own, at its newest bill's own part ([by]) times a year of its cadence. Its bills:
+     * its recurring rule's when it has one, else those in its category (any, with none) whose note is
+     * its name or key, case-folded; every ledger's expenses, ahead of today too. Found ones not decided
+     * count not, nor one whose newest bill is two charges late: it has stopped ([Totals.ended]).
      */
-    fun totals(decisions: List<Subscription>, bills: List<Bill>, by: Allocations): Totals {
+    fun totals(decisions: List<Subscription>, bills: List<Bill>, by: Allocations, today: LocalDate): Totals {
         val expenses = bills.filter { it.type == BillType.EXPENSE }
-        val items = decisions.filter { it.status == SubscriptionStatus.TRACKED }.map { sub ->
+        val ended = LinkedHashSet<Long>()
+        val items = decisions.filter { it.status == SubscriptionStatus.TRACKED }.mapNotNull { sub ->
             val names = setOf(fold(sub.name), fold(sub.key)) - ""
             val rid = sub.recurringId
             var lastDay: LocalDate? = null
@@ -241,10 +247,19 @@ object SubscriptionFinder {
                 }
             }
             val perYear = perYearOf(sub.cadence)
+            val step = when (perYear) {
+                52L -> SubscriptionCadence.WEEKLY
+                12L -> SubscriptionCadence.MONTHLY
+                else -> SubscriptionCadence.YEARLY
+            }
+            if (lastDay != null && perYear > 0 && stoppedBy(lastDay, step, today)) {
+                ended += sub.id
+                return@mapNotNull null
+            }
             Cost(sub.id, if (lastDay != null) lastCents else null, if (lastDay != null) lastCents * perYear else 0)
         }
         val perYear = items.sumOf { it.yearCents }
-        return Totals(items, perYear, twelfth(perYear))
+        return Totals(items, perYear, twelfth(perYear), ended)
     }
 
     /** The notice for a tracked one charged more than the time before, within the last week: its key, or null. */

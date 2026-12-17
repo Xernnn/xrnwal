@@ -1,0 +1,39 @@
+/* Each day's exchange rates (views/currencies.js, rate-chart.js, the editor's rate): the Manual mark
+   on the Currencies list, a currency's page with its rate over time, and the bill's own rate. */
+
+/* ---- the Currencies list ---- */
+.manual-mark { flex: none; padding: 2px 8px; border-radius: 999px; background: var(--variant); color: var(--muted); font-size: 11.5px; font-weight: 600; }
+
+/* ---- a currency's page ---- */
+.currency .set-main { display: flex; flex-direction: column; gap: 12px; }
+.currency-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 18px 20px; flex-wrap: wrap; }
+.currency-name { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.currency-name .row-label { font-size: 17px; font-weight: 650; }
+.currency-figures { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; margin-left: auto; }
+.rate-figure { font-size: 28px; font-weight: 600; line-height: 1.2; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rate-sub { display: flex; align-items: center; gap: 10px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.rate-change { font-weight: 650; color: var(--muted); }
+.rate-change.up { color: var(--income); }
+.rate-change.down { color: var(--expense); }
+.rate-spans { align-self: flex-start; }
+.rate-chart-card { padding: 12px 14px 8px; }
+.rate-chart-card.loading { display: flex; align-items: center; justify-content: center; height: 240px; }
+.rate-chart { position: relative; }
+.rate-chart[role=slider] { border-radius: 10px; cursor: crosshair; touch-action: pan-y; }
+.rate-chart[role=slider]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.rate-line { fill: none; stroke: var(--accent); stroke-width: 2.25; stroke-linecap: round; stroke-linejoin: round; }
+.rate-area { fill: var(--accent); fill-opacity: 0.12; stroke: none; }
+
+/* ---- the bill's own rate, in the editor ---- */
+.editor .estimate { padding: 0; border: 0; background: none; color: var(--muted); font-size: 12.5px; white-space: nowrap; cursor: pointer; }
+.editor .estimate:hover { color: var(--text); }
+.editor .estimate[hidden] { display: none; }
+.rate-pop .fee-row .field-input { text-align: right; }
+.rate-pop .day-rate { align-self: flex-start; padding: 6px 8px; font-size: 13px; }
+.rate-pop .field-problem:empty { display: none; }
+
+@media (max-width: 640px) {
+  .currency-head { padding: 16px; }
+  .currency-figures { align-items: flex-start; margin-left: 0; }
+  .rate-figure { font-size: 24px; }
+}

@@ -13,6 +13,9 @@ import java.time.temporal.ChronoUnit
 import java.util.Locale
 import kotlin.math.ceil
 
+/** No server rates: every currency at the copy's rate ([Snapshot.dayRates]). */
+val NO_DAY_RATES: (String, LocalDate) -> Double? = { _, _ -> null }
+
 /** Every table in memory. Screens derive what they show from this, which keeps the sums testable. */
 data class Snapshot(
     val ledgers: List<Ledger> = emptyList(),
@@ -51,6 +54,9 @@ data class Snapshot(
     val subscriptions: List<Subscription> = emptyList(),
     val taxKinds: List<TaxKind> = emptyList(),
     val views: List<SavedView> = emptyList(),
+    // The server's rate of a currency on a day, for one that follows it (Rates.dayRates), or null: what
+    // each holding's figure is valued at (rateOn). Not part of the copy.
+    val dayRates: (String, LocalDate) -> Double? = NO_DAY_RATES,
 ) {
     val categoryById = categories.associateBy { it.id }
     val accountById = accounts.associateBy { it.id }

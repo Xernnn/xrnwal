@@ -9,8 +9,8 @@ import { test } from 'node:test'
 import { applyEdit, EditProblem } from '../lib/doc.js'
 import { ruleFrom } from '../lib/edits/tax.js'
 import { allocationIndex } from '../lib/allocation.js'
-import { dayOf, isoDay, localDay, parseIsoDay, weekday } from '../lib/periods.js'
-import { cadenceBetween, close, decisionOf, dueNotice, findSubscriptions, monthly, MONTHLY, NOT_ONE, raisedNotice, stepOn, subscriptionKey, subscriptionList, subscriptionsOf, subscriptionTotals, TRACKED, twelfth, WEEKLY, YEARLY, yearly } from '../lib/subscriptions.js'
+import { dayOf, isoDay, localDay, parseIsoDay, plusMonths, weekday } from '../lib/periods.js'
+import { cadenceBetween, close, decisionOf, dueNotice, findSubscriptions, monthly, MONTHLY, NOT_ONE, raisedNotice, stepOn, stoppedBy, subscriptionKey, subscriptionList, subscriptionsOf, subscriptionTotals, TRACKED, twelfth, WEEKLY, YEARLY, yearly } from '../lib/subscriptions.js'
 import { Wallet } from '../lib/wallet.js'
 import { at, nextDoc } from './sample.mjs'
 import { ROOT } from './support.mjs'
@@ -97,6 +97,7 @@ test('the page reads every ledger\'s bills: Music tracked and up, coffee hidden,
   assert.equal(perMonth, 1299)
   const hub = hubSubscriptions(doc, TODAY)
   assert.deepEqual([perMonth, perYear], [hub.monthCents, hub.yearCents])
+  assert.deepEqual(subscriptionsOf(w, doc, TODAY).ended, [])
 })
 
 // ---- what the tracked ones cost, as xrnhub's Review counts it ----
@@ -119,14 +120,16 @@ function totalsDoc(input) {
 }
 
 /**
- * xrnhub's figure, as server/hublib/moneyreview.py's subscriptions() works it out, over the raw copy;
- * written apart from lib/subscriptions.js so that each checks the other.
+ * xrnhub's figure on [today], as server/hublib/moneyreview.py's subscriptions() works it out, over the
+ * raw copy; written apart from lib/subscriptions.js so that each checks the other.
  */
-function hubSubscriptions(doc) {
+function hubSubscriptions(doc, today) {
   const index = allocationIndex(doc)
   const casefold = t => [...(typeof t === 'string' ? t : '').trim()].map(c => (c === 'ß' ? 'ss' : c.toLowerCase())).join('')
   const expenses = (doc.bills ?? []).filter(b => b.type === 0).map(b => ({ b, day: localDay(b.atMillis, b.offsetSeconds), cents: index.of(b).ownBase }))
   const PER_YEAR = { weekly: 52, monthly: 12, yearly: 1 }
+  // step_on: a week, or java.time's plusMonths of 1 or 12; stopped, two steps and 3 days before today.
+  const step = (day, perYear) => (perYear === 52 ? day + 7 : plusMonths(day, perYear === 12 ? 1 : 12))
   const items = []
   for (const sub of doc.subscriptions ?? []) {
     if (sub.status !== 0) continue
@@ -135,6 +138,7 @@ function hubSubscriptions(doc) {
     const mine = expenses.filter(({ b }) => (rid != null ? b.recurringId === rid : (sub.categoryId == null || b.categoryId === sub.categoryId) && names.has(casefold(b.note))))
     const last = mine.reduce((best, x) => (best === null || x.day > best.day || (x.day === best.day && x.cents > best.cents) ? x : best), null)
     const perYear = PER_YEAR[casefold(sub.cadence)]
+    if (last && perYear && step(step(last.day, perYear), perYear) + 3 < today) continue
     items.push({ id: sub.id, lastCents: last ? last.cents : null, yearCents: last && perYear ? last.cents * perYear : 0 })
   }
   const yearCents = items.reduce((a, x) => a + x.yearCents, 0)
@@ -149,14 +153,21 @@ test('the shared totals case: the page counts the tracked ones as xrnhub\'s Revi
   const doc = totalsDoc(TOTALS.input)
   const today = parseIsoDay(TOTALS.input.today)
   const e = TOTALS.expected
-  const hub = hubSubscriptions(doc)
+  const hub = hubSubscriptions(doc, today)
   assert.deepEqual(hub, { count: e.count, yearCents: e.perYear, monthCents: e.perMonth, items: e.items })
   const w = new Wallet(doc)
-  const { list, perMonth, perYear } = subscriptionsOf(w, doc, today)
+  const { list, ended, perMonth, perYear } = subscriptionsOf(w, doc, today)
   assert.deepEqual([perMonth, perYear], [e.perMonth, e.perYear])
   // The year's total is six over a multiple of 24: the month rounds to the even cent, not up.
   assert.equal(perMonth, (perYear - 6) / 12)
   assert.notEqual(perMonth, Math.round(perYear / 12))
+  // Two charges late, Old app and Podcast have stopped: listed under Ended, counted in neither figure.
+  // Language app, its third day after the second step missed being today, still counts.
+  const keyOf = id => TOTALS.input.subscriptions.find(x => x.id === id).key
+  assert.deepEqual(e.ended.map(keyOf), ['old app', 'podcast'])
+  assert.deepEqual(ended.map(s => s.key).sort(), ['old app', 'podcast'])
+  assert.ok(!list.some(s => e.ended.map(keyOf).includes(s.key)))
+  assert.ok(list.some(s => s.key === 'language app' && s.status === TRACKED))
   // Rent is found and listed, nothing decided; it doesn't count.
   assert.ok(list.some(s => s.key === 'rent' && s.status === null))
   assert.ok(!e.items.some(i => TOTALS.input.subscriptions.find(x => x.id === i.id).key === 'rent'))
@@ -177,10 +188,19 @@ test('the totals take each tracked row\'s newest bill, its own part, by its rule
     { id: 3, key: 'music', name: 'Music', categoryId: null, cadence: 'YEARLY', status: NOT_ONE, recurringId: null },
     { id: 4, key: 'none', name: 'None', categoryId: 1, cadence: 'MONTHLY', status: TRACKED, recurringId: null }
   ]
-  const t = subscriptionTotals(rows, bills)
+  const t = subscriptionTotals(rows, bills, 45)
   assert.deepEqual(t.items, [{ id: 1, lastCents: 1299, yearCents: 1299 * 12 }, { id: 2, lastCents: 2500, yearCents: 2500 * 52 }, { id: 4, lastCents: null, yearCents: 0 }])
   assert.equal(t.count, 3)
+  assert.deepEqual(t.ended, [])
   assert.equal(t.perYear, 1299 * 12 + 2500 * 52)
+  // The gym's last charge was day 30: due 37 and 44, and 3 days on is 47. On day 48 it has stopped.
+  assert.deepEqual(subscriptionTotals(rows, bills, 47).ended, [])
+  const late = subscriptionTotals(rows, bills, 48)
+  assert.deepEqual([late.ended, late.items.map(i => i.id), late.perYear], [[2], [1, 4], 1299 * 12])
+  // Month ends step as java.time's plusMonths, one step after the other: 31 Jan, 28 Feb, 28 Mar.
+  const jan31 = dayOf(2026, 1, 31)
+  assert.equal(stoppedBy(jan31, MONTHLY, dayOf(2026, 3, 31)), false)
+  assert.equal(stoppedBy(jan31, MONTHLY, dayOf(2026, 4, 1)), true)
   assert.deepEqual([twelfth(18), twelfth(30), twelfth(31), twelfth(-6), twelfth(-18)], [2, 2, 3, 0, -2])
 })
 
