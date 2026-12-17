@@ -245,6 +245,10 @@ fun BillEditScreen(id: Long, date: Long, initialType: Int, template: Long = 0, d
     var timeBefore by remember { mutableStateOf<LocalDateTime?>(null) }
     var tagIds by remember { mutableStateOf(if (existing != null) s.tagIdsOf(existing.id) else notice?.tags ?: filled?.tagIds.orEmpty()) }
     var inBudget by remember { mutableStateOf(opened?.inBudget ?: filled?.inBudget ?: true) }
+    // Its tax label (TaxChip.kt): a new bill's follows the category until one is picked by hand.
+    var taxPicked by remember { mutableStateOf(existing != null) }
+    var pickedTax by remember { mutableStateOf(existing?.taxId) }
+    val taxId = if (taxPicked) pickedTax else s.labelFor(categoryId)
     // The bill as stored, or as a swap of its accounts left it: saving keeps its rate and fixed amount where they still fit.
     var basis by remember { mutableStateOf(existing) }
     val undo = LocalBillUndo.current
@@ -328,6 +332,7 @@ fun BillEditScreen(id: Long, date: Long, initialType: Int, template: Long = 0, d
         atMillis = BillCsv.millisOf(at),
         inBudget = inBudget,
         recurringId = existing?.recurringId,
+        taxId = if (type == BillType.TRANSFER) null else taxId,
     ).let { it.copy(toAmountCents = s.fixedAmount(it, before = basis)) }
 
     fun save() {
@@ -482,6 +487,10 @@ fun BillEditScreen(id: Long, date: Long, initialType: Int, template: Long = 0, d
                     Spacer(Modifier.width(8.dp))
                 }
                 ChipIcon(Icons.AutoMirrored.Filled.Label, "Tags", lit = tagIds.isNotEmpty(), source = chips[1]) { dialog = "tags" }
+                if (tab != BillType.TRANSFER && s.taxKinds.isNotEmpty()) {
+                    Spacer(Modifier.width(8.dp))
+                    TaxChip(s.taxKinds.firstOrNull { it.id == taxId }?.name) { dialog = "tax" }
+                }
                 if (sameTime != null) {
                     Spacer(Modifier.width(8.dp))
                     val taken = at == sameTime
@@ -677,6 +686,11 @@ fun BillEditScreen(id: Long, date: Long, initialType: Int, template: Long = 0, d
         }
         "tags" -> TagDialog(s.tags, tagIds, onDismiss = { dialog = null }, onCreate = { dialog = null; nav.navigate("tags") }) {
             tagIds = it
+            dialog = null
+        }
+        "tax" -> TaxLabelDialog(s.taxKindsInOrder(), taxId, onDismiss = { dialog = null }) {
+            taxPicked = true
+            pickedTax = it
             dialog = null
         }
         "currency" -> CurrencyDialog(onDismiss = { dialog = null }) {

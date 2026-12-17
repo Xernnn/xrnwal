@@ -260,6 +260,8 @@ private fun NavGraphBuilder.routes() {
     }
     idRoute("category/edit") { CategoryEditScreen(it, 0, null) }
     composable("tags") { TagsScreen() }
+    composable("taxlabels") { TaxLabelsScreen() }
+    composable("taxpack") { TaxPackScreen() }
     composable("checklists") { ChecklistsScreen() }
     idRoute("checklist") { ChecklistDetailScreen(it) }
 
