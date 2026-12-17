@@ -66,4 +66,6 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
     debugImplementation(libs.androidx.compose.ui.tooling)
     testImplementation(libs.junit)
+    // Opens databases in the migration test, as the phone's SQLite would.
+    testImplementation(libs.sqlite.jdbc)
 }

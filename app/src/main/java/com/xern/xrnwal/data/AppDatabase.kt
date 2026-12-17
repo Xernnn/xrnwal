@@ -211,17 +211,28 @@ interface AppDao {
         Budget::class, Recurring::class, SavingsPlan::class, SavingsDeposit::class, Checklist::class,
         ChecklistItem::class, Reminder::class, CurrencyRate::class, BalanceAdjustment::class, BillTemplate::class,
         Shop::class, Draft::class,
+        BillPart::class, BillShare::class, Holding::class, Lot::class, Valuation::class, Price::class,
+        Subscription::class, TaxKind::class, SavedView::class, PendingChange::class,
     ],
-    version = 8,
+    version = 9,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun dao(): AppDao
+    abstract fun splits(): SplitDao
+    abstract fun holdings(): HoldingDao
+    abstract fun subscriptions(): SubscriptionDao
+    abstract fun tax(): TaxDao
+    abstract fun views(): ViewDao
+    abstract fun pendingChanges(): PendingChangeDao
 
     companion object {
         fun build(context: Context): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, "wallet.db")
-                .addMigrations(ADD_RECURRING_OPTIONS, ADD_BALANCE_ADJUSTMENTS, ADD_REMINDER_START, ADD_ENTRY_OFFSETS, ADD_DEPOSIT_ACCOUNTS, ADD_TEMPLATES, ADD_DRAFTS)
+                .addMigrations(
+                    ADD_RECURRING_OPTIONS, ADD_BALANCE_ADJUSTMENTS, ADD_REMINDER_START, ADD_ENTRY_OFFSETS, ADD_DEPOSIT_ACCOUNTS, ADD_TEMPLATES, ADD_DRAFTS,
+                    ADD_VERSION_4_TABLES,
+                )
                 .build()
 
         /** Version 2 gives recurring rules an interval, a budget switch and tags. */
@@ -320,6 +331,46 @@ abstract class AppDatabase : RoomDatabase() {
                 "`inBudget` INTEGER NOT NULL, `card` TEXT NOT NULL, `text` TEXT NOT NULL, `billIds` TEXT NOT NULL, `ruleId` INTEGER, " +
                 "`ruleDay` INTEGER)",
             "CREATE INDEX IF NOT EXISTS `index_Draft_state` ON `Draft` (`state`)",
+        )
+
+        /**
+         * Version 9 keeps everything copy version 4 adds (docs/next.md, "New data"): split bills' parts and
+         * shares, holdings with their lots, values and prices, decisions about subscriptions, tax labels on
+         * bills and categories, saved views, and this phone's changes waiting to be sent. Nothing already
+         * there changes: no bill or category has a tax label yet.
+         */
+        val ADD_VERSION_4_TABLES = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) = CREATE_VERSION_4_TABLES.forEach(db::execSQL)
+        }
+
+        /** As [CREATE_TEMPLATES], from schema 9. */
+        val CREATE_VERSION_4_TABLES = listOf(
+            "ALTER TABLE `Bill` ADD COLUMN `taxId` INTEGER",
+            "ALTER TABLE `Category` ADD COLUMN `taxId` INTEGER",
+            "CREATE TABLE IF NOT EXISTS `BillPart` (`billId` INTEGER NOT NULL, `categoryId` INTEGER NOT NULL, " +
+                "`amountCents` INTEGER NOT NULL, `note` TEXT NOT NULL, PRIMARY KEY(`billId`, `categoryId`))",
+            "CREATE INDEX IF NOT EXISTS `index_BillPart_categoryId` ON `BillPart` (`categoryId`)",
+            "CREATE TABLE IF NOT EXISTS `BillShare` (`billId` INTEGER NOT NULL, `accountId` INTEGER NOT NULL, " +
+                "`amountCents` INTEGER NOT NULL, PRIMARY KEY(`billId`, `accountId`))",
+            "CREATE INDEX IF NOT EXISTS `index_BillShare_accountId` ON `BillShare` (`accountId`)",
+            "CREATE TABLE IF NOT EXISTS `Holding` (`id` INTEGER NOT NULL, `name` TEXT NOT NULL, `kind` INTEGER NOT NULL, " +
+                "`symbol` TEXT NOT NULL, `currency` TEXT NOT NULL, `includeInTotal` INTEGER NOT NULL, `archived` INTEGER NOT NULL, " +
+                "`sort` INTEGER NOT NULL, `note` TEXT NOT NULL, PRIMARY KEY(`id`))",
+            "CREATE TABLE IF NOT EXISTS `Lot` (`id` INTEGER NOT NULL, `holdingId` INTEGER NOT NULL, `epochDay` INTEGER NOT NULL, " +
+                "`units` TEXT NOT NULL, `cents` INTEGER NOT NULL, `billId` INTEGER, PRIMARY KEY(`id`))",
+            "CREATE INDEX IF NOT EXISTS `index_Lot_holdingId` ON `Lot` (`holdingId`)",
+            "CREATE TABLE IF NOT EXISTS `Valuation` (`holdingId` INTEGER NOT NULL, `epochDay` INTEGER NOT NULL, " +
+                "`valueCents` INTEGER NOT NULL, PRIMARY KEY(`holdingId`, `epochDay`))",
+            "CREATE TABLE IF NOT EXISTS `Price` (`symbol` TEXT NOT NULL, `epochDay` INTEGER NOT NULL, `price` REAL NOT NULL, " +
+                "`currency` TEXT NOT NULL, PRIMARY KEY(`symbol`, `epochDay`))",
+            "CREATE TABLE IF NOT EXISTS `Subscription` (`id` INTEGER NOT NULL, `key` TEXT NOT NULL, `name` TEXT NOT NULL, " +
+                "`categoryId` INTEGER, `cadence` TEXT NOT NULL, `status` INTEGER NOT NULL, `recurringId` INTEGER, PRIMARY KEY(`id`))",
+            "CREATE INDEX IF NOT EXISTS `index_Subscription_key` ON `Subscription` (`key`)",
+            "CREATE TABLE IF NOT EXISTS `TaxKind` (`id` INTEGER NOT NULL, `name` TEXT NOT NULL, `sort` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+            "CREATE TABLE IF NOT EXISTS `SavedView` (`id` INTEGER NOT NULL, `name` TEXT NOT NULL, `spec` TEXT NOT NULL, " +
+                "`sort` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+            "CREATE TABLE IF NOT EXISTS `pendingChanges` (`seq` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                "`tableName` TEXT NOT NULL, `rowKey` TEXT NOT NULL, `atMillis` INTEGER NOT NULL)",
         )
     }
 }

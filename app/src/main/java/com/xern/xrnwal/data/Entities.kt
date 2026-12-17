@@ -1,3 +1,5 @@
+@file:OptIn(ExperimentalSerializationApi::class)
+
 package com.xern.xrnwal.data
 
 import androidx.room.Entity
@@ -7,6 +9,8 @@ import com.xern.xrnwal.domain.Money
 import com.xern.xrnwal.domain.RepeatKind
 import com.xern.xrnwal.domain.RepeatRule
 import com.xern.xrnwal.domain.SavingsType
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import java.time.Instant
 import java.time.LocalDate
@@ -37,12 +41,19 @@ object BillType {
 object AccountKind {
     const val SAVINGS = 0
     const val CREDIT = 1
+
+    /**
+     * A person (docs/next.md part 3): what they owe you (above 0) or you owe them (below 0). Kept out of
+     * [Snapshot.accounts], the accounts you pay from, and so out of every list, picker and figure there,
+     * in [Snapshot.people] instead.
+     */
+    const val PERSON = 2
 }
 
 private const val MINUTES_IN_DAY = 24 * 60
 
 /** Dates with a year of four digits. A rule starting far beyond them works out steps past the last date there is. */
-private val CALENDAR = LocalDate.of(1, 1, 1).toEpochDay()..LocalDate.of(9999, 12, 31).toEpochDay()
+internal val CALENDAR = LocalDate.of(1, 1, 1).toEpochDay()..LocalDate.of(9999, 12, 31).toEpochDay()
 
 /** Why a repeat stored as [kind] and [value] can't be worked out, or null. */
 private fun repeatProblem(kind: String, value: Int): String? {
@@ -90,6 +101,9 @@ data class Category(
     val parentId: Long? = null,
     val active: Boolean = true,
     val sort: Int = 0,
+    /** The tax label ([TaxKind]) its new bills take. Left out of the copy while there is none. */
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val taxId: Long? = null,
 )
 
 @Serializable
@@ -132,6 +146,9 @@ data class Bill(
      * another time zone. A bill from a copy made before it had this was entered where it is first read.
      */
     val offsetSeconds: Int = localOffset(atMillis),
+    /** Its tax label ([TaxKind]). Left out of the copy while there is none. */
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val taxId: Long? = null,
 ) {
     val baseCents: Long get() = Money.convert(amountCents, rate)
     val dateTime: LocalDateTime get() = localTime(atMillis, offsetSeconds)

@@ -5,8 +5,17 @@ import com.xern.xrnwal.data.AppDao
 import com.xern.xrnwal.data.Bill
 import com.xern.xrnwal.data.BillType
 import com.xern.xrnwal.data.Category
+import com.xern.xrnwal.data.HoldingDao
 import com.xern.xrnwal.data.IdMaker
 import com.xern.xrnwal.data.Ids
+import com.xern.xrnwal.data.SubscriptionDao
+import com.xern.xrnwal.data.TaxDao
+import com.xern.xrnwal.data.ViewDao
+import com.xern.xrnwal.data.Holding
+import com.xern.xrnwal.data.Lot
+import com.xern.xrnwal.data.SavedView
+import com.xern.xrnwal.data.Subscription
+import com.xern.xrnwal.data.TaxKind
 import androidx.room.Insert
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -121,6 +130,13 @@ class IdsTest {
         dao.putAccount(Account(name = "Cash"), emptyList(), emptyList())
         assertTrue((written.last() as Account).id > made)
 
+        val more = ArrayList<Any>()
+        assertTrue(recording<HoldingDao>(more).put(Holding(name = "Shares")) > made)
+        assertTrue(recording<HoldingDao>(more).put(Lot(holdingId = 1, epochDay = 0, units = "1", cents = 1)) > made)
+        assertTrue(recording<SubscriptionDao>(more).put(Subscription(key = "k", name = "Music")) > made)
+        assertTrue(recording<TaxDao>(more).put(TaxKind(name = "Work")) > made)
+        assertTrue(recording<ViewDao>(more).put(SavedView(name = "By month")) > made)
+        assertEquals(5, more.size)
     }
 
     /**
@@ -129,8 +145,8 @@ class IdsTest {
      */
     @Test
     fun everySaveOfATableKeyedByAnIdGoesThroughTheIds() {
-        val keyed = listOf(AppDao::class.java)
-        val unkeyed = setOf("CurrencyRate", "BillTag")
+        val keyed = listOf(AppDao::class.java, HoldingDao::class.java, SubscriptionDao::class.java, TaxDao::class.java, ViewDao::class.java)
+        val unkeyed = setOf("CurrencyRate", "BillTag", "Valuation", "Price", "BillPart", "BillShare")
         for (dao in keyed) {
             for (method in dao.methods.filter { it.isAnnotationPresent(Insert::class.java) }) {
                 val row = method.genericParameterTypes.first().typeName.substringAfterLast('.').substringBefore('>').removeSuffix(">")
