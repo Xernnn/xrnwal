@@ -295,6 +295,7 @@ private fun NavGraphBuilder.routes() {
     composable("cardstyle") { CardStyleScreen() }
     composable("colors") { ColorsScreen() }
     composable("currencies") { CurrenciesScreen() }
+    composable("currency/{code}") { CurrencyScreen(it.arguments?.getString("code").orEmpty()) }
     composable("haptics") { HapticsScreen() }
     composable("languages") { NoticeScreen("Languages", "English", "The app is in English for now.") }
     composable("appicons") { AppIconsScreen() }

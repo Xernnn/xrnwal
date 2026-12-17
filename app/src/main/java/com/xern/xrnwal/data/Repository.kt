@@ -11,7 +11,6 @@ import com.xern.xrnwal.work.Reminders
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -22,16 +21,13 @@ import kotlinx.serialization.EncodeDefault
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.doubleOrNull
 import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
-import java.net.HttpURLConnection
-import java.net.URL
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.ZoneId
 import java.util.Base64
 
 /**
@@ -223,47 +219,6 @@ data class Rebased(val bills: List<Bill>, val rates: List<CurrencyRate>, val bud
     }
 }
 
-/** The public rates the refresh button fetches. */
-object MarketRates {
-    private const val SERVICE = "https://open.er-api.com/v6/latest/"
-
-    /** All the rate service is told about who asks. */
-    const val USER_AGENT = "xrnwal"
-
-    /**
-     * The rates for [base], read by [parse], or null when the service can't be reached or answers nothing
-     * usable. Android's own User-Agent names the phone's model and system build ("Dalvik/2.1.0 (Linux; U;
-     * Android 15; <model> Build/…)"), which a third party has no use for, so it says only [USER_AGENT].
-     * [service] is for tests.
-     */
-    fun fetch(base: String, service: String = SERVICE): Map<String, Double>? = runCatching {
-        val connection = URL(service + base).openConnection() as HttpURLConnection
-        try {
-            connection.connectTimeout = 8000
-            connection.readTimeout = 8000
-            connection.setRequestProperty("User-Agent", USER_AGENT)
-            parse(connection.inputStream.bufferedReader().use { it.readText() })
-        } finally {
-            connection.disconnect()
-        }
-    }.getOrNull()
-
-    /**
-     * Reads open.er-api.com's answer, which says how much of each currency one unit of the base buys,
-     * as how much of the base one unit of each is. Only a positive number makes a rate both ways: a 0
-     * from the service once meant infinity, which the Currencies page can't show and sync can't send,
-     * so any other value leaves out that currency alone. Null when the answer has no usable rate.
-     */
-    fun parse(body: String): Map<String, Double>? {
-        val rates = (Json.parseToJsonElement(body) as? JsonObject)?.get("rates") as? JsonObject ?: return null
-        return rates.mapNotNull { (code, value) ->
-            val bought = (value as? JsonPrimitive)?.takeUnless { it.isString }?.doubleOrNull ?: return@mapNotNull null
-            val rate = 1.0 / bought
-            if (bought > 0 && rate.isFinite() && rate > 0) code to rate else null
-        }.toMap().ifEmpty { null }
-    }
-}
-
 class Repository(
     private val context: Context,
     private val db: AppDatabase,
@@ -279,9 +234,17 @@ class Repository(
     val views: ViewDao = db.views()
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
-    /** Every currency with a known rate to the base, refreshed on request. */
-    private val marketRates = MutableStateFlow<Map<String, Double>>(emptyMap())
-    val allRates: StateFlow<Map<String, Double>> = marketRates
+    /**
+     * Each day's exchange rates from the phone's own server (data/Rates.kt, docs/next.md part 2), asked
+     * only with a sync login, and not while a refused login holds sync back.
+     */
+    val rates = Rates({ store.settings.value }, ::rateSource, signedIn = { runCatching { SyncStore(context).address() != null }.getOrDefault(false) })
+
+    private fun rateSource(): RateSource? {
+        val sync = SyncStore(context)
+        if (sync.holdsBack(System.currentTimeMillis())) return null
+        return sync.login()?.takeUnless { it.incomplete }?.let(::RateServer)
+    }
 
     val snapshot: StateFlow<Snapshot> = run {
         val flows: List<Flow<List<*>>> = listOf(
@@ -293,7 +256,8 @@ class Repository(
         )
         val tables = combine(flows) { it.toList() }
         @Suppress("UNCHECKED_CAST")
-        combine(tables, store.settings) { t, settings ->
+        // The rates' version too, so holdings are valued again as the server's rates by day come in.
+        combine(tables, store.settings, rates.version) { t, settings, _ ->
             val allAccounts = t[1] as List<Account>
             Snapshot(
                 ledgers = t[0] as List<Ledger>,
@@ -325,6 +289,7 @@ class Repository(
                 subscriptions = t[24] as List<Subscription>,
                 taxKinds = t[25] as List<TaxKind>,
                 views = t[26] as List<SavedView>,
+                dayRates = rates.dayRates(settings.baseCurrency),
             ).mended()
         }.stateIn(scope, SharingStarted.Eagerly, Snapshot())
     }
@@ -1105,14 +1070,58 @@ class Repository(
         if (changed) store.update { it.copy(baseCurrency = code) }
     }
 
-    /** Fetches public rates for the base currency. Only ever called from the refresh button. */
-    suspend fun refreshRates(): Boolean = withContext(Dispatchers.IO) {
-        val parsed = MarketRates.fetch(store.settings.value.baseCurrency) ?: return@withContext false
-        marketRates.value = parsed
-        dao.ratesNow().forEach { current ->
-            parsed[current.code]?.let { dao.put(current.copy(rate = it)) }
+    /**
+     * The daily update (docs/next.md part 2): today's rates from the phone's own server into the copy,
+     * but for the currencies kept by hand ([Settings.manualRates]), which stay as typed; and when they
+     * came ([Settings.ratesUpdatedAt]), so the other device knows. On its own only once on each day the
+     * phone is used and only while rates update by themselves ([RateRules.dueOnPhone]); [force]d by the
+     * refresh on Exchange Rate. False when nothing was asked or the server gave nothing.
+     */
+    suspend fun updateRates(force: Boolean = false, now: Long = System.currentTimeMillis()): Boolean = withContext(Dispatchers.IO) {
+        val settings = store.settings.value
+        if (!force && !RateRules.dueOnPhone(settings, now, ZoneId.systemDefault())) return@withContext false
+        val base = settings.baseCurrency
+        val rows = dao.ratesNow()
+        val codes = rows.map { it.code }.filter { it != base }
+        if (codes.isEmpty()) return@withContext false
+        val today = Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()).toLocalDate()
+        val answer = rates.today(today, codes, base) ?: return@withContext false
+        db.withTransaction {
+            // As they are now, and only while the base is the one asked about.
+            if (store.settings.value.baseCurrency != base) return@withTransaction false
+            val changed = RateRules.updated(dao.ratesNow(), answer.rates, store.settings.value.manualRates)
+            if (changed.isNotEmpty()) dao.putRates(changed)
+            store.update { it.copy(ratesUpdatedAt = now) }
+            true
         }
-        store.update { it.copy(ratesUpdatedAt = System.currentTimeMillis()) }
-        true
+    }
+
+    /**
+     * [code]'s rate typed by hand: kept as typed, the daily update leaving it alone, unless it is the
+     * rate the server gives ([offered]), which keeps it following the server.
+     */
+    fun typeRate(code: String, rate: Double, offered: Double? = null) = launchIo {
+        db.withTransaction {
+            val row = dao.ratesNow().firstOrNull { it.code == code }
+            dao.put(row?.copy(rate = rate) ?: CurrencyRate(code, rate, dao.ratesNow().size))
+        }
+        setManual(code, rate != offered)
+    }
+
+    /**
+     * Keeps [code]'s rate by hand ([on]) or gives it back to the server, whose rate of today it then takes
+     * at once when the phone has it. Writes [Settings.ratesManual] only when it changes, so a copy isn't
+     * marked version 4 for nothing.
+     */
+    fun setManual(code: String, on: Boolean) {
+        val before = store.settings.value
+        if ((code in before.manualRates) != on) store.update { it.copy(ratesManual = RateRules.withManual(it.ratesManual, code, on)) }
+        if (on) return
+        launchIo {
+            val today = LocalDate.now()
+            rates.ensureDay(today, listOf(code))
+            val rate = rates.serverRateOn(code, today) ?: return@launchIo
+            dao.ratesNow().firstOrNull { it.code == code && it.rate != rate }?.let { dao.put(it.copy(rate = rate)) }
+        }
     }
 }

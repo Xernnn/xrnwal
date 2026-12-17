@@ -292,16 +292,19 @@ fun ExchangeScreen() {
     fun valueOf(code: String): String =
         if (code == active) text else converted(text, active, code, s::rate, settings.moneyFormat)
 
+    // Today's rates from the phone's own server, but for those kept by hand (Repository.updateRates);
+    // with no sync login there is no server to ask, and no button.
+    val connected = remember { repo.rates.connected }
     Page(
         "Exchange Rate",
         actions = {
-            IconButton({
+            if (connected) IconButton({
                 if (busy) return@IconButton
                 busy = true
                 scope.launch {
-                    val updated = repo.refreshRates()
+                    val updated = repo.updateRates(force = true)
                     busy = false
-                    Toast.makeText(context, if (updated) "Rates updated" else "Could not reach the rate service", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, if (updated) "Rates updated" else "No rates from the server", Toast.LENGTH_SHORT).show()
                 }
             }) { Icon(Icons.Filled.Refresh, "Refresh rates") }
         },
@@ -328,10 +331,7 @@ fun ExchangeScreen() {
                     }
                 }
             }
-            if (settings.ratesUpdatedAt > 0) {
-                val at = java.time.LocalDateTime.ofInstant(java.time.Instant.ofEpochMilli(settings.ratesUpdatedAt), java.time.ZoneId.systemDefault())
-                Muted("Updated ${Dates.full(at)}")
-            }
+            updatedText(settings.ratesUpdatedAt)?.let { Muted(it) }
         }
     }
 }
@@ -1145,25 +1145,22 @@ fun CurrenciesScreen() {
     val s = snap()
     val settings = prefs()
     val repo = LocalRepo.current
-    val known by repo.allRates.collectAsState()
+    val nav = LocalNav.current
     val scope = rememberCoroutineScope()
     var add by remember { mutableStateOf(false) }
     var pickBase by remember { mutableStateOf(false) }
     var confirmBase by remember { mutableStateOf<String?>(null) }
-    var editing by remember { mutableStateOf<CurrencyRate?>(null) }
-    var creating by remember { mutableStateOf<String?>(null) }
+    // A currency being added, with the rate the server offers for it today (null without one).
+    var creating by remember { mutableStateOf<Pair<String, Double?>?>(null) }
     val context = LocalContext.current
+    // Each day's rates (docs/next.md part 2, ui/Rates.kt): Automatic, and a Manual mark on a rate typed by hand.
+    val connected = remember { repo.rates.connected }
+    val marked = if (connected && settings.ratesAuto) settings.manualRates else emptySet()
 
     // Account balances are valued at today's rate, so taking one away would count each unit as one
-    // of the base currency.
+    // of the base currency (removeRate).
     fun remove(rate: CurrencyRate) {
-        val inUse = s.accounts.any { it.currency == rate.code } || s.plans.any { it.currency == rate.code } ||
-            s.recurring.any { it.currency == rate.code }
-        if (inUse) {
-            Toast.makeText(context, "${rate.code} is in use, so it cannot be removed", Toast.LENGTH_SHORT).show()
-        } else {
-            repo.save { delete(rate) }
-        }
+        removeRate(s, repo, context, rate)
     }
 
     Page(
@@ -1174,6 +1171,15 @@ fun CurrenciesScreen() {
             Panel {
                 val base = Currencies.info(settings.baseCurrency)
                 ListRow("Base currency", "${base.flag} ${base.code}") { pickBase = true }
+                Divider()
+                if (connected) {
+                    SwitchRow("Automatic", settings.ratesAuto, updatedText(settings.ratesUpdatedAt)) { on ->
+                        repo.store.update { it.copy(ratesAuto = on) }
+                        if (on) scope.launch { repo.updateRates(force = true) }
+                    }
+                } else {
+                    ListRow("Automatic rates", "Sign in") { nav.navigate("sync") }
+                }
             }
             SectionTitle("Billing currencies")
             if (s.rates.isEmpty()) Muted("None yet")
@@ -1205,14 +1211,15 @@ fun CurrenciesScreen() {
                     },
                     enableDismissFromStartToEnd = false,
                 ) {
-                Panel(Modifier.padding(vertical = 5.dp).clickable { editing = rate }) {
+                Panel(Modifier.padding(vertical = 5.dp).clickable { nav.navigate("currency/${rate.code}") }) {
                     Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(info.flag, fontSize = 24.sp)
                         Column(Modifier.padding(start = 10.dp).weight(1f)) {
                             Text("${rate.code} ${info.symbol}", style = MaterialTheme.typography.bodyLarge)
                             Muted(info.name, maxLines = 1)
                         }
-                        Muted("${rate.rate.toBigDecimal().round(java.math.MathContext(6)).stripTrailingZeros().toPlainString()} ${settings.baseCurrency}")
+                        if (rate.code in marked) ManualMark()
+                        Muted("${rateText(rate.rate)} ${settings.baseCurrency}")
                     }
                 }
                 }
@@ -1229,38 +1236,24 @@ fun CurrenciesScreen() {
             { add = false },
         ) {
             add = false
-            creating = it.code
+            // Offered at today's rate from the server; saved unchanged, it follows the server (Repository.typeRate).
+            val code = it.code
+            scope.launch {
+                val today = java.time.LocalDate.now()
+                repo.rates.ensureDay(today, listOf(code), s.rates.map { r -> r.code })
+                creating = code to repo.rates.rateOn(code, today)
+            }
         }
     }
-    creating?.let { code ->
+    creating?.let { (code, offered) ->
         InputDialog(
             "1 $code in ${settings.baseCurrency}",
-            known[code]?.toString().orEmpty(),
+            offered?.let(::rateInput).orEmpty(),
             numeric = true,
             onDismiss = { creating = null },
         ) { text ->
-            val rate = text.replace(',', '.').toDoubleOrNull()
-            if (rate != null && rate > 0) repo.save { put(CurrencyRate(code, rate, s.rates.size)) }
+            parseRate(text)?.let { repo.typeRate(code, it, offered) }
             creating = null
-        }
-    }
-    editing?.let { rate ->
-        var text by remember(rate) { mutableStateOf(rate.rate.toBigDecimal().toPlainString()) }
-        DialogCard({ editing = null }) {
-            Text("1 ${rate.code} in ${settings.baseCurrency}", Modifier.fillMaxWidth(), textAlign = TextAlign.Center, style = MaterialTheme.typography.titleMedium)
-            Spacer(Modifier.height(14.dp))
-            WalletField(text, { text = it }, Modifier.fillMaxWidth(), numeric = true)
-            Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                GhostButton("Remove", Modifier.weight(1f)) {
-                    remove(rate)
-                    editing = null
-                }
-                PrimaryButton("Save", Modifier.weight(1f)) {
-                    val value = text.replace(',', '.').toDoubleOrNull()
-                    if (value != null && value > 0) repo.save { put(rate.copy(rate = value)) }
-                    editing = null
-                }
-            }
         }
     }
     if (pickBase) {
