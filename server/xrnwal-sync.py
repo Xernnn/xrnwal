@@ -12,7 +12,8 @@ Standard library only, plus `bcrypt` to read the htpasswd file the xrn sync serv
     GET  /state               200, the document; ETag: "<version>" (0 while there is none)
                               If-None-Match: "<version>" -> 304 when unchanged
     PUT  /state               needs If-Match: "<version>" (or "*"); 200 with the new ETag, or
-                              412 if the copy here isn't the one the phone last saw. The body
+                              412 if the copy here isn't the one the phone last saw, 409 if it
+                              is copy version 4 or later and the body is older. The body
                               may come gzipped (Content-Encoding: gzip), and /state answers
                               say so (Accept-Encoding: gzip) for a phone to know it can.
                               Logged as the changes it makes to the copy it replaces
@@ -1383,6 +1384,14 @@ def diff(old, new, at):
     return out
 
 
+def older_app(held, sent):
+    """Whether a whole copy comes from an app older than copy version 4 to go over one that is."""
+    def version(doc):
+        v = doc.get("version") if isinstance(doc, dict) else None
+        return v if type(v) is int else 0
+    return version(held) >= 4 and version(sent) < version(held)
+
+
 def touches_holdings(changes):
     """Whether changes name holdings or their lots, so the daily job looks for new symbols."""
     return any(c.get("table") in ("holdings", "lots") or set(c.get("top", ())) & {"holdings", "lots"}
@@ -2461,6 +2470,12 @@ class Handler(BaseHTTPRequestHandler):
             stale = etag_version(want) != str(cur["version"]) or not same_copy(cur, base_tag(self))
             if want != "*" and stale:
                 return self.send(412, "changed since you read it", headers=doc_headers(cur))
+            if older_app(cur.get("data"), data):
+                # An app from before copy version 4 drops the tables it doesn't know as it writes,
+                # so its copy would take the holdings, shares and the rest away: refused, even
+                # with If-Match: *. It says so, and the phone keeps its own copy as it was.
+                return self.send(409, "the copy here was made by a newer version of the app: update this one",
+                                 headers=doc_headers(cur))
             keep_old(user, cur)
             doc = {
                 "version": cur["version"] + 1,

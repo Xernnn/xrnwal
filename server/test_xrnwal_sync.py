@@ -1137,6 +1137,30 @@ class SyncServerTest(ServerCase):
             srv.args = type("Args", (), {"data": self.data, "users": os.path.join(self.tmp.name, "users"), "web": self.web})()
 
 
+class OlderAppTest(ServerCase):
+    def test_an_older_app_can_not_put_its_copy_over_a_newer_one(self):
+        """An app from before copy version 4 drops the tables it doesn't know when it writes. Its
+        whole copy over a version 4 copy would take holdings, people's shares and the rest away, so
+        it is refused, even when the app says its copy replaces this one."""
+        newer = {**document("Lunch"), "version": 4, "holdings": [{"id": 1, "name": "Index fund", "kind": 0}]}
+        status, _, headers = self.put(newer, "*")
+        self.assertEqual(status, 200)
+        older = {**document("Lunch", "Coffee"), "version": 3}
+        for base in (headers["ETag"], "*"):
+            status, body, _ = self.put(older, base)
+            self.assertEqual(status, 409, base)
+            self.assertIn(b"newer version of the app", body)
+        status, body, _ = self.call("GET", "/state")
+        self.assertEqual(json.loads(body)["holdings"], newer["holdings"])
+        # Copies before version 4 replace each other as they always did, and a version 4 app writes.
+        self.assertEqual(self.put({**newer, "bills": []}, headers["ETag"])[0], 200)
+
+    def test_copies_before_version_4_still_replace_each_other(self):
+        status, _, headers = self.put({**document("Lunch"), "version": 3}, "*")
+        self.assertEqual(status, 200)
+        self.assertEqual(self.put({**document("Tea"), "version": 2}, headers["ETag"])[0], 200)
+
+
 class ChangesTest(ServerCase):
     """Sync by changes: POST /changes, GET /changes, and whole copies turned into changes."""
 

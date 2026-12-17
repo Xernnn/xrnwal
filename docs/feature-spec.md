@@ -446,6 +446,11 @@ calendar day, a price that isn't positive, or a subscription of a cadence or sta
 part or share whose bill isn't there is kept as it is. The phone's list of changes not yet sent
 (`pendingChanges`) is its own: it is in neither backups nor the copy.
 
+The server refuses (409) a whole copy older than version 4 sent over a copy of version 4 or later,
+even with `If-Match: *`: an app from before it drops the new tables as it writes, so choosing that
+phone's copy in a conflict would take them away. Such an app says the server refused and changes
+nothing on the phone.
+
 ## Sync
 
 Replaces the reference's Google Drive sync with a server of your own, keeping the same controls:
