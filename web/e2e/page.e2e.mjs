@@ -204,6 +204,21 @@ test('Reports and Budget show the figures the phone works out', async () => {
   assert.deepEqual(page.errors, [])
 })
 
+test('a link to a bill opens it over Home, and one to a bill that has gone says so', async () => {
+  const bill = stored().bills.find(b => b.type === 0 && b.note)
+  await page.eval(`location.hash = "#/bill/${bill.id}"`)
+  await page.waitFor('document.querySelector(".editor")', 'the bill')
+  assert.equal(await page.eval('location.hash'), '#/')
+  assert.equal(await page.eval('document.querySelector(".note-input").value'), bill.note)
+  await page.press('Escape')
+  await closed()
+  assert.ok(await page.eval('!!document.querySelector(".bill-row")'), 'Home under it')
+  await page.eval('location.hash = "#/bill/99999"')
+  await page.waitFor('[...document.querySelectorAll(".toast")].some(t => t.textContent.includes("deleted on another device"))', 'the toast')
+  assert.equal(await page.eval('!!document.querySelector(".editor")'), false)
+  assert.deepEqual(page.errors, [])
+})
+
 test("the xrnhub window's device login opens the page straight on Home, with no sign-in", async () => {
   const token = server.deviceToken(['xrnwal'])
   const window = await browser.newPage()

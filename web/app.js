@@ -7,7 +7,7 @@ import { anyLayer, closeLayers, layerKey, typingIn } from './components.js'
 import { closeEditor, editorDirty, openEditor } from './editor.js'
 import { LockedOut, problemText, SignedOut } from './lib/api.js'
 import { api, hooks, openEditor as openViaHook, READ_ONLY, S, setCopy, theme, today, VERSION } from './state.js'
-import { h, icon } from './ui.js'
+import { h, icon, toast } from './ui.js'
 import * as accounts from './views/accounts.js'
 import * as budget from './views/budget.js'
 import * as calendar from './views/calendar.js'
@@ -121,8 +121,20 @@ function route() {
   return { name: '', args: [], def: ROUTES[''] }
 }
 
+/**
+ * A link to one bill, #/bill/<id> (the laptop's search opens these): Home with that bill open, as a
+ * click on it opens it. The address becomes Home's, so closing the bill leaves Home showing.
+ */
+function billAsked() {
+  const m = /^#\/bill\/(\d{1,15})$/.exec(location.hash)
+  if (!m) return null
+  history.replaceState(null, '', '#/')
+  return Number(m[1])
+}
+
 function render() {
   if (!S.wallet) return
+  const asked = billAsked()
   const r = route()
   const nav = ([id, label, hash]) => h('a', { class: `nav-item${r.def.nav === id ? ' on' : ''}`, href: hash, 'aria-label': label, title: label, 'aria-current': r.def.nav === id ? 'page' : null }, icon(id), h('span', { class: 'nav-label', text: label }))
   const side = h('nav', { class: 'side' },
@@ -164,6 +176,10 @@ function render() {
         }
       }
     }
+  }
+  if (asked !== null) {
+    if (S.wallet.billById.has(asked)) openEditor(asked)
+    else toast('This was deleted on another device')
   }
 }
 
