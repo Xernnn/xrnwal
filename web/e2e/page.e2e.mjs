@@ -238,6 +238,19 @@ test("the xrnhub window's device login opens the page straight on Home, with no 
   await window.close()
 })
 
+test('edits made quickly one after another are all stored, in the order they were made', async () => {
+  await page.goto(server.base)
+  await page.waitFor('document.querySelectorAll(".bill-row").length > 3', 'Home')
+  // As typing items fast into a list does: each write starts before the one before it is answered.
+  const id = await page.eval(`import('./state.js').then(m => m.write({ kind: 'checklist.save', name: 'Quick' }))`)
+  const texts = ['a', 'b', 'c', 'd', 'e', 'f']
+  const ids = await page.eval(`import('./state.js').then(m => Promise.all(${JSON.stringify(texts)}.map(text => m.write({ kind: 'checklistItem.save', checklistId: ${id}, text }))))`)
+  assert.ok(ids.every(Boolean), 'every write stored')
+  const items = stored().checklistItems.filter(i => i.checklistId === id).sort((a, b) => a.sort - b.sort)
+  assert.deepEqual(items.map(i => i.text), texts)
+  assert.deepEqual(items.map(i => i.sort), texts.map((_, i) => i))
+})
+
 test('a copy from a newer phone is shown and never written', async () => {
   const cur = server.stored()
   const newer = { ...cur.data, version: 4 }

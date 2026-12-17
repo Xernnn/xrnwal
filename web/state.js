@@ -116,13 +116,26 @@ export const READ_ONLY = {
  * draws the page again. Returns the id the edit made or changed, or null, with the reason shown, when
  * it couldn't be done. [quiet] leaves the page as it is (for a view that draws itself).
  */
-export async function write(edit, { quiet = false } = {}) {
+// Writes go out one at a time, each on the copy the one before it stored. Sent together, each began
+// from the same copy, so all but one were refused and done again, and some ran out of tries or
+// landed out of order (items typed quickly into a list).
+let queue = Promise.resolve()
+
+export function write(edit, options = {}) {
+  S.saving++
+  document.body.classList.add('saving')
+  const run = queue.then(() => writeNow(edit, options))
+  queue = run.catch(() => {})
+  return run
+}
+
+async function writeNow(edit, { quiet = false } = {}) {
   if (S.readOnly) {
+    S.saving--
+    if (!S.saving) document.body.classList.remove('saving')
     toast(READ_ONLY[S.readOnly] ?? 'Read only')
     return null
   }
-  S.saving++
-  document.body.classList.add('saving')
   try {
     const stored = await commit(api, S.copy, edit)
     setCopy(stored)
