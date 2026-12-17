@@ -3,7 +3,8 @@
 // time, with Records, Expenses and Income over what is left and the bills by day. On a wide window
 // the filters sit in a panel beside the results and answer at once; on a narrow one they are the
 // phone's row of pills, each opening its choices. The query stays while the page is open. Other pages
-// open it with a query through its address (lib/filter.js's filterHash).
+// open it with a query through its address (lib/filter.js's filterHash). The panel and the pills
+// work on any page's query: Analysis shows them for its own (filterPills, filterSections).
 
 import { anyLayer, datePicker, emptyNote, pageHead, periodPicker, popover } from '../components.js'
 import { AMOUNT_PRESETS, applyQuery, BILL_TYPES, categoryChoices, emptyQuery, isEmptyQuery, presetLabel, presetOf, queryOfArgs, readAmount, toggled, typedAmount } from '../lib/filter.js'
@@ -12,6 +13,7 @@ import { dateText, monthOf, periodRange } from '../lib/periods.js'
 import { argb, totals } from '../lib/wallet.js'
 import { coverBubble } from '../parts.js'
 import { accountBubble, dayBlock } from '../rows.js'
+import { selectable } from '../select.js'
 import { render, S, today, uiOf } from '../state.js'
 import { glyph, h, icon } from '../ui.js'
 import { lazyBlocks, routeName } from './home.js'
@@ -35,6 +37,7 @@ function filterView(args) {
   }
   const q = u.query
   const results = applyQuery(w, q)
+  selectable(results.map(b => b.id))
   const narrow = NARROW.matches
   return h('div', { class: `filter-page${narrow ? ' narrow' : ''}` },
     pageHead({
@@ -43,24 +46,23 @@ function filterView(args) {
       actions: isEmptyQuery(q) ? [] : [h('button', { class: 'text-button filter-reset', type: 'button', text: 'Reset', on: { click: () => { setQuery(emptyQuery()); render() } } })]
     }),
     searchRow(q),
-    narrow ? pills(q) : null,
+    narrow ? pills(u) : null,
     h('div', { class: 'filter-grid' },
-      narrow ? null : h('aside', { class: 'panel filter-panel', 'aria-label': 'Filters' }, sections()),
+      narrow ? null : h('aside', { class: 'panel filter-panel', 'aria-label': 'Filters' }, sections(u)),
       h('div', { class: 'filter-results' }, summary(results), ...resultList(results))))
 }
 
-function setQuery(q) {
+/** [q] as [u]'s query (the Filter page's, or another page's {query, minText, maxText, shown}), its amounts as typed. */
+export function setQuery(q, u = ui()) {
   const w = S.wallet
-  const u = ui()
   u.query = q
   u.minText = q.minCents === null ? '' : typedAmount(q.minCents, w.format.decimal)
   u.maxText = q.maxCents === null ? '' : typedAmount(q.maxCents, w.format.decimal)
   u.shown = null
 }
 
-/** [q] changed into [next]: the results again, and the open choices with them. */
-function change(next) {
-  const u = ui()
+/** [u]'s query changed into [next]: the results again, and the open choices with them. */
+function change(u, next) {
   u.query = next
   u.shown = null
   render()
@@ -77,12 +79,12 @@ function searchRow(q) {
     'aria-label': 'Search',
     value: q.text,
     on: {
-      input: e => change({ ...ui().query, text: e.target.value }),
+      input: e => change(ui(), { ...ui().query, text: e.target.value }),
       keydown: e => {
         if (e.key === 'Escape' && input.value) {
           e.preventDefault()
           e.stopPropagation()
-          change({ ...ui().query, text: '' })
+          change(ui(), { ...ui().query, text: '' })
         } else if (e.key === 'ArrowDown') {
           const first = document.querySelector('.filter-results .bill-row')
           if (first) {
@@ -113,29 +115,28 @@ function section(key, title, isSet, clear, ...body) {
     ...body)
 }
 
-/** Chips for [options] ([{id, label, lead}]) where several may be on: [key] is the query's list. */
-function listSection(key, title, options, attrs = () => ({})) {
-  const q = ui().query
+/** Chips for [options] ([{id, label, lead}]) where several may be on: [key] is [u]'s query's list. */
+function listSection(u, key, title, options, attrs = () => ({})) {
+  const q = u.query
   const chosen = q[key]
-  return section(key, title, chosen.length > 0, () => change({ ...ui().query, [key]: [] }),
-    h('div', { class: 'filter-chips' }, options.map(o => chip(o.label, chosen.includes(o.id), () => change({ ...ui().query, [key]: toggled(ui().query[key], o.id) }), o.lead, attrs(o)))))
+  return section(key, title, chosen.length > 0, () => change(u, { ...u.query, [key]: [] }),
+    h('div', { class: 'filter-chips' }, options.map(o => chip(o.label, chosen.includes(o.id), () => change(u, { ...u.query, [key]: toggled(u.query[key], o.id) }), o.lead, attrs(o)))))
 }
 
-const typeSection = () => listSection('types', 'Bill type', BILL_TYPES.map(([id, label]) => ({ id, label })), o => ({ 'data-type': String(o.id) }))
+const typeSection = u => listSection(u, 'types', 'Bill type', BILL_TYPES.map(([id, label]) => ({ id, label })), o => ({ 'data-type': String(o.id) }))
 
-const categorySection = () => listSection('categories', 'Category',
+const categorySection = u => listSection(u, 'categories', 'Category',
   categoryChoices(S.wallet).map(c => ({ id: c.id, label: c.name, lead: glyph(c.icon, 18) })), o => ({ 'data-category': String(o.id) }))
 
-const ledgerSection = () => listSection('ledgers', 'Ledger', S.wallet.ledgers.map(l => ({ id: l.id, label: l.name, lead: coverBubble(l, 20) })), o => ({ 'data-ledger': String(o.id) }))
+const ledgerSection = u => listSection(u, 'ledgers', 'Ledger', S.wallet.ledgers.map(l => ({ id: l.id, label: l.name, lead: coverBubble(l, 20) })), o => ({ 'data-ledger': String(o.id) }))
 
-const accountSection = () => listSection('accounts', 'Account', S.wallet.accounts.map(a => ({ id: a.id, label: a.name.trim(), lead: accountBubble(a, 20) })), o => ({ 'data-account': String(o.id) }))
+const accountSection = u => listSection(u, 'accounts', 'Account', S.wallet.accounts.map(a => ({ id: a.id, label: a.name.trim(), lead: accountBubble(a, 20) })), o => ({ 'data-account': String(o.id) }))
 
-const tagSection = () => listSection('tags', 'Tags', S.wallet.tags.map(t => ({ id: t.id, label: t.name, lead: h('span', { class: 'tag-dot', style: { background: argb(t.color) } }) })), o => ({ 'data-tag': String(o.id) }))
+const tagSection = u => listSection(u, 'tags', 'Tags', S.wallet.tags.map(t => ({ id: t.id, label: t.name, lead: h('span', { class: 'tag-dot', style: { background: argb(t.color) } }) })), o => ({ 'data-tag': String(o.id) }))
 
 /** Min and Max as typed in the owner's format, and the presets (AmountDialog), answering as typed. */
-function amountSection(where = 'panel') {
+function amountSection(u, where = 'panel') {
   const w = S.wallet
-  const u = ui()
   const q = u.query
   const field = (which, label) => h('input', {
     class: 'field-input amount-field',
@@ -162,26 +163,26 @@ function amountSection(where = 'panel') {
   return section('amount', 'Amount', q.minCents !== null || q.maxCents !== null, () => {
     u.minText = ''
     u.maxText = ''
-    change({ ...u.query, minCents: null, maxCents: null })
+    change(u, { ...u.query, minCents: null, maxCents: null })
   },
   h('div', { class: 'range-row' }, field('min', 'Min'), h('span', { class: 'range-dash', text: '–' }), field('max', 'Max')),
   h('div', { class: 'filter-chips' }, AMOUNT_PRESETS.map(([a, b], i) => chip(presetLabel([a, b]), preset === i, () => {
     if (preset === i) {
       u.minText = ''
       u.maxText = ''
-      change({ ...u.query, minCents: null, maxCents: null })
+      change(u, { ...u.query, minCents: null, maxCents: null })
     } else {
       u.minText = typedAmount(a * 100, w.format.decimal)
       u.maxText = typedAmount(b * 100, w.format.decimal)
-      change({ ...u.query, minCents: a * 100, maxCents: b * 100 })
+      change(u, { ...u.query, minCents: a * 100, maxCents: b * 100 })
     }
   }, null, { 'data-preset': String(i) }))))
 }
 
 /** A day of the span, or its name while unset; it opens the date picker. */
-function dateChip(which, label, className = 'date-chip') {
+function dateChip(u, which, label, className = 'date-chip') {
   const w = S.wallet
-  const q = ui().query
+  const q = u.query
   const day = q[which]
   const t = today()
   const b = h('button', {
@@ -193,7 +194,7 @@ function dateChip(which, label, className = 'date-chip') {
     on: {
       click: async () => {
         const picked = await datePicker(b, { day: day ?? t, today: t, firstDayOfWeek: w.settings.firstDayOfWeek })
-        if (picked !== null) change({ ...ui().query, [which]: picked })
+        if (picked !== null) change(u, { ...u.query, [which]: picked })
       }
     }
   })
@@ -201,9 +202,9 @@ function dateChip(which, label, className = 'date-chip') {
 }
 
 /** From and To, and a period picked whole: a week, an accounting month, a year or any span. */
-function timeSection() {
+function timeSection(u) {
   const w = S.wallet
-  const q = ui().query
+  const q = u.query
   const t = today()
   const pick = h('button', {
     class: 'icon-button',
@@ -221,22 +222,24 @@ function timeSection() {
           has: p => hasBills(w, p),
           onChange: p => {
             const r = periodRange(p, w.rules)
-            change({ ...ui().query, start: r.start, end: r.end })
+            change(u, { ...u.query, start: r.start, end: r.end })
           }
         })
       }
     }
   }, icon('calendar'))
-  return section('time', 'Time', q.start !== null || q.end !== null, () => change({ ...ui().query, start: null, end: null }),
-    h('div', { class: 'range-row' }, dateChip('start', 'From'), h('span', { class: 'range-dash', text: '–' }), dateChip('end', 'To'), pick))
+  return section('time', 'Time', q.start !== null || q.end !== null, () => change(u, { ...u.query, start: null, end: null }),
+    h('div', { class: 'range-row' }, dateChip(u, 'start', 'From'), h('span', { class: 'range-dash', text: '–' }), dateChip(u, 'end', 'To'), pick))
 }
 
-function sections() {
-  return [typeSection(), categorySection(), ledgerSection(), accountSection(), S.wallet.tags.length ? tagSection() : null, amountSection(), timeSection()]
+/** The panel's sections for [u]'s query. */
+function sections(u) {
+  return [typeSection(u), categorySection(u), ledgerSection(u), accountSection(u), S.wallet.tags.length ? tagSection(u) : null, amountSection(u), timeSection(u)]
 }
 
-/** The narrow window's row (FilterScreen's DropPills): each opens its choices under it. */
-function pills(q) {
+/** The narrow window's row (FilterScreen's DropPills) for [u]'s query: each opens its choices under it. */
+function pills(u) {
+  const q = u.query
   const pill = (key, label, on, build) => h('button', {
     class: `pill filter-pill${on ? ' on' : ''}`,
     type: 'button',
@@ -245,15 +248,17 @@ function pills(q) {
     on: { click: e => openChoices(e.currentTarget, build) }
   }, label, icon('down', 'icon tiny'))
   return h('div', { class: 'filter-pills', role: 'group', 'aria-label': 'Filters' },
-    pill('types', 'Bill type', q.types.length > 0, typeSection),
-    pill('categories', 'Category', q.categories.length > 0, categorySection),
-    pill('ledgers', 'Ledger', q.ledgers.length > 0, ledgerSection),
-    pill('accounts', 'Account', q.accounts.length > 0, accountSection),
-    S.wallet.tags.length ? pill('tags', 'Tags', q.tags.length > 0, tagSection) : null,
-    pill('amount', 'Amount', q.minCents !== null || q.maxCents !== null, () => amountSection('pop')),
-    dateChip('start', 'From', 'pill filter-pill'),
-    dateChip('end', 'To', 'pill filter-pill'))
+    pill('types', 'Bill type', q.types.length > 0, () => typeSection(u)),
+    pill('categories', 'Category', q.categories.length > 0, () => categorySection(u)),
+    pill('ledgers', 'Ledger', q.ledgers.length > 0, () => ledgerSection(u)),
+    pill('accounts', 'Account', q.accounts.length > 0, () => accountSection(u)),
+    S.wallet.tags.length ? pill('tags', 'Tags', q.tags.length > 0, () => tagSection(u)) : null,
+    pill('amount', 'Amount', q.minCents !== null || q.maxCents !== null, () => amountSection(u, 'pop')),
+    dateChip(u, 'start', 'From', 'pill filter-pill'),
+    dateChip(u, 'end', 'To', 'pill filter-pill'))
 }
+
+export { pills as filterPills, sections as filterSections }
 
 function openChoices(pill, build) {
   // At the pill's corner rather than the pill: the page drawn again after each choice replaces it.

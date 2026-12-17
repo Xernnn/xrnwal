@@ -9,6 +9,7 @@ import { LockedOut, problemText, SignedOut } from './lib/api.js'
 import { api, hooks, openEditor as openViaHook, READ_ONLY, S, setCopy, theme, today, VERSION } from './state.js'
 import { h, icon, toast } from './ui.js'
 import * as accounts from './views/accounts.js'
+import * as analysis from './views/analysis.js'
 import * as budget from './views/budget.js'
 import * as calendar from './views/calendar.js'
 import * as categories from './views/categories.js'
@@ -28,7 +29,7 @@ import * as shops from './views/shops.js'
 import * as tags from './views/tags.js'
 
 const ROUTES = {}
-for (const m of [home, calendar, reports, accounts, budget, mine, savings, recurring, ledgers, categories, tags, checklists, settings, currencies, data, reminders, filter, shops]) {
+for (const m of [home, calendar, reports, analysis, accounts, budget, mine, savings, recurring, ledgers, categories, tags, checklists, settings, currencies, data, reminders, filter, shops]) {
   for (const [name, def] of Object.entries(m.routes)) {
     if (name in ROUTES) throw new Error(`route ${name} twice`)
     ROUTES[name] = def
@@ -39,6 +40,7 @@ const NAV = [
   ['home', 'Home', '#/'],
   ['calendar', 'Calendar', '#/calendar'],
   ['reports', 'Reports', '#/reports'],
+  ['analysis', 'Analysis', '#/analysis'],
   ['accounts', 'Accounts', '#/accounts'],
   ['budget', 'Budget', '#/budget'],
   ['mine', 'Mine', '#/mine']

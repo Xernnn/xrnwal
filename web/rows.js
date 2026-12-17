@@ -1,12 +1,14 @@
 // Bills as every list shows them (ui/Components.kt's BillRow, DayHeader, BillDays): a row with the
 // category's icon, its name, the account and note, tags, the amount and time, grouped into days with
 // their totals. A click opens the bill; the right button, or the menu key, offers Edit, Add again
-// today and Delete, the last two with Undo, as holding a bill does on the phone.
+// today and Delete, the last two with Undo, as holding a bill does on the phone. Ctrl- and
+// Shift-clicks pick bills to change at once instead (select.js).
 
 import { menu } from './components.js'
 import { billOf as rowBill } from './lib/wallet.js'
 import { browserOffset, dayHeader, localDay, localMinutes, timeText } from './lib/periods.js'
 import { argb, billCount, billDay, billMinutes, EXPENSE, INCOME, TRANSFER, totals } from './lib/wallet.js'
+import { isPicked, pick } from './select.js'
 import { arrows, openEditor, recorded, S, today, write } from './state.js'
 import { bubble, h, icon, toast } from './ui.js'
 
@@ -108,11 +110,13 @@ export function billRow(bill, { account = null } = {}) {
     !bill.inBudget && bill.type === EXPENSE ? icon('donut', 'icon tiny muted') : null
   ].filter(Boolean)
   const row = h('button', {
-    class: 'bill-row',
+    class: `bill-row${isPicked(bill.id) ? ' picked' : ''}`,
     type: 'button',
     'data-bill': String(bill.id),
     on: {
-      click: () => openEditor(bill.id),
+      click: ev => {
+        if (!pick(ev, bill.id)) openEditor(bill.id)
+      },
       contextmenu: ev => {
         ev.preventDefault()
         billMenu(bill, { x: ev.clientX, y: ev.clientY })

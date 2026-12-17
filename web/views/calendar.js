@@ -12,6 +12,7 @@ import { calendarPage, dayBills, fitClass, hasBills, moveDay, namesMonth, spansM
 import { dateText, dayHeader, inRange, MONTH_NAMES, monthOf, monthRange, spanText, ymd } from '../lib/periods.js'
 import { ledgerPicker } from '../parts.js'
 import { dayBlock } from '../rows.js'
+import { selectable } from '../select.js'
 import { arrows, go, openEditor, render, S, shownLedger, today, uiOf } from '../state.js'
 import { h, icon } from '../ui.js'
 import { routeName } from './home.js'
@@ -118,6 +119,7 @@ function side(page, ledgerId, t) {
   const stat = (label, value, arrow = null, cls = '') => h('div', { class: 'stat' },
     h('span', { class: 'stat-label' }, arrow ? h('span', { class: `arrow ${cls}`, text: arrow }) : null, label), h('div', { class: 'stat-value', text: value }))
   const bills = dayBills(w, u.day, ledgerId, t)
+  selectable(bills.map(b => b.id))
   return h('div', { class: 'cal-side' },
     h('div', { class: `panel cal-totals stats-row${fitClass([page.expense, page.income, page.balance].map(c => w.money(c)))}` },
       stat('Expenses', w.money(page.expense), a.expense, 'expense-arrow'),

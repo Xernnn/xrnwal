@@ -362,3 +362,24 @@ function plusMonthsDay(day, n) {
   const last = new Date(Date.UTC(y, m + 1, 0)).getUTCDate()
   return Math.floor(Date.UTC(y, m, Math.min(d.getUTCDate(), last)) / 86400000)
 }
+
+/**
+ * The made-up year for Analysis: richDoc with two saved views, a tax label on the games, more tags,
+ * and this month's latest coffee entered twice.
+ */
+export function analysisDoc(today) {
+  const doc = richDoc(today)
+  const view = (id, name, spec, sort) => ({ id, name, spec: JSON.stringify(spec), sort })
+  const query = (extra = {}) => ({ text: '', types: [], categories: [], ledgers: [], accounts: [], tags: [], minCents: null, maxCents: null, start: null, end: null, ...extra })
+  doc.views = [
+    view(1, 'Food by week', { rows: 'category', cols: 'week', measure: 'spending', query: query({ categories: [1] }) }, 0),
+    view(2, 'Net by quarter', { rows: 'top', cols: 'quarter', measure: 'net', query: query() }, 1)
+  ]
+  doc.taxKinds = [{ id: 1, name: 'Work', sort: 0 }, { id: 2, name: 'Donations', sort: 1 }]
+  for (const b of doc.bills) if (b.note === 'Game') b.taxId = 1
+  const coffees = doc.bills.filter(b => b.note === 'Flat white')
+  for (const b of coffees.slice(-40).filter((_, i) => i % 3 === 0)) doc.billTags.push({ billId: b.id, tagId: 1 })
+  const latest = coffees.filter(b => b.atMillis <= at(today, 23 * 60)).at(-1)
+  doc.bills.push({ ...latest, id: Math.max(...doc.bills.map(b => b.id)) + 1, atMillis: latest.atMillis + 4 * 60_000, photo: 'receipt-1.jpg' })
+  return doc
+}
