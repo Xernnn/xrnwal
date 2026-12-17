@@ -169,10 +169,9 @@ function doEdit(out, edit, now) {
       row.offsetSeconds = browserOffset(row.atMillis)
     }
     const after = billOf(row)
-    // What lands in an account in another currency is fixed again only when what decides it changed.
-    if (['type', 'accountId', 'toAccountId', 'amountCents', 'currency'].some(k => k in c)) {
-      row.toAmountCents = wallet.fixedAmount(after, before)
-    }
+    // What lands in an account in another currency, as the phone's Save works it out every time: kept
+    // (scaled to a new amount) while type, currency and account stay, fixed now when the bill had none.
+    row.toAmountCents = wallet.fixedAmount(after, before)
     checkBill(wallet, billOf(row), 'ledgerId' in c)
     bills[at] = row
     if (c.tagIds) putTags(out, edit.id, c.tagIds)

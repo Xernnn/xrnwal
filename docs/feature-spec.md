@@ -545,8 +545,8 @@ a phone (below).
   saved changes only that bill, as the phone's Save would (a transfer has no
   category, the others no second account or fee; a new currency takes its rate now; the amount
   fixed into an account in another currency is worked out again only when the amount, type,
-  account or currency changed). A bill keeps its moment unless its date or time were changed;
-  then it is in the laptop's zone. A new bill takes the next id, the moment the editor opened and
+  account or currency changed, or when the bill had none). A bill keeps its moment unless its date
+  or time were changed; then it is in the laptop's zone. A new bill takes the next id, the moment the editor opened and
   the laptop's zone. The whole copy goes up with `If-Match` and `X-Base-Tag`, as the phone sends
   it. When another device wrote first, the page reads that copy and does the same edit to it, so
   it never writes over a newer copy, and the phone takes the page's copy as following its own.
