@@ -15,6 +15,7 @@ import androidx.core.app.NotificationManagerCompat
 import com.xern.xrnwal.MainActivity
 import com.xern.xrnwal.R
 import com.xern.xrnwal.WalletApp
+import com.xern.xrnwal.data.Allocations
 import com.xern.xrnwal.data.BillType
 import com.xern.xrnwal.data.Draft
 import com.xern.xrnwal.data.NoticeSettings
@@ -74,7 +75,7 @@ data class DraftNote(
 
         /** "$84  +$20": what was spent and what came in, without those whose currency has no rate. */
         fun Snapshot.totalOf(drafts: List<Draft>, f: Fmt): String {
-            val totals = drafts.filter(::hasRate).map { billOf(it, ledgerId = 0) }.totals()
+            val totals = drafts.filter(::hasRate).map { billOf(it, ledgerId = 0) }.totals(Allocations.NONE)
             return listOfNotNull(
                 f.money(totals.expense).takeIf { totals.expense != 0L },
                 f.signed(totals.income).takeIf { totals.income != 0L },

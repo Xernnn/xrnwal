@@ -1,5 +1,6 @@
 package com.xern.xrnwal
 
+import com.xern.xrnwal.data.Allocations
 import com.xern.xrnwal.data.Bill
 import com.xern.xrnwal.data.BillType
 import com.xern.xrnwal.data.Category
@@ -71,7 +72,7 @@ class InsightsTest {
             bill(LocalDate.of(2026, 10, 21), 100_000, type = BillType.INCOME),
             bill(LocalDate.of(2026, 10, 22), 5_000, type = BillType.TRANSFER),
         )
-        val flows = Insights.flows(bills, listOf(YearMonth.of(2026, 10), YearMonth.of(2026, 11)), late)
+        val flows = Insights.flows(bills, listOf(YearMonth.of(2026, 10), YearMonth.of(2026, 11)), late, Allocations.NONE)
         assertEquals(Insights.Flow(YearMonth.of(2026, 10), 0, 1_000), flows[0])
         assertEquals(Insights.Flow(YearMonth.of(2026, 11), 100_000, 4_000), flows[1])
         assertEquals(96_000L, flows[1].net)
@@ -133,7 +134,7 @@ class InsightsTest {
             // Recorded by a recurring rule: a date, not a habit.
             bill(LocalDate.of(2026, 11, 9), 165_000).copy(recurringId = 3),
         )
-        val averages = Insights.weekdayAverages(bills, range, today)
+        val averages = Insights.weekdayAverages(bills, range, today, by = Allocations.NONE)
         assertEquals(2_000L, averages[DayOfWeek.MONDAY])
         assertEquals(300L, averages[DayOfWeek.THURSDAY])
         assertEquals(0L, averages[DayOfWeek.SUNDAY])
@@ -172,12 +173,12 @@ class InsightsTest {
             bill(LocalDate.of(2026, 2, 26), 4_000), // February's
             bill(LocalDate.of(2027, 1, 10), 8_000), // December's
         )
-        val points = Stats.trend(bills, year, range, BillType.EXPENSE, late)
+        val points = Stats.trend(bills, year, range, BillType.EXPENSE, late, Allocations.NONE)
         assertEquals(listOf(2_000L, 4_000L) + List(9) { 0L } + 8_000L, points.map { it.cents })
         assertEquals(LocalDate.of(2026, 1, 25), points[0].date)
         // Its points add up to the year's total, and its months are those of the month charts.
-        assertEquals(bills.inRange(range).totals().expense, points.sumOf { it.cents })
-        assertEquals(Insights.flows(bills, Insights.window(year, range, late), late).map { it.expense }, points.map { it.cents })
+        assertEquals(bills.inRange(range).totals(Allocations.NONE).expense, points.sumOf { it.cents })
+        assertEquals(Insights.flows(bills, Insights.window(year, range, late), late, Allocations.NONE).map { it.expense }, points.map { it.cents })
         // The average divides by the accounting months begun: 20 November is still October's.
         assertEquals(10L, Stats.averageUnits(year, range, LocalDate.of(2026, 11, 20), late))
         assertEquals(11L, Stats.averageUnits(year, range, LocalDate.of(2026, 11, 25), late))

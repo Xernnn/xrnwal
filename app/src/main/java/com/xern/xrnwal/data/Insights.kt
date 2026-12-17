@@ -35,9 +35,9 @@ object Insights {
         val net: Long get() = income - expense
     }
 
-    /** Income and expenses in each of [months], counted as accounting months. */
-    fun flows(bills: List<Bill>, months: List<YearMonth>, rules: PeriodRules): List<Flow> = months.map { month ->
-        val totals = bills.inRange(rules.monthRange(month)).totals()
+    /** Income and expenses in each of [months], counted as accounting months, your own part of each ([by]). */
+    fun flows(bills: List<Bill>, months: List<YearMonth>, rules: PeriodRules, by: Allocations): List<Flow> = months.map { month ->
+        val totals = bills.inRange(rules.monthRange(month)).totals(by)
         Flow(month, totals.income, totals.expense)
     }
 
@@ -49,6 +49,7 @@ object Insights {
     /**
      * Expenses in each of [months], split into the [top] categories over all of them, largest first,
      * and one slice of the rest, uncategorised bills included. Subcategories count towards their parent, as Reports' ranking folds them.
+     * Your own part of each bill counts, each part of a split bill in its own category.
      */
     fun mix(snapshot: Snapshot, bills: List<Bill>, months: List<YearMonth>, rules: PeriodRules, top: Int = 5): List<Slice> {
         val ranges = months.map { rules.monthRange(it) }
@@ -57,8 +58,9 @@ object Insights {
             if (bill.type != BillType.EXPENSE) return@forEach
             val index = ranges.indexOfFirst { bill.date in it }
             if (index < 0) return@forEach
-            val key = snapshot.topCategory(bill.categoryId)?.id
-            byCategory.getOrPut(key) { LongArray(months.size) }[index] += bill.baseCents
+            for ((key, cents) in snapshot.allocations.byKey(bill) { snapshot.topCategory(it)?.id }) {
+                byCategory.getOrPut(key) { LongArray(months.size) }[index] += cents
+            }
         }
         // Bills with no category go with the rest, so there is only ever one slice without a name.
         val ranked = byCategory.entries.filter { snapshot.categoryById[it.key] != null }.sortedByDescending { it.value.sum() }
@@ -70,9 +72,9 @@ object Insights {
         return kept + Slice(null, other.toList())
     }
 
-    /** What was spent (or earned, with [type]) on each day of [range] that had any. */
-    fun daily(bills: List<Bill>, range: DateRange, type: Int = BillType.EXPENSE): Map<LocalDate, Long> =
-        bills.filter { it.type == type && it.date in range }.groupBy { it.date }.mapValues { (_, day) -> day.sumOf { it.baseCents } }
+    /** What was spent (or earned, with [type]) on each day of [range] that had any, your own part of each ([by]). */
+    fun daily(bills: List<Bill>, range: DateRange, type: Int = BillType.EXPENSE, by: Allocations): Map<LocalDate, Long> =
+        bills.filter { it.type == type && it.date in range }.groupBy { it.date }.mapValues { (_, day) -> day.sumOf { by.ownBase(it) } }
 
     /**
      * Where the shades of the day chart change: above each figure a day is a shade darker. Taken from
@@ -94,10 +96,10 @@ object Insights {
      * rule recorded are left out: rent falls on a date, not a weekday, and one would make whichever
      * weekday the 1st was look like the dearest.
      */
-    fun weekdayAverages(bills: List<Bill>, range: DateRange, today: LocalDate, type: Int = BillType.EXPENSE): Map<DayOfWeek, Long> {
+    fun weekdayAverages(bills: List<Bill>, range: DateRange, today: LocalDate, type: Int = BillType.EXPENSE, by: Allocations): Map<DayOfWeek, Long> {
         val end = minOf(range.endInclusive, maxOf(today, range.start))
         val days = generateSequence(range.start) { it.plusDays(1) }.takeWhile { it <= end }.toList()
-        val totals = daily(bills.filter { it.recurringId == null }, DateRange(range.start, end), type)
+        val totals = daily(bills.filter { it.recurringId == null }, DateRange(range.start, end), type, by)
         return DayOfWeek.entries.associateWith { weekday ->
             val matching = days.filter { it.dayOfWeek == weekday }
             if (matching.isEmpty()) 0L else Math.round(matching.sumOf { totals[it] ?: 0L }.toDouble() / matching.size)

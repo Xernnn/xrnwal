@@ -266,7 +266,7 @@ private fun TwelveMonths(period: Period) {
     val range = period.range(rules)
     val months = Insights.window(period, range, rules)
     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        FlowCard(Insights.flows(sampleBills, months, rules), months.last())
+        FlowCard(Insights.flows(sampleBills, months, rules, sampleSnapshot.allocations), months.last())
         MixCard(Insights.mix(sampleSnapshot, sampleBills, months, rules), months, months.last())
     }
 }

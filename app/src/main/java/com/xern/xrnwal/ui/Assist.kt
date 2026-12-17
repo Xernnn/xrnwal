@@ -59,6 +59,7 @@ import com.xern.xrnwal.data.Settings
 import com.xern.xrnwal.data.Snapshot
 import com.xern.xrnwal.data.UnusableBackup
 import com.xern.xrnwal.data.totals
+import com.xern.xrnwal.data.Totals
 import com.xern.xrnwal.domain.Belonging
 import com.xern.xrnwal.domain.Currencies
 import com.xern.xrnwal.domain.Dates
@@ -344,13 +345,17 @@ internal fun searchTerms(text: String): List<String> =
 private val WITH_CENTS = Regex("""\d+[.,]\d0""")
 private val BETWEEN_TERMS = Regex("""，|(?<!\d),|,(?!\d)""")
 
-/** A bill matches if any term hits its category, note, tags or amount, with either decimal mark. */
+/** A bill matches if any term hits its category (or a part's), note, tags or amount, with either decimal mark. */
 private fun matchesQuery(bill: Bill, s: Snapshot, terms: List<String>): Boolean {
     if (terms.isEmpty()) return true
     val parent = s.topCategory(bill.categoryId)?.name.orEmpty()
     val haystack = buildList {
         add(s.categoryLabel(bill.categoryId))
         add(parent)
+        s.partsOf(bill.id).forEach { part ->
+            add(s.categoryLabel(part.categoryId))
+            add(s.topCategory(part.categoryId)?.name.orEmpty())
+        }
         add(bill.note)
         s.tagsOf(bill.id).forEach { add(it.name) }
         val amount = Money.fromCents(bill.amountCents).stripTrailingZeros().toPlainString()
@@ -372,12 +377,14 @@ data class BillQuery(
     val start: LocalDate? = null,
     val end: LocalDate? = null,
 ) {
+    private fun expanded(s: Snapshot): Set<Long> = categories + s.categories.filter { it.parentId in categories }.map { it.id }
+
     fun apply(s: Snapshot): List<Bill> {
         val terms = searchTerms(text)
-        val expanded = categories + s.categories.filter { it.parentId in categories }.map { it.id }
+        val expanded = expanded(s)
         return s.bills.filter { bill ->
             (types.isEmpty() || bill.type.toLong() in types) &&
-                (expanded.isEmpty() || bill.categoryId in expanded) &&
+                (expanded.isEmpty() || bill.categoryId in expanded || s.partsOf(bill.id).any { it.categoryId in expanded }) &&
                 (ledgers.isEmpty() || bill.ledgerId in ledgers) &&
                 (accounts.isEmpty() || bill.accountId in accounts || bill.toAccountId in accounts) &&
                 (tags.isEmpty() || s.tagIdsOf(bill.id).any { it in tags }) &&
@@ -387,6 +394,25 @@ data class BillQuery(
                 (end == null || bill.date <= end) &&
                 matchesQuery(bill, s, terms)
         }
+    }
+
+    /**
+     * What [bills] found by this query come to, your own part of each: with categories chosen, only
+     * the parts in them, so a category's figure here is the one Reports ranks it at.
+     */
+    fun totals(s: Snapshot, bills: List<Bill>): Totals {
+        val expanded = expanded(s)
+        if (expanded.isEmpty()) return bills.totals(s.allocations)
+        var expense = 0L
+        var income = 0L
+        for (bill in bills) {
+            val cents = s.allocations.byCategory(bill).sumOf { (id, c) -> if (id in expanded) c else 0L }
+            when (bill.type) {
+                BillType.EXPENSE -> expense += cents
+                BillType.INCOME -> income += cents
+            }
+        }
+        return Totals(expense, income)
     }
 }
 
@@ -534,7 +560,7 @@ fun FilterScreen(category: Long, start: Long, end: Long, type: Int) {
     }
     var open by remember { mutableStateOf<String?>(null) }
     val results = remember(s, query) { query.apply(s) }
-    val totals = remember(results) { results.totals() }
+    val totals = remember(s, query, results) { query.totals(s, results) }
     val days = remember(results) { results.groupBy { it.date }.toList() }
 
     Page("Filter") {

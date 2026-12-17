@@ -473,8 +473,8 @@ fun BillRow(
         }
         Column(Modifier.padding(start = 14.dp).weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             if (bill.type == BillType.TRANSFER) {
-                val from = snapshot.accountById[bill.accountId]?.name ?: "No account"
-                val to = snapshot.accountById[bill.toAccountId]?.name ?: "No account"
+                val from = snapshot.accountOrPerson(bill.accountId)?.name ?: "No account"
+                val to = snapshot.accountOrPerson(bill.toAccountId)?.name ?: "No account"
                 // From over To with a small arrow down between, as the reference writes a transfer.
                 Text(from, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Icon(Icons.Filled.KeyboardDoubleArrowDown, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
@@ -593,7 +593,7 @@ fun TagChip(name: String, color: Color) {
 @Composable
 fun DayHeader(date: LocalDate, bills: List<Bill>) {
     val f = fmt()
-    val totals = bills.totals()
+    val totals = bills.totals(snap().allocations)
     Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 12.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         val prefix = if (date == LocalDate.now()) "Today " else ""
         Text(prefix + Dates.dayHeader(date), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)

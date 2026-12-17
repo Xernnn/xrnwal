@@ -170,8 +170,9 @@ object BillCsv {
                 Money.fromCents(bill.amountCents).toPlainString(),
                 bill.currency,
                 bill.rate.toString(),
-                snapshot.accountById[bill.accountId]?.name.orEmpty(),
-                snapshot.accountById[bill.toAccountId]?.name.orEmpty(),
+                // A bill a person paid, or a settle-up, names the person (Snapshot.accountOrPerson).
+                snapshot.accountOrPerson(bill.accountId)?.name.orEmpty(),
+                snapshot.accountOrPerson(bill.toAccountId)?.name.orEmpty(),
                 Money.fromCents(bill.feeCents).toPlainString(),
                 snapshot.ledgerById[bill.ledgerId]?.name.orEmpty(),
                 snapshot.tagsOf(bill.id).joinToString(";") { it.name },

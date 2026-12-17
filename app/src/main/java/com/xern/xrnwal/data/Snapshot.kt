@@ -40,9 +40,10 @@ data class Snapshot(
      * no list, picker or figure that reads it shows them or counts them; see [ownAccounts].
      */
     val people: List<Account> = emptyList(),
-    // The other tables of copy version 4 (docs/next.md, "New data"). No figure reads them yet.
+    /** How bills are split over categories and shared with [people]: see [allocations]. */
     val billParts: List<BillPart> = emptyList(),
     val billShares: List<BillShare> = emptyList(),
+    // The other tables of copy version 4 (docs/next.md, "New data").
     val holdings: List<Holding> = emptyList(),
     val lots: List<Lot> = emptyList(),
     val valuations: List<Valuation> = emptyList(),
@@ -53,6 +54,24 @@ data class Snapshot(
 ) {
     val categoryById = categories.associateBy { it.id }
     val accountById = accounts.associateBy { it.id }
+    val personById = people.associateBy { it.id }
+
+    /**
+     * Each bill's parts and shares, and who is a person (docs/next.md part 3): every figure that sums
+     * bills by type or by category counts through these, so only your own part counts.
+     */
+    val allocations: Allocations by lazy { Allocations(billParts, billShares, people.mapTo(HashSet()) { it.id }) }
+    private val partsByBill by lazy { billParts.groupBy { it.billId } }
+    private val sharesByBill by lazy { billShares.groupBy { it.billId } }
+
+    /** Bill [billId]'s parts, largest first (then in category order), or none for a bill of one category. */
+    fun partsOf(billId: Long): List<BillPart> = partsByBill[billId].orEmpty().sortedWith(compareByDescending<BillPart> { it.amountCents }.thenBy { it.categoryId })
+
+    /** What each person owes you for bill [billId], in the bill's currency. */
+    fun sharesOf(billId: Long): List<BillShare> = sharesByBill[billId].orEmpty()
+
+    /** One of your accounts, or else a person: whoever a bill names as paying or receiving. */
+    fun accountOrPerson(id: Long?): Account? = if (id == null) null else accountById[id] ?: personById[id]
     val ledgerById = ledgers.associateBy { it.id }
     val tagById = tags.associateBy { it.id }
     /** The drafts under To confirm, newest first. They count in no total. */
@@ -64,8 +83,11 @@ data class Snapshot(
     fun tagsOf(billId: Long): List<Tag> = tagsByBill[billId].orEmpty().mapNotNull { tagById[it] }
     fun tagIdsOf(billId: Long): List<Long> = tagsByBill[billId].orEmpty()
 
-    /** An account's name on a recurring item: "Deleted" for one that is gone ([Recurring.accountGone]), null for none. */
-    fun accountName(id: Long?): String? = if (id == null) null else accountById[id]?.name?.trim() ?: DELETED_ACCOUNT
+    /**
+     * An account's name on a bill or a recurring item: a person's name for a bill a person paid, "Deleted" for
+     * one that is gone ([Recurring.accountGone]), null for none.
+     */
+    fun accountName(id: Long?): String? = if (id == null) null else accountOrPerson(id)?.name?.trim() ?: DELETED_ACCOUNT
 
     fun categoryLabel(id: Long?): String {
         val category = categoryById[id] ?: return "Uncategorised"
@@ -78,12 +100,13 @@ data class Snapshot(
     }
 
     /**
-     * Whether a bill or a recurring item uses [category] or one of its subcategories. Deleting it takes
-     * the subcategories too, and anything left using one would be Uncategorised for good.
+     * Whether a bill, a part of a split bill or a recurring item uses [category] or one of its
+     * subcategories. Deleting it takes the subcategories too, and anything left using one would be
+     * Uncategorised for good.
      */
     fun categoryInUse(category: Category): Boolean {
         val ids = categories.filter { it.parentId == category.id }.mapTo(hashSetOf(category.id)) { it.id }
-        return bills.any { it.categoryId in ids } || recurring.any { it.categoryId in ids }
+        return bills.any { it.categoryId in ids } || recurring.any { it.categoryId in ids } || billParts.any { it.categoryId in ids }
     }
 
     /**
@@ -116,7 +139,7 @@ data class Snapshot(
      * its amount scaled to a new one.
      */
     fun fixedAmount(bill: Bill, before: Bill? = null): Long? {
-        val account = accountById[fixedAccountId(bill)] ?: return null
+        val account = accountOrPerson(fixedAccountId(bill)) ?: return null
         if (account.currency == bill.currency) return null
         val kept = before?.toAmountCents
         if (kept != null && before.type == bill.type && before.currency == bill.currency &&
@@ -153,8 +176,8 @@ data class Snapshot(
      * it was. Any other transfer has just its accounts swapped.
      */
     fun swapped(bill: Bill): Bill {
-        val from = accountById[bill.accountId]
-        val to = accountById[bill.toAccountId]
+        val from = accountOrPerson(bill.accountId)
+        val to = accountOrPerson(bill.toAccountId)
         if (to == null || to.currency == bill.currency || (from != null && from.currency != bill.currency)) {
             val plain = bill.copy(accountId = bill.toAccountId, toAccountId = bill.accountId, toAmountCents = null)
             return plain.copy(toAmountCents = fixedAmount(plain))
@@ -293,9 +316,73 @@ data class Snapshot(
      */
     fun balance(account: Account): Long {
         val latest = adjustmentsOf(account.id).firstOrNull()
-            ?: return account.openingCents + bills.sumOf { effectOn(it, account) } + depositsInto(account) - depositsOutOf(account)
+            ?: return account.openingCents + bills.sumOf { effectOn(it, account) } + sharedTo(account) +
+                depositsInto(account) - depositsOutOf(account)
         return latest.afterCents + bills.filter { it.atMillis > latest.atMillis }.sumOf { effectOn(it, account) } +
-            depositsInto(account, latest.atMillis) - depositsOutOf(account, latest.atMillis)
+            sharedTo(account, latest.atMillis) + depositsInto(account, latest.atMillis) - depositsOutOf(account, latest.atMillis)
+    }
+
+    /**
+     * What [person] owes you for bills you paid: their shares, each in [person]'s currency. With
+     * [afterMillis], only those of bills dated after then. A share counts only on an expense paid from
+     * one of your own accounts (docs/cases/allocation.json), and only a person has any; for one of your
+     * own accounts this is 0. As xrnhub's wallet.py shared_to().
+     */
+    fun sharedTo(person: Account, afterMillis: Long? = null): Long {
+        if (person.kind != AccountKind.PERSON || billShares.isEmpty()) return 0
+        var total = 0L
+        for (bill in sharedBills) {
+            if (afterMillis != null && bill.atMillis <= afterMillis) continue
+            for (share in sharesOf(bill.id)) if (share.accountId == person.id) total += inAccountCurrency(bill, person, share.amountCents)
+        }
+        return total
+    }
+
+    /** The bills with shares that count: expenses paid from one of your own accounts. */
+    private val sharedBills: List<Bill> by lazy {
+        val ids = billShares.mapTo(HashSet()) { it.billId }
+        bills.filter { it.id in ids && it.type == BillType.EXPENSE && !allocations.isPerson(it.accountId) }
+    }
+
+    /** [person]'s share of [bill], in [person]'s currency, when it counts; else 0. */
+    fun shareOf(bill: Bill, person: Account): Long {
+        if (bill.type != BillType.EXPENSE || allocations.isPerson(bill.accountId)) return 0
+        val cents = sharesOf(bill.id).firstOrNull { it.accountId == person.id }?.amountCents ?: return 0
+        return inAccountCurrency(bill, person, cents)
+    }
+
+    /**
+     * What [bill] did to [person]'s balance, in [person]'s currency: a bill they paid takes it down, a
+     * transfer with them moves it, and their share of a bill you paid puts it up.
+     */
+    fun personEffect(bill: Bill, person: Account): Long = effectOn(bill, person) + shareOf(bill, person)
+
+    /**
+     * Everything between you and [person], newest first: bills they paid, transfers with them, and
+     * bills you paid that they share.
+     */
+    fun betweenYouAnd(person: Account): List<Bill> = bills.filter {
+        it.accountId == person.id || it.toAccountId == person.id || shareOf(it, person) != 0L
+    }.sortedWith(compareByDescending<Bill> { it.atMillis }.thenByDescending { it.id })
+
+    /**
+     * The transfer that settles up with [person]: what they owe you comes from them into [account];
+     * what you owe them goes from [account] to them. Null when you are square. In [person]'s currency.
+     */
+    fun settleUp(person: Account, account: Account?, ledgerId: Long, atMillis: Long): Bill? {
+        val owed = balance(person)
+        if (owed == 0L) return null
+        val bill = Bill(
+            ledgerId = ledgerId,
+            type = BillType.TRANSFER,
+            accountId = if (owed > 0) person.id else account?.id,
+            toAccountId = if (owed > 0) account?.id else person.id,
+            amountCents = kotlin.math.abs(owed),
+            currency = person.currency,
+            rate = rate(person.currency),
+            atMillis = atMillis,
+        )
+        return bill
     }
 
     /**
@@ -312,10 +399,14 @@ data class Snapshot(
 
     fun balanceInBase(account: Account): Long = Money.convert(balance(account), rate(account.currency))
 
+    /**
+     * Your accounts and the people, those included in the total and not archived: what someone owes
+     * you is an asset, what you owe them a debt (docs/next.md part 3), as xrnhub's net_worth() counts.
+     */
     fun netAssets(): AssetSummary {
         var assets = 0L
         var debts = 0L
-        accounts.filter { it.includeInTotal && !it.archived }.forEach {
+        (accounts + people).filter { it.includeInTotal && !it.archived }.forEach {
             val value = balanceInBase(it)
             if (it.kind == AccountKind.CREDIT || value < 0) debts += value else assets += value
         }
@@ -353,13 +444,17 @@ data class Totals(val expense: Long, val income: Long) {
     val balance: Long get() = income - expense
 }
 
-fun Iterable<Bill>.totals(): Totals {
+/**
+ * Expenses and income in the base currency, each bill counting only your own part ([by]): a bill
+ * shared with people counts less what they owe you (docs/next.md part 3).
+ */
+fun Iterable<Bill>.totals(by: Allocations): Totals {
     var expense = 0L
     var income = 0L
     forEach {
         when (it.type) {
-            BillType.EXPENSE -> expense += it.baseCents
-            BillType.INCOME -> income += it.baseCents
+            BillType.EXPENSE -> expense += by.ownBase(it)
+            BillType.INCOME -> income += by.ownBase(it)
         }
     }
     return Totals(expense, income)
@@ -404,14 +499,15 @@ object Stats {
         categoryId: Long? = null,
     ): BudgetStatus {
         val range = rules.monthRange(month)
+        val by = snapshot.allocations
+        // Your own part only; a category's budget counts the parts in it or its subcategories.
+        fun counts(id: Long?) = id == categoryId || snapshot.categoryById[id]?.parentId == categoryId
         val spent = snapshot.bills.asSequence()
             .filter { it.type == BillType.EXPENSE && it.inBudget && it.date in range }
             .filter { includeFuture || it.date <= today }
-            .filter {
-                categoryId == null || it.categoryId == categoryId ||
-                    snapshot.categoryById[it.categoryId]?.parentId == categoryId
+            .sumOf { bill ->
+                if (categoryId == null) by.ownBase(bill) else by.byCategory(bill).sumOf { (id, cents) -> if (counts(id)) cents else 0L }
             }
-            .sumOf { it.baseCents }
         val daysLeft = if (today in range) ChronoUnit.DAYS.between(today, range.endInclusive) + 1 else 0
         val remaining = (budgetCents - spent).coerceAtLeast(0)
         return BudgetStatus(budgetCents, spent, if (daysLeft > 0) remaining / daysLeft else 0)
@@ -452,13 +548,13 @@ object Stats {
         val spent = snapshot.bills.asSequence()
             .filter { it.type == BillType.EXPENSE && it.inBudget && it.date in range }
             .filter { includeFuture || it.date <= today }
-            .sumOf { it.baseCents }
+            .sumOf { snapshot.allocations.ownBase(it) }
         return budgetCents * ChronoUnit.MONTHS.between(from, month) - spent
     }
 
-    /** Income minus expenses for everything up to the period's end. */
-    fun carriedBalance(bills: List<Bill>, end: LocalDate): Long =
-        bills.filter { it.date <= end }.totals().balance
+    /** Income minus expenses, your own part of each, for everything up to the period's end. */
+    fun carriedBalance(bills: List<Bill>, end: LocalDate, by: Allocations): Long =
+        bills.filter { it.date <= end }.totals(by).balance
 
     /**
      * Units an average divides by. The current period counts only what has elapsed: of a year, the
@@ -478,15 +574,18 @@ object Stats {
     /** One step of a trend: its label under the chart, its total, and the day it starts on. */
     data class Point(val label: String, val cents: Long, val date: LocalDate)
 
-    /** Monthly points for a year, one per accounting month as [rules] place them; daily points otherwise. Income or expenses only. */
-    fun trend(bills: List<Bill>, period: Period, range: DateRange, type: Int, rules: PeriodRules = PeriodRules()): List<Point> {
+    /**
+     * Monthly points for a year, one per accounting month as [rules] place them; daily points otherwise.
+     * Income or expenses only, your own part of each ([by]).
+     */
+    fun trend(bills: List<Bill>, period: Period, range: DateRange, type: Int, rules: PeriodRules = PeriodRules(), by: Allocations): List<Point> {
         val matching = bills.filter { it.type == type && it.date in range }
         if (period is Period.Year) {
             val byMonth = matching.groupBy { rules.monthOf(it.date).monthValue }
             return (1..12).map { month ->
                 Point(
                     java.time.Month.of(month).getDisplayName(TextStyle.SHORT, Locale.ENGLISH),
-                    byMonth[month].orEmpty().sumOf { it.baseCents },
+                    byMonth[month].orEmpty().sumOf { by.ownBase(it) },
                     rules.monthRange(YearMonth.of(period.year, month)).start,
                 )
             }
@@ -494,7 +593,7 @@ object Stats {
         val byDay = matching.groupBy { it.date }
         return generateSequence(range.start) { it.plusDays(1) }
             .takeWhile { it <= range.endInclusive }
-            .map { Point(it.dayOfMonth.toString(), byDay[it].orEmpty().sumOf { bill -> bill.baseCents }, it) }
+            .map { Point(it.dayOfMonth.toString(), byDay[it].orEmpty().sumOf { bill -> by.ownBase(bill) }, it) }
             .toList()
     }
 
@@ -530,24 +629,32 @@ object Stats {
 
     data class Rank(val category: Category?, val cents: Long, val share: Double, val count: Int)
 
-    /** Spending by category, largest first. [topLevel] folds subcategories into their parent. */
+    /**
+     * Spending by category, largest first. [topLevel] folds subcategories into their parent. Your own
+     * part of each bill counts, each part of a split bill under its own category; a row's count is the
+     * bills with any of their own part in it.
+     */
     fun ranking(snapshot: Snapshot, bills: List<Bill>, type: Int, topLevel: Boolean): List<Rank> {
+        val by = snapshot.allocations
         val matching = bills.filter { it.type == type }
-        val total = matching.sumOf { it.baseCents }
-        return matching
-            .groupBy { (if (topLevel) snapshot.topCategory(it.categoryId) else snapshot.categoryById[it.categoryId])?.id }
-            .map { (id, group) ->
-                val cents = group.sumOf { it.baseCents }
-                Rank(
-                    snapshot.categoryById[id],
-                    cents,
-                    if (total == 0L) 0.0 else cents * 100.0 / total,
-                    group.size,
-                )
+        val total = matching.sumOf { by.ownBase(it) }
+        // In the order each key is first met, as groupBy kept it, so equal sums keep their order.
+        val cents = LinkedHashMap<Long?, Long>()
+        val counts = HashMap<Long?, Int>()
+        for (bill in matching) {
+            val parts = by.byKey(bill) { id -> (if (topLevel) snapshot.topCategory(id) else snapshot.categoryById[id])?.id }
+            for ((key, value) in parts) {
+                if (value == 0L) continue
+                cents[key] = (cents[key] ?: 0) + value
+                counts[key] = (counts[key] ?: 0) + 1
             }
-            .sortedByDescending { it.cents }
+        }
+        return cents.map { (id, sum) ->
+            Rank(snapshot.categoryById[id], sum, if (total == 0L) 0.0 else sum * 100.0 / total, counts[id] ?: 0)
+        }.sortedByDescending { it.cents }
     }
 
-    fun top(bills: List<Bill>, type: Int, limit: Int = 10): List<Bill> =
-        bills.filter { it.type == type }.sortedByDescending { it.baseCents }.take(limit)
+    /** The largest bills of [type] by your own part of each ([by]). */
+    fun top(bills: List<Bill>, type: Int, limit: Int = 10, by: Allocations): List<Bill> =
+        bills.filter { it.type == type }.sortedByDescending { by.ownBase(it) }.take(limit)
 }
