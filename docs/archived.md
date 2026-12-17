@@ -18,12 +18,13 @@ everything else in the wallet is about the ledgers in use.
 Its bills and recurring rules count nowhere outside its own page:
 
 1. **Home:** the ledger switcher lists only ledgers in use, and "All ledgers" means all of those. When
-   the ledger open on Home is archived, Home moves to the first ledger in use, as when one is deleted.
+   the ledger open on Home is archived, Home shows All ledgers, as when one is deleted.
 2. **Reports and Search:** with no ledger picked, archived ledgers are left out. Their chips come last,
    under "Archived"; picking one counts it, so the old ledger can still be looked at on purpose.
 3. **Calendar, Upcoming, budgets** (inBudget or not), **Analysis, subscriptions, tax, insights,
    suggestions** (notes, shops), **templates and bank-notice drafts** leave archived ledgers' bills
-   and rules out. Rules in an archived ledger record no bills.
+   and rules out. Rules in an archived ledger record no bills. A tracked subscription whose bills are all in
+   archived ledgers stays listed, at no cost, as one with no bill does.
 4. **Pickers** (bill, recurring rule, template, notice settings) offer only ledgers in use. A bill
    already in an archived ledger shows that ledger and can be moved out of it. A new bill never starts
    in an archived ledger.
