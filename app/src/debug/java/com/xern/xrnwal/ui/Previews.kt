@@ -135,7 +135,7 @@ private val sampleBills: List<Bill> = run {
     bills.sortedWith(compareByDescending<Bill> { it.atMillis }.thenByDescending { it.id })
 }
 
-private val sampleSnapshot = Snapshot(
+internal val sampleSnapshot = Snapshot(
     ledgers = listOf(Ledger(id = 1, name = "General")),
     accounts = sampleAccounts,
     categories = sampleCategories,

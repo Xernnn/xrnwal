@@ -9,6 +9,9 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -51,6 +54,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -123,7 +127,8 @@ fun priceText(price: Price, today: LocalDate): String {
 
 private fun dayText(day: LocalDate, today: LocalDate) = if (day.year == today.year) Dates.short(day) else "${Dates.short(day)}, ${day.year}"
 
-private fun percentText(p: Double) = "${if (p > 0) "+" else if (p < 0) "−" else ""}${"%.1f".format(Locale.ENGLISH, abs(p))}%"
+private fun percentText(p: Double, decimal: Char) =
+    "${if (p > 0) "+" else if (p < 0) "−" else ""}${"%.1f".format(Locale.ENGLISH, abs(p)).replace('.', decimal)}%"
 
 @Composable
 private fun gainColour(cents: Long?): Color {
@@ -206,7 +211,7 @@ private fun HoldingRow(holding: Holding, book: HoldingBook, today: LocalDate, hi
                 )
                 when {
                     v.unpriced -> Text("No price", color = AMBER, style = MaterialTheme.typography.bodyMedium)
-                    v.gainPercent != null -> Text(shown(percentText(v.gainPercent!!)), color = gainColour(v.gainBaseCents), style = MaterialTheme.typography.bodyMedium)
+                    v.gainPercent != null -> Text(shown(percentText(v.gainPercent!!, f.format.decimalChar)), color = gainColour(v.gainBaseCents), style = MaterialTheme.typography.bodyMedium)
                     v.currency != f.base -> Muted(shown(f.money(v.valueCents, v.currency)))
                 }
             }
@@ -365,7 +370,7 @@ fun HoldingDetailScreen(id: Long) {
                         ListRow("Cost", shown(f.money(cost, holding.currency)), chevron = false)
                         ListRow(
                             "Gain",
-                            shown(f.signed(v.gainBaseCents!!, f.base) + (v.gainPercent?.let { "  ${percentText(it)}" } ?: "")),
+                            shown(f.signed(v.gainBaseCents!!, f.base) + (v.gainPercent?.let { "  ${percentText(it, f.format.decimalChar)}" } ?: "")),
                             chevron = false,
                             valueColor = gainColour(v.gainBaseCents),
                         )
@@ -609,7 +614,7 @@ fun LotEditScreen(holdingId: Long, lotId: Long, startSale: Boolean) {
     val existing = remember { s.lots.firstOrNull { it.id == lotId } }
     val before = remember { existing?.billId?.let { s.bills.firstOrNull { b -> b.id == it } } }
     var sale by remember { mutableStateOf(existing?.let { it.unitCount.signum() < 0 } ?: startSale) }
-    var units by remember { mutableStateOf(existing?.let { Units.text(it.unitCount.abs()) } ?: "") }
+    var units by remember { mutableStateOf(existing?.let { Units.text(it.unitCount.abs()).replace('.', f.format.decimalChar) } ?: "") }
     var amount by remember { mutableStateOf(existing?.let { Calculator.format(Money.fromCents(abs(it.cents))) } ?: "") }
     var day by remember { mutableStateOf(existing?.let { LocalDate.ofEpochDay(it.epochDay) } ?: LocalDate.now()) }
     var accountId by remember {
@@ -781,12 +786,12 @@ fun HoldingEditScreen(id: Long) {
         ScrollBody {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 HOLDING_KINDS.chunked(3).forEach { row ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         row.forEach { (k, named) ->
                             val enabled = allowed(k)
-                            Selectable(k == kind, Modifier.weight(1f), onClick = { if (enabled) kind = k }) {
+                            Selectable(k == kind, Modifier.weight(1f).fillMaxHeight(), onClick = { if (enabled) kind = k }) {
                                 Column(
-                                    Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(vertical = 10.dp),
+                                    Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).padding(vertical = 10.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                 ) {
                                     Box(Modifier.then(if (enabled) Modifier else Modifier.background(Color.Transparent))) { Bubble(named.second, 36.dp) }
@@ -794,6 +799,7 @@ fun HoldingEditScreen(id: Long) {
                                         named.first,
                                         Modifier.padding(top = 4.dp, start = 4.dp, end = 4.dp),
                                         style = MaterialTheme.typography.bodySmall,
+                                        textAlign = TextAlign.Center,
                                         color = if (enabled) Color.Unspecified else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
                                         maxLines = 2,
                                     )

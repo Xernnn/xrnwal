@@ -124,16 +124,11 @@ fun WorthCard(points: List<NetPoint>, today: LocalDate) {
             WorthChart(points, at, colours) { chosen = it }
             // Each kind's part of the month picked: the key and the figures at once.
             Column(Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                kinds.chunked(2).forEach { pair ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                        pair.forEach { k ->
-                            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                                Box(Modifier.size(10.dp).clip(RoundedCornerShape(3.dp)).background(colours[k]))
-                                Muted(WorthKind.NAMES[k], Modifier.padding(start = 6.dp).weight(1f), maxLines = 1)
-                                Text(f.money(points[at].kinds.getOrNull(k) ?: 0L), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                            }
-                        }
-                        if (pair.size == 1) Box(Modifier.weight(1f))
+                kinds.forEach { k ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(10.dp).clip(RoundedCornerShape(3.dp)).background(colours[k]))
+                        Muted(WorthKind.NAMES[k], Modifier.padding(start = 8.dp).weight(1f), maxLines = 1)
+                        Text(f.money(points[at].kinds.getOrNull(k) ?: 0L), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 1)
                     }
                 }
             }

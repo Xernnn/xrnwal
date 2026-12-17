@@ -42,7 +42,7 @@ export function priceText(price, t = today()) {
   return `${w.symbol(price.currency) || ''}${numberText(price.price)}${w.symbol(price.currency) ? '' : ` ${price.currency}`} · ${dateText(price.epochDay, t)}`
 }
 
-const percentText = p => `${p > 0 ? '+' : p < 0 ? '−' : ''}${Math.abs(p).toFixed(1)}%`
+const percentText = p => `${p > 0 ? '+' : p < 0 ? '−' : ''}${Math.abs(p).toFixed(1).replace('.', S.wallet.format.decimal)}%`
 const gainClass = c => (c > 0 ? 'income' : c < 0 ? 'expense' : '')
 
 /** A holding's value in the base, and in its own currency when that differs. */
