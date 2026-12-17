@@ -10,7 +10,7 @@
 import { confirmDialog, datePicker, dropLayer, menu, popover, pushLayer, sheet, typingIn } from './components.js'
 import { problemText, SignedOut } from './lib/api.js'
 import { amountOf, changes, formOf, PROBLEMS } from './lib/doc.js'
-import { baseEstimate, fill, fittingSize, hourOf, minuteStops, newTagColour, noteSuggestions, photoFileName, photoSize, sameTimeFor, stepMinute, swapped, templateLabel, templateOf, timesOn, typedMinutes } from './lib/editor.js'
+import { baseEstimate, fill, fittingSize, minuteStops, newTagColour, noteSuggestions, photoFileName, photoSize, sameTimeFor, stepMinute, swapped, templateLabel, templateOf, timesOn, typedMinutes } from './lib/editor.js'
 import { backspace, centsText, currencyName, display, evaluate, flag, hasPendingSum, keypadText, parseMoney, press, sumCents, wholeUnits } from './lib/money.js'
 import { browserOffset, localMinutes, shortDay, timeText, uses24Hour } from './lib/periods.js'
 import { TAG_COLORS } from './lib/seed.js'
