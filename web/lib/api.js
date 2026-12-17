@@ -82,7 +82,7 @@ export function makeApi({ base = '/xrnwal/', auth = null, fetch = globalThis.fet
         throw new ServerError(res.status, 'not a document')
       }
       if (!doc || typeof doc !== 'object' || !Array.isArray(doc.bills)) doc = null
-      return { doc, text, version: version(res), tag: res.headers.get('X-Tag') || '' }
+      return { doc, text, version: version(res), tag: res.headers.get('X-Tag') || '', updated: res.headers.get('X-Updated') || '' }
     },
 
     /**
@@ -96,7 +96,7 @@ export function makeApi({ base = '/xrnwal/', auth = null, fetch = globalThis.fet
       const res = await call('state', { method: 'PUT', body: JSON.stringify(doc), headers })
       if (res.status === 412) return null
       await ok(res)
-      return { version: version(res), tag: res.headers.get('X-Tag') || '' }
+      return { version: version(res), tag: res.headers.get('X-Tag') || '', updated: res.headers.get('X-Updated') || '' }
     },
 
     /** Keeps [blob] as the photo [name] (photoName's rules), for a bill to name afterwards. */

@@ -134,6 +134,8 @@ test('the page lists the earlier copies and reads one back', async () => {
   const api = pageApi()
   const copy = await api.state()
   await commit(api, copy, { kind: 'delete', id: 1 })
+  const now = await api.state()
+  assert.match(now.updated, /^\d{4}-\d{2}-\d{2}T/, 'when the copy was written')
   const list = await api.versions()
   assert.ok(list.length >= 1)
   for (const key of ['id', 'version', 'updated', 'by', 'bills']) assert.ok(key in list[0], key)
