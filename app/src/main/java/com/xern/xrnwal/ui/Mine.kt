@@ -41,6 +41,7 @@ private val commonlyUsed = listOf(
     Tile("✅", "Checklist", "checklists"),
     Tile("🧾", "Tax labels", "taxlabels"),
     Tile("📦", "Tax pack", "taxpack"),
+    Tile("🎫", "Subscriptions", "subscriptions"),
 )
 
 private val assistive = listOf(

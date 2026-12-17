@@ -262,6 +262,7 @@ private fun NavGraphBuilder.routes() {
     composable("tags") { TagsScreen() }
     composable("taxlabels") { TaxLabelsScreen() }
     composable("taxpack") { TaxPackScreen() }
+    composable("subscriptions") { SubscriptionsScreen() }
     composable("checklists") { ChecklistsScreen() }
     idRoute("checklist") { ChecklistDetailScreen(it) }
 
