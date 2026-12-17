@@ -60,6 +60,8 @@ fun SubscriptionsScreen() {
     val listing = remember(s.bills, s.subscriptions, today) {
         SubscriptionFinder.list(SubscriptionFinder.find(s.bills, today), s.subscriptions)
     }
+    // Only the tracked ones cost, as xrnhub's Review counts them.
+    val totals = remember(s.bills, s.subscriptions, s.allocations) { SubscriptionFinder.totals(s.subscriptions, s.bills, s.allocations) }
     var open by remember { mutableStateOf<String?>(null) }
     // Kept on this phone, not synced. A page drawn without a phone has no preferences to read.
     var notices by remember { mutableStateOf(runCatching { SubscriptionNotes.enabled(context) }.getOrDefault(true)) }
@@ -68,8 +70,8 @@ fun SubscriptionsScreen() {
         ScrollBody {
             Panel {
                 Row(Modifier.fillMaxWidth().padding(vertical = 14.dp)) {
-                    SubFigure(f.money(listing.perMonth), "Per month", Modifier.weight(1f))
-                    SubFigure(f.money(listing.perYear), "Per year", Modifier.weight(1f))
+                    SubFigure(f.money(totals.perMonth), "Per month", Modifier.weight(1f))
+                    SubFigure(f.money(totals.perYear), "Per year", Modifier.weight(1f))
                 }
             }
             if (listing.list.isEmpty()) EmptyNote("No subscriptions found")

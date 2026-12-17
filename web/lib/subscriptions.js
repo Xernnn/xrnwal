@@ -3,10 +3,13 @@
 // cases: expenses with the same note (as a key), category and currency, each a week, a month or a
 // year after the one before give or take 3 days, at amounts within 10% of each other, at least three
 // in a row. Then what was decided about each (the copy's `subscriptions`): Track, Not a subscription,
-// and the recurring rule "Make recurring" filled from it. Pure: views/subscriptions.js draws it.
+// and the recurring rule "Make recurring" filled from it. What the tracked ones cost, Per month and
+// Per year, goes by docs/cases/subscription-totals.json, xrnhub's Review's own rule. Pure:
+// views/subscriptions.js draws it.
 
 import { toBase } from './allocation.js'
 import { localDay, plusMonths } from './periods.js'
+import { ownCents } from './wallet.js'
 
 export const WEEKLY = 'WEEKLY'
 export const MONTHLY = 'MONTHLY'
@@ -137,10 +140,9 @@ export function decisionOf(decisions, key) {
 }
 
 /**
- * What the Subscriptions page shows of [found] with [decisions]: none marked Not a subscription,
- * none that has stopped unless tracked; each with its decision ({status: null for none yet, 0
- * tracked}, recurringId), by next due day then key; and the totals a month and a year of those that
- * haven't stopped.
+ * What the Subscriptions page lists of [found] with [decisions]: none marked Not a subscription, none
+ * that has stopped unless tracked; each with its decision ({status: null for none yet, 0 tracked},
+ * recurringId), by next due day then key.
  */
 export function subscriptionList(found, decisions) {
   const list = []
@@ -151,12 +153,46 @@ export function subscriptionList(found, decisions) {
     list.push({ ...f, status, decisionId: d?.id ?? null, recurringId: d?.recurringId ?? null })
   }
   list.sort((a, b) => a.nextDue - b.nextDue || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
-  const live = list.filter(s => !s.ended)
-  return {
-    list,
-    perMonth: live.reduce((s, x) => s + x.monthlyBase, 0),
-    perYear: live.reduce((s, x) => s + x.yearlyBase, 0)
+  return { list }
+}
+
+/** Python's casefold for what a note holds: lower case, with ß as ss, ς as σ and ſ as s. */
+export const fold = text => (typeof text === 'string' ? text : '').trim().toLowerCase().replace(/ß/g, 'ss').replace(/ς/g, 'σ').replace(/ſ/g, 's')
+
+/** A year of each cadence, as the hub reads it: any case, or its number. */
+const PER_YEAR = { week: 52, weekly: 52, month: 12, monthly: 12, year: 1, yearly: 1 }
+const perYearOf = cadence => (typeof cadence === 'number' ? [52, 12, 1][cadence] : PER_YEAR[fold(cadence)]) ?? 0
+
+/** [cents] / 12 rounded half to even, as Python's round. */
+export function twelfth(cents) {
+  const q = Math.floor(cents / 12)
+  const r = cents - q * 12
+  return r > 6 || (r === 6 && q % 2 !== 0) ? q + 1 : q
+}
+
+/**
+ * Per year and Per month of the tracked subscriptions (docs/cases/subscription-totals.json, the rule
+ * xrnhub's Review counts by): each row of [decisions] with status 0, at its newest bill's own part
+ * times a year of its cadence. [bills]: {type, categoryId, note, recurringId, day, own}. Gives
+ * {count, items: [{id, lastCents, yearCents}], perYear, perMonth}.
+ */
+export function subscriptionTotals(decisions, bills) {
+  const items = []
+  for (const s of decisions ?? []) {
+    if (s?.status !== TRACKED) continue
+    const names = new Set([fold(s.name), fold(s.key)].filter(Boolean))
+    const rid = s.recurringId ?? null
+    let last = null
+    for (const b of bills) {
+      if (b.type !== 0) continue
+      const mine = rid !== null ? b.recurringId === rid : (s.categoryId == null || b.categoryId === s.categoryId) && names.has(fold(b.note))
+      if (mine && (last === null || b.day > last.day || (b.day === last.day && b.own > last.own))) last = b
+    }
+    const perYear = perYearOf(s.cadence)
+    items.push({ id: s.id, lastCents: last ? last.own : null, yearCents: last && perYear ? last.own * perYear : 0 })
   }
+  const perYear = items.reduce((sum, x) => sum + x.yearCents, 0)
+  return { count: items.length, items, perYear, perMonth: twelfth(perYear) }
 }
 
 /** The phone's notice for a tracked one charged more than the time before, within the last week; its key, or null. */
@@ -171,13 +207,15 @@ export function dueNotice(s, today) {
 
 /**
  * The Subscriptions page's reading of wallet [w] (lib/wallet.js) and its copy [doc] on [today]: every
- * bill of every ledger, then subscriptionList's list and totals, and [hidden], those marked Not a
- * subscription.
+ * bill of every ledger, then subscriptionList's list, [hidden] (those marked Not a subscription), and
+ * what the tracked ones cost by subscriptionTotals: [perMonth], [perYear].
  */
 export function subscriptionsOf(w, doc, today) {
   const bills = w.bills.map(b => ({ id: b.id, type: b.type, categoryId: b.categoryId, amountCents: b.amountCents, currency: b.currency, rate: b.rate, note: b.note, day: localDay(b.atMillis, b.offsetSeconds) }))
   const found = findSubscriptions(bills, today)
   const decisions = Array.isArray(doc?.subscriptions) ? doc.subscriptions : []
   const hidden = found.filter(f => decisionOf(decisions, f.key)?.status === NOT_ONE)
-  return { ...subscriptionList(found, decisions), hidden }
+  const costs = w.bills.map(b => ({ type: b.type, categoryId: b.categoryId, note: b.note, recurringId: b.recurringId ?? null, day: localDay(b.atMillis, b.offsetSeconds), own: ownCents(b) }))
+  const { perMonth, perYear } = subscriptionTotals(decisions, costs)
+  return { list: subscriptionList(found, decisions).list, perMonth, perYear, hidden }
 }

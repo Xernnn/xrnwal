@@ -80,8 +80,6 @@ class SubscriptionsTest {
             }
             val listing = SubscriptionFinder.list(found, case["decisions"]!!.jsonArray.map { decision(it.jsonObject) })
             assertEquals(name, case["shown"]!!.jsonArray.map { it.jsonPrimitive.content }, listing.list.map { it.key })
-            assertEquals(name, case.long("perMonth"), listing.perMonth)
-            assertEquals(name, case.long("perYear"), listing.perYear)
             assertEquals(name, case["notices"]!!.jsonArray.map { it.jsonPrimitive.content }, SubscriptionFinder.notices(listing, today))
         }
     }
