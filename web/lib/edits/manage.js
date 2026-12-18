@@ -5,10 +5,10 @@
 // phone writes, in its order. A reorder gives the rows named the places 0, 1, 2... and leaves the
 // others where they were, as ReorderGrid's onMove saves only the group dragged in.
 
-import { addProblems, EditProblem, freshId, nameOf, putSettings, registerEdit, remove, removeWhere, reorder, rowOf, rows, safeCents, settingsOf } from '../edits.js'
+import { addProblems, EditProblem, freshId, nameOf, registerEdit, remove, removeWhere, reorder, rowOf, rows, safeCents } from '../edits.js'
 import { canArchiveLedger, canDeleteLedger, categoryInUse, changeCurrency, correction } from '../manage.js'
 import { browserOffset } from '../periods.js'
-import { ALL_LEDGERS, CREDIT, EXPENSE, INCOME, SAVINGS } from '../wallet.js'
+import { CREDIT, EXPENSE, INCOME, SAVINGS } from '../wallet.js'
 
 addProblems({
   lastLedger: "The last ledger can't be deleted",
@@ -163,8 +163,9 @@ registerEdit('ledger.archive', (doc, edit, ctx) => {
 
 /**
  * {kind: 'ledger.delete', id}: the ledger, its bills with their tags, and its recurring items, as
- * they would only ever record into a ledger that isn't there. The last ledger stays. Home's ledger in
- * the copy, when it was this one, becomes every ledger, as the phone's own does.
+ * they would only ever record into a ledger that isn't there. The last ledger stays. The settings stay
+ * as they are: homeLedger, which older phones wrote, is no one's to keep up (docs/default-ledger.md), and
+ * the id it names is never given to a new ledger (lib/edits.js's NAMED).
  */
 registerEdit('ledger.delete', (doc, edit, ctx) => {
   const wallet = ctx.wallet()
@@ -177,7 +178,6 @@ registerEdit('ledger.delete', (doc, edit, ctx) => {
   doc.bills = rows(doc, 'bills').filter(b => b.ledgerId !== edit.id)
   doc.recurring = rows(doc, 'recurring').filter(r => r.ledgerId !== edit.id)
   remove(doc, 'ledgers', edit.id)
-  if (settingsOf(doc).homeLedger === edit.id) putSettings(doc, { homeLedger: ALL_LEDGERS })
   return edit.id
 })
 

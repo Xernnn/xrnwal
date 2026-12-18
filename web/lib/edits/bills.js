@@ -6,21 +6,22 @@ import { sameTemplate, templateRow } from '../editor.js'
 import { addProblems, byId, EditProblem, nextId, registerEdit, remove, rowOf, rows } from '../edits.js'
 import { browserOffset } from '../periods.js'
 import { putSplits } from '../splits.js'
-import { billOf } from '../wallet.js'
+import { ALL_LEDGERS, billOf } from '../wallet.js'
 
 addProblems({ templateKept: 'Already a template' })
 
 /**
  * Add again today (Snapshot.againToday): the bill [id] copied to now, at today's rate, with its tags,
- * photo, parts and shares, recorded by no rule. {kind: 'bill.again', id, at}. A new bill never starts
- * in an archived ledger (docs/archived.md): one again from there goes in the ledger a new bill takes.
+ * photo, parts and shares, recorded by no rule. {kind: 'bill.again', id, at, shown?}. A new bill never
+ * starts in an archived ledger (docs/archived.md): one again from there goes in the ledger a new bill
+ * takes, the one Home shows ([shown]) or else the default ledger (docs/default-ledger.md).
  */
 registerEdit('bill.again', (doc, edit, ctx) => {
   const wallet = ctx.wallet()
   const bill = billOf(rowOf(rows(doc, 'bills'), edit.id))
   const at = edit.at ?? ctx.now
   const rate = bill.currency === wallet.base ? 1 : wallet.rateByCode.get(bill.currency) ?? bill.rate
-  const ledgerId = wallet.archivedIds.has(bill.ledgerId) ? wallet.newBillLedger(wallet.homeLedger()) : bill.ledgerId
+  const ledgerId = wallet.archivedIds.has(bill.ledgerId) ? wallet.newBillLedger(edit.shown ?? ALL_LEDGERS) : bill.ledgerId
   const id = addBill(doc, wallet, { ...bill, ledgerId, atMillis: at, offsetSeconds: browserOffset(at), recurringId: null, rate }, wallet.tagIdsOf(bill.id), { check: false })
   const parts = wallet.partsOf(bill.id)
   const shares = wallet.sharesOf(bill.id)

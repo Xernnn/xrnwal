@@ -235,10 +235,11 @@ test('a deleted ledger takes its bills, their tags and its recurring items; the 
   assert.deepEqual(doc.bills, before.bills.filter(b => b.id !== 12))
   assert.deepEqual(doc.billTags, before.billTags.filter(t => t.billId !== 12))
   assert.deepEqual(doc.recurring.map(r => r.id), [1])
-  const settings = JSON.parse(doc.settings)
-  assert.equal(settings.homeLedger, 0)
-  assert.deepEqual(settings.laterSetting, { kept: true })
-  onlyChanged(before, doc, ['ledgers', 'bills', 'billTags', 'recurring', 'settings'])
+  // The settings stay as they were: homeLedger, which older phones wrote, is no one's to keep up now
+  // (docs/default-ledger.md), and Home goes to the default ledger by itself.
+  assert.equal(doc.settings, before.settings)
+  assert.equal(JSON.parse(doc.settings).homeLedger, 2)
+  onlyChanged(before, doc, ['ledgers', 'bills', 'billTags', 'recurring'])
   // The last ledger.
   assert.equal(canDeleteLedger(new Wallet(doc), 1), false)
   refused(doc, { kind: 'ledger.delete', id: 1 }, 'lastLedger')

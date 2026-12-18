@@ -9,11 +9,13 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
@@ -46,16 +48,61 @@ val LocalNav = staticCompositionLocalOf<NavHostController> { error("No navigatio
 val LocalAppUi = staticCompositionLocalOf<AppUi> { error("No app state") }
 
 /**
- * State that outlives a single screen: the periods chosen on Home and Reports. Both open on the
- * accounting month holding today, which with a later start of month can still be last month.
+ * State that outlives a single screen: the tab open, the ledger picked on Home, and the periods chosen
+ * on Home and Reports. Both open on the accounting month holding today, which with a later start of
+ * month can still be last month.
  */
 class AppUi(today: LocalDate, rules: PeriodRules) {
+    /** The bottom tab open: 0 Home, 1 Reports, 2 Accounts, 3 Mine. Opened with [openTab]. */
     var tab by mutableIntStateOf(0)
+        private set
     var homePeriod by mutableStateOf<Period>(Period.Month(rules.monthOf(today)))
     var reportPeriod by mutableStateOf<Period>(Period.Month(rules.monthOf(today)))
 
+    /**
+     * The ledger picked on Home's switcher, a ledger's id or All ledgers (0), or null while Home shows
+     * the default ledger ([Snapshot.homeLedgerFor]). A filter for the moment (docs/default-ledger.md):
+     * kept in memory only, never saved or sent, and dropped when another tab opens ([openTab]) or the
+     * app is opened anew ([openedAnew]). Pages opened over a tab leave it, so Back finds Home as it was.
+     */
+    var ledgerPick by mutableStateOf<Long?>(null)
+
+    /** How many times the app was opened anew while this lasted: Reports and Search put their ledger chips back each time. */
+    var openings by mutableIntStateOf(0)
+        private set
+
+    /** Opens bottom tab [tab]. Another tab than the one open puts Home back on the default ledger; the one open again leaves it. */
+    fun openTab(tab: Int) {
+        if (tab == this.tab) return
+        this.tab = tab
+        ledgerPick = null
+    }
+
+    /**
+     * The app was come back to after more than a minute away ([com.xern.xrnwal.awayLongEnough]): Home
+     * goes back to the default ledger, as on a fresh start, which makes a new AppUi.
+     */
+    fun openedAnew() {
+        ledgerPick = null
+        openings++
+    }
+
     /** The bill saved last as a new one, whose time the next new bill is offered for a few minutes. */
     var lastEntry: LastEntry? = null
+}
+
+/**
+ * Runs [reset] each time the app is opened anew ([AppUi.openedAnew]) while this page is up, not as it
+ * first shows: a page's ledger chips go back to how it opens (docs/default-ledger.md).
+ */
+@Composable
+fun OnOpenedAnew(reset: () -> Unit) {
+    val ui = LocalAppUi.current
+    val first = remember { ui.openings }
+    val latest by rememberUpdatedState(reset)
+    LaunchedEffect(ui.openings) {
+        if (ui.openings != first) latest()
+    }
 }
 
 /** Data held still, for drawing pages with no database behind them: the debug build's previews. */
@@ -215,6 +262,3 @@ private val walletType = Typography().run {
         labelSmall = labelSmall.copy(fontFamily = MiSans),
     )
 }
-
-/** The ledger Home is showing: All ledgers when the stored choice no longer exists, or is archived ([Snapshot.homeLedgerFor]). */
-fun Snapshot.activeLedger(settings: Settings): Long = homeLedgerFor(settings.activeLedger)

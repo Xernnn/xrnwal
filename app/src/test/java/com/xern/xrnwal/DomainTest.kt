@@ -678,7 +678,7 @@ class DomainTest {
                 bill(4, today.plusDays(1), BillType.EXPENSE, 700),
             ),
         )
-        val settings = Settings(activeLedger = 1, baseCurrency = "AUD", includeFuture = false, carryover = true)
+        val settings = Settings(baseCurrency = "AUD", includeFuture = false, carryover = true)
         val figures = WidgetFigures.of(s, settings, today)
         assertEquals(1000L, figures.today.expense)
         assertEquals(3000L, figures.month.expense)

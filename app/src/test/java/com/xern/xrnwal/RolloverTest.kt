@@ -123,7 +123,7 @@ class RolloverTest {
 
     @Test
     fun theWidgetsAllowanceFollowsWhatWasCarried() {
-        val settings = on.copy(activeLedger = 1, includeFuture = false)
+        val settings = on.copy(includeFuture = false)
         val pace = WidgetSeries.of(s, settings, today).pace
         assertTrue(pace.fromBudget)
         assertEquals(110_000L, pace.limit)
@@ -138,7 +138,7 @@ class RolloverTest {
     fun anOverspendCarriedPastTheBudgetLeavesTheWidgetsNothingToSpend() {
         // A $2.500 September over a $1.000 budget from September: October starts $500 under nothing.
         val big = s.copy(bills = s.bills + bill(LocalDate.of(2026, 9, 2), 100_000))
-        val settings = Settings(rolloverFrom = "2026-09", activeLedger = 1)
+        val settings = Settings(rolloverFrom = "2026-09")
         val pace = WidgetSeries.of(big, settings, LocalDate.of(2026, 10, 2)).pace
         assertEquals(-50_000L, pace.limit)
         assertTrue(pace.limited)

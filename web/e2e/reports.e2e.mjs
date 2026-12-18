@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
 import {
-  average, averageUnits, budgetAt, categoryBills, dearestDay, daily, flows, focusMonth, inRange, mix, monthWindow, NO_FILTER, pace, pointTitle,
+  average, averageUnits, budgetAt, categoryBills, dearestDay, daily, flows, focusMonth, inRange, mix, monthWindow, NO_FILTER, openingFilter, pace, pointTitle,
   reportBills, thenAt, topBills, trend
 } from '../lib/insights.js'
 import { netWorth } from '../lib/networth.js'
@@ -63,9 +63,10 @@ const fresh = async () => {
   await page.waitFor('document.querySelector("[data-card=trend] .trend-svg") && document.querySelector("[data-card=top]")', 'Reports')
 }
 
-/** This month's report as the phone works it out, with [filter]. */
-function month(filter = NO_FILTER) {
+/** This month's report as the phone works it out, with [filter]: as Reports opens, on the default ledger, unless given. */
+function month(filter = null) {
   const w = wallet()
+  filter ??= openingFilter(w)
   const period = { kind: 'month', ym: monthOf(today, w.rules) }
   const range = periodRange(period, w.rules)
   const bills = reportBills(w, filter, today)
@@ -298,10 +299,32 @@ test('the filter sheet sets tags, ledgers and accounts; chips show and drop them
   await page.waitFor('document.querySelector(".ledger-pick .ledger-name").textContent === "Trip"', 'Trip')
   const trip = month({ tags: [], ledgers: [2], accounts: [2] })
   assert.equal(await one('.report-totals .stat-value'), w.money(totals(trip.inPeriod).expense))
+  // Reset goes back to the default ledger, as Reports opens: nothing to undo, net assets and the budget back.
   await page.click('.filter-reset')
   await page.waitFor('!document.querySelector(".filter-chips")', 'no chips')
-  assert.equal(await one('.ledger-pick .ledger-name'), 'All ledgers')
+  assert.equal(await one('.ledger-pick .ledger-name'), 'Daily')
+  assert.equal(await page.eval('document.querySelector(".filter-button").classList.contains("on")'), false)
   assert.equal(await page.eval('!!document.querySelector("[data-card=net]")'), true)
+  assert.equal((await all('[data-card=pace] .figure-label')).length, 3, 'the budget, as Reports opens')
+  // Every ledger in use: Reset can bring the default ledger back, and net assets and the budget stay.
+  await page.click('.ledger-pick')
+  await page.waitFor('document.querySelector(".ledger-list")', 'the ledgers')
+  await page.click('.ledger-list [data-ledger="0"]')
+  await page.waitFor('document.querySelector(".ledger-pick .ledger-name").textContent === "All ledgers"', 'All ledgers')
+  assert.deepEqual(await all('.filter-chips button'), ['Reset'])
+  assert.equal(await page.eval('document.querySelector(".filter-button").classList.contains("on")'), true)
+  const every = month(NO_FILTER)
+  assert.equal(await one('.report-totals .stat-value'), w.money(totals(every.inPeriod).expense))
+  assert.equal(await page.eval('!!document.querySelector("[data-card=net]")'), true)
+  assert.equal((await all('[data-card=pace] .figure-label')).length, 3, 'the budget spans every ledger in use')
+  // The sheet's Reset picks the default ledger again.
+  await page.press('f')
+  await page.waitFor('document.querySelector(".filter-sheet")', 'the filter')
+  assert.equal(await attr('[data-filter="ledgers-1"]', 'aria-pressed'), 'false')
+  await page.click('.filter-sheet .text-button')
+  assert.equal(await attr('[data-filter="ledgers-1"]', 'aria-pressed'), 'true')
+  await page.eval('[...document.querySelectorAll(".filter-sheet button")].find(b => b.textContent === "Confirm").click()')
+  await page.waitFor('document.querySelector(".ledger-pick .ledger-name").textContent === "Daily" && !document.querySelector(".filter-chips")', 'Daily')
   assert.deepEqual(page.errors, [])
 })
 
@@ -397,6 +420,9 @@ test('an archived ledger is left out until its chip, last under Archived, is pic
   assert.deepEqual(await all('[data-group="ledgers"] .filter-group-sub'), ['Archived'])
   assert.deepEqual(await page.eval(`[...document.querySelectorAll('[data-group="ledgers"] .filter-chip')].map(c => c.dataset.filter)`), ['ledgers-1', 'ledgers-2'])
   assert.equal(await page.eval(`document.querySelector('[data-group="ledgers"] .filter-group-sub').nextElementSibling.contains(document.querySelector('[data-filter="ledgers-2"]'))`), true)
+  // Opened on the default ledger, Daily: Trip instead.
+  assert.equal(await attr('[data-filter="ledgers-1"]', 'aria-pressed'), 'true')
+  await page.click('[data-filter="ledgers-1"]')
   await page.click('[data-filter="ledgers-2"]')
   await page.press('Enter')
   // A lone ledger is the ledger chip's, which lists it last, under Archived, too.
@@ -407,7 +433,8 @@ test('an archived ledger is left out until its chip, last under Archived, is pic
   assert.deepEqual(await all('.ledger-list .choice-head'), ['Archived'])
   assert.deepEqual(await page.eval(`[...document.querySelectorAll('.ledger-list [data-ledger]')].map(c => c.dataset.ledger)`), ['0', '1', '2'])
   await page.click('.ledger-list [data-ledger="0"]')
-  await page.waitFor('!document.querySelector(".filter-chips")', 'no chips')
-  assert.deepEqual(await shown(), figures(now.w, now.inPeriod))
+  await page.waitFor('document.querySelector(".ledger-pick .ledger-name").textContent === "All ledgers"', 'All ledgers')
+  const every = month(NO_FILTER)
+  assert.deepEqual(await shown(), figures(every.w, every.inPeriod))
   assert.deepEqual(page.errors, [])
 })

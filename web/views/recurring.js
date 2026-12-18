@@ -9,7 +9,7 @@ import { currencyName, flag } from '../lib/money.js'
 import { dateText, timeText, weekday, WEEKDAY_NAMES, ymd } from '../lib/periods.js'
 import { accountName, amountText, MAX_EVERY, MAX_TIMES, nowAt, parseAmount, pastDates, pastQuestion, recurringProblem, ruleCard, tagText } from '../lib/planning.js'
 import { longLabel, ofWheel, REPEAT_UNITS, ruleTags, UNIT_LABELS, wheelCount, wheelUnit } from '../lib/schedule.js'
-import { ALL_LEDGERS, argb, CREDIT, EXPENSE, TRANSFER } from '../lib/wallet.js'
+import { argb, CREDIT, EXPENSE, TRANSFER } from '../lib/wallet.js'
 import { ledgerPicker } from '../parts.js'
 import { accountBubble, billDays } from '../rows.js'
 import { go, render, S, shown, shownLedger, today, uiOf, write } from '../state.js'
@@ -330,7 +330,6 @@ function ruleView(id) {
 function newDraft() {
   const w = S.wallet
   const t = today()
-  const shownId = shownLedger()
   return {
     tab: 0,
     categoryId: null,
@@ -347,7 +346,8 @@ function newDraft() {
     times: 12,
     accountId: null,
     toAccountId: null,
-    ledgerId: shownId !== ALL_LEDGERS && w.ledgerInUse(shownId) ? shownId : w.ledgersInUse[0]?.id ?? 0
+    // The ledger Home shows, else the default ledger, as a new bill starts (docs/default-ledger.md).
+    ledgerId: w.newBillLedger(shownLedger())
   }
 }
 

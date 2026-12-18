@@ -50,6 +50,12 @@ class MainActivity : FragmentActivity() {
 
     private var stoppedAt = 0L
 
+    /**
+     * Told when the app is come back to after more than a minute away, as the lock asks again: it opens
+     * as anew, Home on the default ledger (docs/default-ledger.md). Set by the pages while they are up.
+     */
+    var onOpenedAnew: (() -> Unit)? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -78,7 +84,10 @@ class MainActivity : FragmentActivity() {
                 app.repository.rates.ensureHoldings(app.repository.snapshot.value, java.time.LocalDate.now())
             }
         }
-        if (stoppedAt != 0L && SystemClock.elapsedRealtime() - stoppedAt > RELOCK_AFTER_MILLIS) locked = true
+        if (awayLongEnough(stoppedAt, SystemClock.elapsedRealtime())) {
+            locked = true
+            onOpenedAnew?.invoke()
+        }
     }
 
     override fun onStop() {
@@ -143,7 +152,15 @@ class MainActivity : FragmentActivity() {
 
     companion object {
         const val ACTION_ADD_BILL = "com.xern.xrnwal.ADD_BILL"
-        private const val RELOCK_AFTER_MILLIS = 60_000L
         private const val RATES_AFTER_MILLIS = 5_000L
     }
 }
+
+private const val RELOCK_AFTER_MILLIS = 60_000L
+
+/**
+ * Whether the app, stopped at [stoppedAt] (elapsed realtime, 0 before it ever was), is opened anew at
+ * [now]: come back to after more than a minute away. The lock asks again then, and Home goes back to
+ * the default ledger (docs/default-ledger.md).
+ */
+fun awayLongEnough(stoppedAt: Long, now: Long): Boolean = stoppedAt != 0L && now - stoppedAt > RELOCK_AFTER_MILLIS

@@ -29,7 +29,9 @@ twice.
 
 - Top bar: ledger chip, period picker, search, calendar.
 - Ledger switcher: every ledger in use plus **All ledgers** (those ledgers); + creates a ledger.
-  Archived ledgers are left out (docs/archived.md).
+  Archived ledgers are left out (docs/archived.md). Home opens on the default ledger, the first in
+  use; another pick is a filter that goes back to it on another tab or when the app is opened anew
+  (docs/default-ledger.md).
 - Period picker (shared): drops from just under the title. Month shows month names with the current
   month outlined and empty months faint, and This month jumps back. Week lists week numbers with their
   dates beside them ("Week 45  Nov 2 - 8"), oldest first, opening on the chosen week. Year lists years
@@ -495,10 +497,10 @@ would count as one more wrong password, and ten lock the phone's address out.
 
 - The app lock never leaves the phone. Taking a copy from the server keeps this phone's own lock, so
   a new phone starts with no lock until one is set.
-- How this phone looks at the wallet (the ledger shown, hidden amounts, the trend scrolled, the
+- How this phone looks at the wallet (the ledger picked, hidden amounts, the trend scrolled, the
   account a new bill starts on) stays on the phone too, so a switch of ledger or a tap on the eye
-  sends nothing. Each change that goes up names the ledger Home shows as `homeLedger`, for
-  xrnhub's money to match Home; taking a copy leaves this phone's Home on its own ledger.
+  sends nothing. xrnhub's money counts the default ledger, as Home opens (docs/default-ledger.md);
+  `homeLedger`, which phones 2.0 and 2.1 sent, is read no more.
 - The login is kept encrypted with a key held in the phone's keystore. Addresses must be `https://`.
 - Templates go in the copy as `templates`, a list of rows like the other tables', left out while
   there are none, so a wallet without them writes the same copy as before. Apps from before them
@@ -709,11 +711,11 @@ a phone (below).
 - **Sign-in:** the sync login, which sets the cookie the other home-server pages share. In the
   xrnhub window the window's device login signs it in, with no form.
 - **Home:** a week, month or year (accounting months and the first day of the week as set), with
-  previous and next, a picker that dims empty periods, and This month; the ledger the phone last
-  showed or any other, or every ledger; Expenses, Income and Balance in the card style chosen, with
+  previous and next, a picker that dims empty periods, and This month; the default ledger or any other,
+  or every ledger (docs/default-ledger.md); Expenses, Income and Balance in the card style chosen, with
   Balance Carryover; the budget card with the next recurring expense; the open checklists; the bills
   by day with each day's totals, Today with nothing yet, and Upcoming: the recurring bills of the
-  next seven days. Search over every bill, and the Filter from it. ← → step the period, T goes to
+  next seven days. Search over the ledger Home shows, and the Filter from it. ← → step the period, T goes to
   today's, F opens the Filter, `/` searches.
 - **Calendar:** the accounting month's grid with each day's expense and income, the month's figures,
   and the day picked with its bills and +. Arrows move the day, PageUp, PageDown, `[` and `]` the

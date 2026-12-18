@@ -6,14 +6,28 @@
 // by calendar days: a month with a daylight-saving change is still its full length.
 
 import { calendarMonth, dayOf, MONTH_NAMES, monthNumber, monthOf, monthOfYear, monthRange, periodRange, shiftPeriod, weekday, ymd, yearOf } from './periods.js'
+import { defaultLedgers, sameIds } from './picks.js'
 import { billDay, byCategoryOf, EXPENSE, INCOME, ownCents } from './wallet.js'
 
 // ---- the filter (ui/Reports.kt's ReportFilter) --------------------------------------------------
 
 export const NO_FILTER = Object.freeze({ tags: [], ledgers: [], accounts: [] })
 
-/** Whether anything is chosen: then the budget line and Net Assets aren't drawn. */
+/** Whether anything is chosen: then only the bills it lets through count. */
 export const filterActive = f => !!f && (f.tags.length > 0 || f.ledgers.length > 0 || f.accounts.length > 0)
+
+/** The filter Reports opens with (docs/default-ledger.md): the default ledger, nothing else. */
+export const openingFilter = wallet => ({ ...NO_FILTER, ledgers: defaultLedgers(wallet) })
+
+/** Whether [f] is other than the filter Reports opens with: then Reset has something to undo, and Filter is lit. */
+export const filterChanged = (f, wallet) => !!f && (f.tags.length > 0 || f.accounts.length > 0 || !sameIds(f.ledgers, defaultLedgers(wallet)))
+
+/**
+ * Whether Reports draws the budget line and Net Assets: with nothing but ledgers chosen, and those the
+ * default ledger, as Reports opens, or none, every ledger in use, which the budget spans. Home shows
+ * the default ledger's figures beside the budget of every ledger in the same way.
+ */
+export const withBudget = (f, wallet) => !f || (f.tags.length === 0 && f.accounts.length === 0 && (f.ledgers.length === 0 || sameIds(f.ledgers, defaultLedgers(wallet))))
 
 /** ReportFilter.matches: in a chosen ledger, on or to a chosen account, carrying a chosen tag. */
 export function matchesFilter(bill, f, wallet) {

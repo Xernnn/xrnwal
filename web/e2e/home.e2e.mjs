@@ -66,7 +66,7 @@ async function phoneWrites(doc, to) {
 
 /** Home's three figures as the phone shows them for [period]. */
 function homeFigures(w, period) {
-  const p = homePage(w, period, w.homeLedger(), today, now())
+  const p = homePage(w, period, w.defaultLedger, today, now())
   return [w.money(p.expense), w.money(p.income), w.money(p.balance)]
 }
 
@@ -81,7 +81,7 @@ test('Home opens on the month with the figures, Upcoming, the next expense and t
   await page.waitFor('document.querySelector(".summary")', 'Home')
   const w = wallet()
   const month = { kind: 'month', ym: monthOf(today, w.rules) }
-  const p = homePage(w, month, w.homeLedger(), today, now())
+  const p = homePage(w, month, w.defaultLedger, today, now())
   assert.deepEqual(await text('.summary .stat-value'), homeFigures(w, month))
   assert.equal(await one('.switcher-label'), MONTH_NAMES[ymd(today).m - 1].slice(0, 3))
 
@@ -200,14 +200,15 @@ test('the Filter narrows by type, category, account and amount as the phone does
   await page.click('.filter-chip[data-preset="0"]')
   await page.click('.filter-chip[data-account="1"]')
   await settle()
-  const q = { ...emptyQuery(), types: [0], categories: [1], accounts: [1], minCents: AMOUNT_PRESETS[0][0] * 100, maxCents: AMOUNT_PRESETS[0][1] * 100 }
+  // On the default ledger, Daily, as the Filter starts while Home shows it.
+  const q = { ...emptyQuery(), types: [0], categories: [1], ledgers: [w.defaultLedger], accounts: [1], minCents: AMOUNT_PRESETS[0][0] * 100, maxCents: AMOUNT_PRESETS[0][1] * 100 }
   const expect = () => {
     const kept = applyQuery(w, q)
     const t = totals(kept)
     return [String(kept.length), w.money(t.expense), w.money(t.income)]
   }
   assert.deepEqual(await text('.filter-summary .stat-value'), expect())
-  assert.deepEqual(await page.eval('[...document.querySelectorAll(".filter-chip.on")].map(c => c.textContent)'), ['Expenses', 'Food', 'Cash', '0-200'])
+  assert.deepEqual(await page.eval('[...document.querySelectorAll(".filter-chip.on")].map(c => c.textContent)'), ['Expenses', 'Food', 'Daily', 'Cash', '0-200'])
   assert.equal(await page.eval('document.querySelector("[data-focus=filter-min-panel]").value'), '0')
   assert.equal(await page.eval('document.querySelector("[data-focus=filter-max-panel]").value'), '200')
   // Every row is one of them, newest first.
@@ -230,11 +231,19 @@ test('the Filter narrows by type, category, account and amount as the phone does
   // Back goes where the Filter was opened from.
   assert.equal(await page.eval('document.querySelector(".page-head a[aria-label=Back]")?.getAttribute("href")'), '#/')
 
-  // Reset clears every filter.
+  // Reset clears every filter but the ledger the Filter starts on, and has nothing more to undo.
   await page.click('.filter-reset')
+  await settle()
+  assert.equal(await one('.filter-summary .stat-value'), String(applyQuery(w, { ...emptyQuery(), ledgers: [w.defaultLedger] }).length))
+  assert.deepEqual(await page.eval('[...document.querySelectorAll(".filter-chip.on")].map(c => c.textContent)'), ['Daily'])
+  assert.equal(await page.eval('!!document.querySelector(".filter-reset")'), false)
+  // Every ledger in use, the ledger taken off: Reset brings it back.
+  await page.click('.filter-chip[data-ledger="1"]')
   await settle()
   assert.equal(await one('.filter-summary .stat-value'), String(w.bills.length))
   assert.equal(await page.eval('document.querySelectorAll(".filter-chip.on").length'), 0)
+  await page.click('.filter-reset')
+  await page.waitFor('document.querySelector(".filter-chip.on[data-ledger=\'1\']")', 'Daily again')
   assert.deepEqual(page.errors, [])
 })
 
@@ -309,7 +318,7 @@ test('the Calendar shows a month from the 25th with each day\'s figures, and the
   const w = wallet()
   const ym = monthOf(today, w.rules)
   const check = async (at, picked) => {
-    const p = calendarPage(w, at, w.homeLedger(), today)
+    const p = calendarPage(w, at, w.defaultLedger, today)
     const cells = await page.eval('[...document.querySelectorAll(".cal-day")].map(c => [Number(c.dataset.day), [...c.querySelectorAll(".cal-fig")].map(f => f.className.split(" ")[1] + " " + f.textContent)])')
     assert.equal(cells.length, p.range.end - p.range.start + 1)
     assert.equal(cells[0][0], p.range.start)
@@ -366,7 +375,7 @@ test('Enter or a double click on a day adds a bill dated that day, which the Cal
   const added = after.bills.reduce((a, b) => (b.id > a.id ? b : a))
   assert.equal(billDay(added), day.day)
   assert.equal(added.amountCents, 700)
-  const p = calendarPage(after, day.ym, after.homeLedger(), today)
+  const p = calendarPage(after, day.ym, after.defaultLedger, today)
   assert.equal(await one('.cal-day.on .cal-fig.expense'), after.plain(p.days.get(day.day).expense))
   assert.equal(await one('.cal-totals .stat-value'), after.money(p.expense))
 
@@ -407,7 +416,7 @@ test('with Include future bills off, the Calendar leaves out days to come; Home 
   await page.waitFor(`document.querySelector(".cal-day.on")?.dataset.day === "${soon}"`, 'tomorrow')
   assert.equal(await page.eval(`document.querySelectorAll('.cal-day[data-day="${soon}"] .cal-fig').length`), 0)
   assert.equal(await page.eval('document.querySelector(".cal-side .no-record") !== null'), true)
-  const p = calendarPage(w, monthOf(soon, w.rules), w.homeLedger(), today)
+  const p = calendarPage(w, monthOf(soon, w.rules), w.defaultLedger, today)
   assert.deepEqual(await text('.cal-totals .stat-value'), [w.money(p.expense), w.money(p.income), w.money(p.balance)])
 
   await phoneWrites(walletWith({ includeFuture: true }, [future]), '#/calendar')
@@ -420,5 +429,149 @@ test('with Include future bills off, the Calendar leaves out days to come; Home 
   // The Calendar, opened first, made Home's ledger state; Home opened after it fills in the rest.
   await go('#/', 'document.querySelector(".summary")', 'Home')
   assert.deepEqual(await text('.summary .stat-value'), homeFigures(w, { kind: 'month', ym: monthOf(today, w.rules) }))
+  assert.deepEqual(page.errors, [])
+})
+
+test('a ledger picked on Home is for the moment: another section, or the page hidden over a minute, brings back the default ledger', async () => {
+  // A bill in Trip today, and the ledger an older phone last showed (homeLedger) Trip: read no more.
+  const ferry = { id: 9100, ledgerId: 2, type: 0, categoryId: 3, accountId: 1, toAccountId: null, amountCents: 1234, currency: 'AUD', rate: 1, feeCents: 0, toAmountCents: null, note: 'Ferry', photo: null, atMillis: (today * 86400 + 30 * 60 - OFFSET) * 1000, inBudget: true, recurringId: null, offsetSeconds: OFFSET }
+  await phoneWrites(walletWith({ homeLedger: 2 }, [ferry]), '#/')
+  await page.waitFor('document.querySelector(".summary")', 'Home')
+  const w = wallet()
+  assert.equal(w.defaultLedger, 1)
+  const month = { kind: 'month', ym: monthOf(today, w.rules) }
+  const figures = ledger => {
+    const p = homePage(w, month, ledger, today, now())
+    return [w.money(p.expense), w.money(p.income), w.money(p.balance)]
+  }
+  const chip = () => one('.home-top .ledger-pick .ledger-name')
+  const onHome = async name => {
+    await go('#/', `document.querySelector(".home-top .ledger-pick .ledger-name")?.textContent === ${JSON.stringify(name)}`, `Home on ${name}`)
+  }
+  const pickOnHome = async id => {
+    await page.click('.home-top .ledger-pick')
+    await page.waitFor('document.querySelector(".ledger-list")', 'the ledgers')
+    await page.click(`.ledger-list [data-ledger="${id}"]`)
+    await page.waitFor('!document.querySelector(".ledger-list")', 'the list to close')
+  }
+  // Opened on the default ledger, Daily.
+  assert.equal(await chip(), 'Daily')
+  assert.deepEqual(await text('.summary .stat-value'), figures(1))
+  assert.notDeepEqual(figures(1), figures(2))
+
+  // Trip picked: Home, its search and the Filter it opens are Trip's.
+  await pickOnHome(2)
+  assert.equal(await chip(), 'Trip')
+  assert.deepEqual(await text('.summary .stat-value'), figures(2))
+  await page.click('.search-input')
+  await page.type('ferry')
+  await page.waitFor('document.querySelector(".found")', 'the results')
+  assert.deepEqual(await page.eval('[...document.querySelectorAll(".home-list .bill-row")].map(r => Number(r.dataset.bill))'), [9100])
+  await page.click('.search-filter')
+  await page.waitFor('document.querySelector(".filter-summary")', 'the Filter')
+  assert.deepEqual(await page.eval('[...document.querySelectorAll(".filter-chip.on[data-ledger]")].map(c => c.dataset.ledger)'), ['2'])
+  assert.equal(await one('.filter-summary .stat-value'), '1')
+  // Pages opened over Home keep the pick: the Filter, the Calendar, Budget, a new ledger, a new rule.
+  await onHome('Trip')
+  await page.eval('{ const s = document.querySelector(".search-input"); s.value = ""; s.dispatchEvent(new Event("input")); s.blur() }')
+  await go('#/calendar', 'document.querySelector(".cal-day.on")', 'the Calendar')
+  assert.equal(await one('.calendar .ledger-pick .ledger-name'), 'Trip')
+  await go('#/budget', 'document.querySelector(".main")', 'Budget')
+  await go('#/ledgers/new', 'document.querySelector("[data-focus=ledger-name]")', 'New ledger')
+  await go('#/recurring/new', 'document.querySelector(".pl-editor")', 'a new rule')
+  assert.equal(await one('.pl-row[data-row=ledger] .ledger-name'), 'Trip', 'a new rule starts in the ledger Home shows')
+  await onHome('Trip')
+  // A new bill starts in it too.
+  await page.press('n')
+  await page.waitFor('document.querySelector(".editor .bill-ledger")', 'the editor')
+  assert.match(await one('.editor .bill-ledger'), /Trip/)
+  await page.press('Escape')
+  await page.waitFor('!document.querySelector(".editor-veil")', 'the editor to close')
+
+  // Another section: back to Daily.
+  await go('#/reports', 'document.querySelector(".report-bar")', 'Reports')
+  await onHome('Daily')
+  assert.deepEqual(await text('.summary .stat-value'), figures(1))
+  // All ledgers, then Accounts and back: Daily again; a new bill and a new rule start in it.
+  await pickOnHome(0)
+  assert.equal(await chip(), 'All ledgers')
+  await page.press('n')
+  await page.waitFor('document.querySelector(".editor .bill-ledger")', 'the editor')
+  assert.match(await one('.editor .bill-ledger'), /Daily/, 'while Home shows All ledgers, the default ledger')
+  await page.press('Escape')
+  await page.waitFor('!document.querySelector(".editor-veil")', 'the editor to close')
+  await go('#/accounts', 'document.querySelector(".main")', 'Accounts')
+  await onHome('Daily')
+  await go('#/recurring/new', 'document.querySelector(".pl-editor")', 'a new rule')
+  assert.equal(await one('.pl-row[data-row=ledger] .ledger-name'), 'Daily')
+
+  // Reports opens on Daily too, keeps Trip over its own pages, and goes back to Daily from another section.
+  await go('#/reports', 'document.querySelector(".report-bar .ledger-pick")', 'Reports')
+  assert.equal(await one('.report-bar .ledger-name'), 'Daily')
+  assert.equal(await page.eval('!!document.querySelector(".filter-chips")'), false, 'Reset has nothing to undo')
+  assert.equal(await page.eval('document.querySelector(".filter-button").classList.contains("on")'), false)
+  await page.click('.report-bar .ledger-pick')
+  await page.waitFor('document.querySelector(".ledger-list")', 'the ledgers')
+  await page.click('.ledger-list [data-ledger="2"]')
+  await page.waitFor('document.querySelector(".report-bar .ledger-name")?.textContent === "Trip"', 'Trip')
+  await page.eval('document.querySelector("[data-card=expenses] .rank-row").scrollIntoView()')
+  await page.click('[data-card=expenses] .rank-row')
+  await page.waitFor('document.querySelector(".category-bills")', "the category's bills")
+  assert.deepEqual(await page.eval('[...document.querySelectorAll(".category-bills .bill-row")].map(r => Number(r.dataset.bill))'), [9100])
+  await page.press('Escape')
+  await page.waitFor('document.querySelector(".report-bar .ledger-name")?.textContent === "Trip"', 'Reports, still on Trip')
+  await go('#/filter', 'document.querySelector(".filter-summary")', 'the Filter')
+  await go('#/reports', 'document.querySelector(".report-bar .ledger-name")?.textContent === "Trip"', 'Reports over the Filter, still on Trip')
+  await go('#/mine', 'document.querySelector(".main")', 'Mine')
+  await go('#/reports', 'document.querySelector(".report-bar .ledger-name")?.textContent === "Daily"', 'Reports on Daily')
+
+  // Hidden: a short while keeps the pick; more than a minute is the page opened anew.
+  await onHome('Daily')
+  await pickOnHome(2)
+  await page.eval("import('./state.js').then(m => { window.pickClock = 0; m.pickTimer.now = () => window.pickClock })")
+  const away = async ms => {
+    await page.eval("Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }); document.dispatchEvent(new Event('visibilitychange'))")
+    await page.eval(`window.pickClock += ${ms}`)
+    await page.eval("delete document.hidden; document.dispatchEvent(new Event('visibilitychange'))")
+    await settle()
+  }
+  try {
+    await away(30_000)
+    assert.equal(await chip(), 'Trip')
+    await away(61_000)
+    await page.waitFor('document.querySelector(".home-top .ledger-pick .ledger-name")?.textContent === "Daily"', 'Daily after a minute away')
+    assert.deepEqual(await text('.summary .stat-value'), figures(1))
+  } finally {
+    await page.eval("import('./state.js').then(m => { m.pickTimer.now = () => Date.now() })")
+  }
+  // Loaded again: Daily, whatever was picked, and nothing about it in the copy or on this laptop.
+  await pickOnHome(0)
+  await page.eval('location.reload()')
+  await page.waitFor('document.querySelector(".home-top .ledger-pick .ledger-name")?.textContent === "Daily"', 'Daily after a reload')
+  assert.equal(JSON.parse(server.stored().data.settings).homeLedger, 2, 'the copy keeps what the older phone wrote')
+  assert.deepEqual(await page.eval('Object.keys(localStorage).filter(k => /ledger/i.test(k))'), [])
+
+  // A ledger picked, then deleted on another device: the Filter and Reports go back to Daily too.
+  const deleted = async id => {
+    await page.eval(`import('./state.js').then(m => m.write({ kind: 'ledger.delete', id: ${id} }))`)
+    for (const until = Date.now() + 10_000; server.stored().data.ledgers.some(l => l.id === id);) {
+      if (Date.now() > until) throw new Error('timed out waiting for the copy')
+      await settle(50)
+    }
+  }
+  await go('#/filter', 'document.querySelector(".filter-chip.on[data-ledger=\'1\']")', 'the Filter on Daily')
+  await page.click('.filter-chip[data-ledger="1"]')
+  await page.click('.filter-chip[data-ledger="2"]')
+  await page.waitFor('document.querySelector(".filter-summary .stat-value").textContent === "1"', 'Trip alone')
+  await deleted(2)
+  await page.waitFor('document.querySelector(".filter-chip.on[data-ledger=\'1\']") && !document.querySelector(".filter-reset")', 'the Filter back on Daily')
+  const side = await page.eval(`import('./state.js').then(m => m.write({ kind: 'ledger.save', name: 'Side', cover: 0, currency: 'AUD' }))`)
+  await go('#/reports', 'document.querySelector(".report-bar .ledger-pick")', 'Reports')
+  await page.click('.report-bar .ledger-pick')
+  await page.waitFor(`document.querySelector('.ledger-list [data-ledger="${side}"]')`, 'the ledgers')
+  await page.click(`.ledger-list [data-ledger="${side}"]`)
+  await page.waitFor('document.querySelector(".report-bar .ledger-name")?.textContent === "Side"', 'Side')
+  await deleted(side)
+  await page.waitFor('document.querySelector(".report-bar .ledger-name")?.textContent === "Daily" && !document.querySelector(".filter-chips")', 'Reports back on Daily')
   assert.deepEqual(page.errors, [])
 })

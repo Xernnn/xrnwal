@@ -6,16 +6,17 @@
 
 import { anyLayer, emptyNote, periodSwitcher, segmented, sheet, typingIn } from '../components.js'
 import {
-  average, averageUnits, budgetAt, byMonths, categoryBills, categorySum, daily, dearestDay, filterActive, flows as monthFlows, focusMonth, inRange, liveFilter, mix,
-  monthWindow, NO_FILTER, pace, pointTitle, reportBills, shadeCuts, thenAt, topBills, trend, trendScale, weekdayAverages
+  average, averageUnits, budgetAt, byMonths, categoryBills, categorySum, daily, dearestDay, filterChanged, flows as monthFlows, focusMonth, inRange, liveFilter, mix,
+  monthWindow, NO_FILTER, openingFilter, pace, pointTitle, reportBills, shadeCuts, thenAt, topBills, trend, trendScale, weekdayAverages, withBudget
 } from '../lib/insights.js'
 import { percent } from '../lib/money.js'
 import { netWorth } from '../lib/networth.js'
+import { defaultLedgers, sameIds } from '../lib/picks.js'
 import { dayHeader, MONTH_NAMES, monthLabel, monthOf, periodLabel, periodOf, periodRange, samePeriod, shiftPeriod, shortDay, timeText, yearOf } from '../lib/periods.js'
 import { ALL_LEDGERS, argb, billCount, billDay, billMinutes, EXPENSE, INCOME, totals } from '../lib/wallet.js'
 import { coverBubble, ledgerPicker } from '../parts.js'
 import { accountBubble, billDays, billRow } from '../rows.js'
-import { arrows, dark, go, hidden, local, openEditor, render, S, setLocal, today, uiOf } from '../state.js'
+import { arrows, dark, go, hidden, local, onPicksBack, openEditor, render, S, setLocal, today, uiOf } from '../state.js'
 import { bubble, h, icon } from '../ui.js'
 import { flowChart, heatChart, mixChart, netChart, paceChart, pieChart, svg, trendChart, weekdayBars } from './reports-charts.js'
 
@@ -31,16 +32,41 @@ const KINDS = ['week', 'month', 'year', 'fy', 'custom']
 const TYPE_NAMES = { [EXPENSE]: 'Expenses', [INCOME]: 'Income' }
 const sideOf = type => (type === EXPENSE ? 'expense' : 'income')
 
-/** What Reports shows, kept while the page is open; a chart's picked point goes with its period. */
+/**
+ * What Reports shows, kept while the page is open; a chart's picked point goes with its period. The
+ * filter opens on the default ledger, and while its ledgers are that one alone ([asOpened]) they follow
+ * it, as Home does (docs/default-ledger.md).
+ */
 const ui = () => uiOf('reports', () => ({
   period: { kind: 'month', ym: monthOf(today(), S.wallet.rules) },
   filter: NO_FILTER,
+  asOpened: true,
   topLevel: true,
   expanded: { [EXPENSE]: false, [INCOME]: false },
   trendType: EXPENSE,
   topType: EXPENSE,
   picks: {}
 }))
+
+// Another section opened, or the page opened anew: the filter's ledgers go back to the default ledger.
+onPicksBack(() => {
+  if (S.ui.reports) S.ui.reports.asOpened = true
+})
+
+/**
+ * The filter as it stands: without ids gone since, and on the default ledger as it now is while
+ * [asOpened], or once every ledger picked is deleted, as Home goes back to it.
+ */
+function liveReportFilter(u, w) {
+  const picked = u.filter.ledgers.length
+  u.filter = liveFilter(u.filter, w)
+  if (picked && !u.filter.ledgers.length) u.asOpened = true
+  if (u.asOpened && !sameIds(u.filter.ledgers, defaultLedgers(w))) {
+    u.filter = { ...u.filter, ledgers: defaultLedgers(w) }
+    u.picks = {}
+  }
+  return u.filter
+}
 
 function setPeriod(period) {
   const u = ui()
@@ -54,6 +80,7 @@ function setPeriod(period) {
 function setFilter(filter) {
   const u = ui()
   u.filter = filter
+  u.asOpened = sameIds(filter.ledgers, defaultLedgers(S.wallet))
   u.picks = {}
   render()
 }
@@ -71,7 +98,7 @@ function reportsView(args) {
   const w = S.wallet
   const t = today()
   const u = ui()
-  u.filter = liveFilter(u.filter, w)
+  liveReportFilter(u, w)
   const period = u.period
   const range = periodRange(period, w.rules)
   const bills = reportBills(w, u.filter, t)
@@ -80,18 +107,19 @@ function reportsView(args) {
   const a = arrows(w.settings)
   const months = monthWindow(period, range, w.rules)
   const focus = focusMonth(period, months, t, w.rules)
-  const active = filterActive(u.filter)
+  // The budget line and Net Assets: as Reports opens, or over every ledger in use, not for a filtered few.
+  const plain = withBudget(u.filter, w)
 
   const cards = {
     trend: trendCard(bills, inPeriod, period, range),
-    pace: period.kind === 'custom' ? null : paceCard(bills, period, active),
+    pace: period.kind === 'custom' ? null : paceCard(bills, period, !plain),
     daily: dailyCard(bills, range),
     expenses: rankingCard(inPeriod, EXPENSE, tt.expense),
     income: rankingCard(inPeriod, INCOME, tt.income),
     flow: flowCard(bills, months, focus),
     mix: mixCard(bills, months, focus),
     // Not for a filtered few, which net assets don't follow, and not past Accounts' eye.
-    net: active || hidden() ? null : netCard(months, focus),
+    net: !plain || hidden() ? null : netCard(months, focus),
     top: topCard(inPeriod)
   }
   // Wide: the trend across, then two columns; narrow: one, in the phone's order.
@@ -103,7 +131,7 @@ function reportsView(args) {
 
   return h('div', { class: 'reports' },
     topBar(bills),
-    active ? filterChips() : null,
+    filterChanged(u.filter, w) ? filterChips() : null,
     h('div', { class: 'panel stats-row report-totals' },
       h('div', { class: 'stat' }, h('span', { class: 'stat-label' }, h('span', { class: 'arrow expense-arrow', text: a.expense }), 'Expenses'), h('div', { class: 'stat-value', text: w.money(tt.expense) })),
       h('div', { class: 'stat' }, h('span', { class: 'stat-label' }, h('span', { class: 'arrow income-arrow', text: a.income }), 'Income'), h('div', { class: 'stat-value', text: w.money(tt.income) })),
@@ -138,10 +166,10 @@ function topBar(bills) {
     switcherFor(bills),
     h('button', { class: 'pill', type: 'button', text: u.topLevel ? 'Top level category' : 'All categories', on: { click: () => { u.topLevel = !u.topLevel; render() } } }),
     h('span', { class: 'topbar-gap' }),
-    h('button', { class: `pill filter-button${filterActive(f) ? ' on' : ''}`, type: 'button', title: 'Filter (F)', 'aria-haspopup': 'dialog', on: { click: () => filterSheet() } }, icon('filter', 'icon small'), 'Filter'))
+    h('button', { class: `pill filter-button${filterChanged(f, S.wallet) ? ' on' : ''}`, type: 'button', title: 'Filter (F)', 'aria-haspopup': 'dialog', on: { click: () => filterSheet() } }, icon('filter', 'icon small'), 'Filter'))
 }
 
-/** The filter's choices as lit chips, each with its own ×; a lone ledger is the ledger chip's. */
+/** The filter's choices as lit chips, each with its own ×; a lone ledger is the ledger chip's. Reset goes back to the default ledger. */
 function filterChips() {
   const w = S.wallet
   const f = ui().filter
@@ -155,12 +183,13 @@ function filterChips() {
       const tag = w.tagById.get(id)
       return chip(h('span', { class: 'tag-dot', style: { background: argb(tag.color) } }), tag.name, () => setFilter({ ...f, tags: f.tags.filter(x => x !== id) }))
     }),
-    h('button', { class: 'text-button filter-reset', type: 'button', text: 'Reset', on: { click: () => setFilter(NO_FILTER) } }))
+    h('button', { class: 'text-button filter-reset', type: 'button', text: 'Reset', on: { click: () => setFilter(openingFilter(w)) } }))
 }
 
 /**
- * The filter sheet (ReportFilterDialog): tags, ledgers and accounts, Reset and Confirm. Archived
- * ledgers' chips come after the others under "Archived": picked, they count (docs/archived.md).
+ * The filter sheet (ReportFilterDialog): tags, ledgers and accounts, Reset (back to the default ledger
+ * alone, as Reports opens) and Confirm. Archived ledgers' chips come after the others under
+ * "Archived": picked, they count (docs/archived.md).
  */
 function filterSheet() {
   const w = S.wallet
@@ -193,7 +222,7 @@ function filterSheet() {
   }
   draw()
   s.setActions([
-    { label: 'Reset', run: () => { draft = { ...NO_FILTER }; draw() } },
+    { label: 'Reset', run: () => { draft = openingFilter(w); draw() } },
     { label: 'Confirm', primary: true, run: () => { s.close(); setFilter(draft) } }
   ])
 }
@@ -458,7 +487,7 @@ function categoryView(args) {
   const w = S.wallet
   const t = today()
   const u = ui()
-  u.filter = liveFilter(u.filter, w)
+  liveReportFilter(u, w)
   const type = Number(args[1]) === INCOME ? INCOME : EXPENSE
   const id = args[2] === 'none' || args[2] === undefined ? null : Number(args[2])
   const topLevel = args[3] !== 'all'
@@ -478,7 +507,7 @@ function categoryView(args) {
       h('h1', { class: 'title', text: name }),
       h('span', { class: 'topbar-gap' }),
       switcherFor()),
-    filterActive(u.filter) ? filterChips() : null,
+    filterChanged(u.filter, w) ? filterChips() : null,
     h('div', { class: 'panel figures category-summary' },
       h('div', { class: 'figure' }, h('div', { class: `figure-value big ${sideOf(type)}`, text: w.money(sum) }), h('div', { class: 'figure-label', text: TYPE_NAMES[type] })),
       h('div', { class: 'figure' }, h('div', { class: 'figure-value', text: percent(all ? (sum * 100) / all : 0) }), h('div', { class: 'figure-label', text: `of ${TYPE_NAMES[type]}` })),

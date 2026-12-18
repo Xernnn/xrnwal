@@ -9,7 +9,6 @@ import com.xern.xrnwal.data.inRange
 import com.xern.xrnwal.data.totals
 import com.xern.xrnwal.domain.DateRange
 import com.xern.xrnwal.domain.Period
-import com.xern.xrnwal.ui.activeLedger
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.temporal.ChronoUnit
@@ -87,7 +86,8 @@ data class WidgetSeries(
             val rules = settings.periodRules
             val month = rules.monthOf(today)
             val range = Period.Month(month).range(rules)
-            val ledgerBills = s.inLedger(s.activeLedger(settings))
+            // The default ledger, as Home opens (docs/default-ledger.md).
+            val ledgerBills = s.inLedger(s.defaultLedger)
             val counted = if (settings.includeFuture) ledgerBills else ledgerBills.filter { it.date <= today }
             return WidgetSeries(
                 today = today,

@@ -19,7 +19,8 @@ everything else in the wallet is about the ledgers in use.
 Its bills and recurring rules count nowhere outside its own page:
 
 1. **Home:** the ledger switcher lists only ledgers in use, and "All ledgers" means all of those. When
-   the ledger open on Home is archived, Home shows All ledgers, as when one is deleted.
+   the ledger open on Home is archived, Home shows the default ledger (docs/default-ledger.md), as
+   when one is deleted.
 2. **Reports and Search:** with no ledger picked, archived ledgers are left out. Their chips come last,
    under "Archived"; picking one counts it, so the old ledger can still be looked at on purpose.
 3. **Calendar, Upcoming, budgets** (inBudget or not), **Analysis, subscriptions, tax, insights,

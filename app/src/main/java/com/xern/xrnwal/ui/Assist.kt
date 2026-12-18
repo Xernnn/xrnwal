@@ -49,6 +49,7 @@ import androidx.core.content.PermissionChecker
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.xern.xrnwal.data.ALL_LEDGERS
 import com.xern.xrnwal.data.Bill
 import com.xern.xrnwal.data.BillCsv
 import com.xern.xrnwal.data.BillType
@@ -435,6 +436,17 @@ data class BillQuery(
         val range = rules.fyRange(year)
         return copy(start = range.start, end = range.endInclusive)
     }
+
+    companion object {
+        /**
+         * How Search opens, and what Reset gives (docs/default-ledger.md): on the ledger Home shows for
+         * [pick], the one picked there for the moment ([AppUi.ledgerPick]). That is the default ledger
+         * unless another is picked, and none, every ledger in use, while Home shows All ledgers. Opened
+         * from another tab, Home's pick has already gone back to the default.
+         */
+        fun opening(s: Snapshot, pick: Long?): BillQuery =
+            BillQuery(ledgers = s.homeLedgerFor(pick).let { if (it == ALL_LEDGERS) emptySet() else setOf(it) })
+    }
 }
 
 /** The financial years a filter offers: the next one, this one and the five before, newest first. */
@@ -612,9 +624,12 @@ fun FilterScreen(category: Long, start: Long, end: Long, type: Int) {
     val s = snap()
     val f = fmt()
     val nav = LocalNav.current
-    var query by remember {
+    val ui = LocalAppUi.current
+    val opening = BillQuery.opening(s, ui.ledgerPick)
+    // Worked out again once the wallet has loaded, as Android can bring this page back before it has.
+    var query by remember(s.ledgers.isEmpty()) {
         mutableStateOf(
-            BillQuery(
+            opening.copy(
                 types = if (type >= 0) setOf(type.toLong()) else emptySet(),
                 categories = if (category != 0L) setOf(category) else emptySet(),
                 start = start.takeIf { it != NO_DATE }?.let(LocalDate::ofEpochDay),
@@ -622,6 +637,8 @@ fun FilterScreen(category: Long, start: Long, end: Long, type: Int) {
             ),
         )
     }
+    // Opened anew, its ledger goes back to the one Home shows then: the default ledger.
+    OnOpenedAnew { query = query.copy(ledgers = BillQuery.opening(s, ui.ledgerPick).ledgers) }
     var open by remember { mutableStateOf<String?>(null) }
     val rules = prefs().periodRules
     val results = remember(s, query) { query.apply(s) }
@@ -658,7 +675,7 @@ fun FilterScreen(category: Long, start: Long, end: Long, type: Int) {
                 Pill(fy?.let(rules::fyLabel) ?: "Financial year", fy != null) { open = "fy" }
                 Pill(query.start?.let(Dates::iso) ?: "From", query.start != null) { open = "start" }
                 Pill(query.end?.let(Dates::iso) ?: "To", query.end != null) { open = "end" }
-                if (query != BillQuery()) Pill("Reset", false) { query = BillQuery() }
+                if (query != opening) Pill("Reset", false) { query = opening }
             }
             DropPanel(open, query, { open = null }) { query = it }
             Panel {

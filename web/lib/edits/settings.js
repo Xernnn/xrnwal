@@ -11,8 +11,8 @@ import { EXPENSE, INCOME, PERSON, TRANSFER } from '../wallet.js'
 /**
  * The synced settings the page may change, each with what it must be (Settings.problem). The app
  * lock and how a phone looks at the wallet (its ledger, the eye, the trend, its last account) never
- * travel; the base currency changes only with every rate and budget (its own edit); homeLedger is the
- * phone's to say.
+ * travel; the base currency changes only with every rate and budget (its own edit); homeLedger, which
+ * older phones wrote, is left as copies have it (docs/default-ledger.md).
  */
 const bool = v => typeof v === 'boolean'
 const int = (lo, hi) => v => Number.isInteger(v) && v >= lo && v <= hi

@@ -607,6 +607,7 @@ fun LotEditScreen(holdingId: Long, lotId: Long, startSale: Boolean) {
     val settings = prefs()
     val f = fmt()
     val nav = LocalNav.current
+    val ui = LocalAppUi.current
     val repo = LocalRepo.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -666,7 +667,7 @@ fun LotEditScreen(holdingId: Long, lotId: Long, startSale: Boolean) {
                 // The bill it had keeps its time of day; a new one takes now's, on the lot's day.
                 val atMillis = if (before != null && before.date == day) before.atMillis
                 else BillCsv.millisOf(day.atTime(before?.dateTime?.toLocalTime() ?: LocalTime.now()))
-                val ledgerId = s.newBillLedger(settings)
+                val ledgerId = s.newBillLedger(ui.ledgerPick)
                 saving = true
                 scope.launch {
                     // Its bill at the lot day's rate, as a bill's editor gives it (data/Rates.kt billRate).

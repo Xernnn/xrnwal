@@ -305,7 +305,7 @@ class Repository(
         if (dao.ledgerCount() > 0) return
         val base = store.settings.value.baseCurrency
         db.withTransaction {
-            val ledgerId = dao.put(Ledger(name = "General", currency = base))
+            dao.put(Ledger(name = "General", currency = base))
             dao.put(Account(name = "Cash", icon = "💵", color = 0xFF4CAF50, currency = base))
             dao.putCategories(
                 Seed.expenseCategories.mapIndexed { i, (name, icon) ->
@@ -314,7 +314,6 @@ class Repository(
                     Category(type = BillType.INCOME, name = name, icon = icon, sort = i)
                 },
             )
-            store.update { it.copy(activeLedger = ledgerId) }
         }
     }
 
@@ -379,23 +378,20 @@ class Repository(
             dao.deleteRecurringOfLedger(ledger.id)
             dao.delete(ledger)
         }
-        store.update { if (it.activeLedger == ledger.id) it.copy(activeLedger = ALL_LEDGERS) else it }
     }
 
     /**
      * Archives [ledger] or puts it back in use (docs/archived.md). The last ledger in use stays in use
-     * ([Snapshot.canArchiveLedger]): a new bill has to start in one. Home showing it shows All ledgers,
-     * as when one is deleted.
+     * ([Snapshot.canArchiveLedger]): a new bill has to start in one. Home showing it shows the default
+     * ledger, as when one is deleted ([Snapshot.homeLedgerFor]).
      */
     fun archiveLedger(ledger: Ledger, archived: Boolean) = launchIo {
-        val done = db.withTransaction {
+        db.withTransaction {
             val ledgers = Snapshot(ledgers = dao.ledgersNow())
-            val now = ledgers.ledgerById[ledger.id] ?: return@withTransaction false
-            if (now.archived == archived || (archived && !ledgers.canArchiveLedger(ledger.id))) return@withTransaction false
+            val now = ledgers.ledgerById[ledger.id] ?: return@withTransaction
+            if (now.archived == archived || (archived && !ledgers.canArchiveLedger(ledger.id))) return@withTransaction
             dao.put(now.copy(archived = archived))
-            true
         }
-        if (done && archived) store.update { if (it.activeLedger == ledger.id) it.copy(activeLedger = ALL_LEDGERS) else it }
     }
 
     /** Its bills stay, unlinked. Its balance corrections go, as they mean nothing without it. */
@@ -510,8 +506,9 @@ class Repository(
         }
     }
 
-    private suspend fun record(wallet: Snapshot, draft: Draft, categoryId: Long?): Recorded =
-        record(wallet, draft, wallet.billOf(draft, wallet.newBillLedger(store.settings.value), categoryId), draft.tags)
+    /** [ledgerPick]: the ledger picked on Home for the moment, when recorded from a page; null from a notification. */
+    private suspend fun record(wallet: Snapshot, draft: Draft, categoryId: Long?, ledgerPick: Long? = null): Recorded =
+        record(wallet, draft, wallet.billOf(draft, wallet.newBillLedger(ledgerPick), categoryId), draft.tags)
 
     /** Writes [bill] for [draft], and what its shop learns from it. */
     private suspend fun record(wallet: Snapshot, draft: Draft, bill: Bill, tagIds: List<Long>): Recorded {
@@ -526,14 +523,15 @@ class Repository(
     /**
      * Records a draft as it stands, under [categoryId] where one was chosen for it. One already in can be
      * recorded all the same. Null when it is gone, has no rate or no category, or was recorded a moment
-     * ago elsewhere.
+     * ago elsewhere. It goes in the ledger a new bill would ([newBillLedger]): Home's [ledgerPick] from a
+     * page, the default ledger from a notification.
      */
-    suspend fun recordDraft(id: Long, categoryId: Long? = null): Recorded? = withContext(Dispatchers.IO) {
+    suspend fun recordDraft(id: Long, categoryId: Long? = null, ledgerPick: Long? = null): Recorded? = withContext(Dispatchers.IO) {
         db.withTransaction {
             val wallet = walletNow()
             val draft = wallet.drafts.firstOrNull { it.id == id }?.takeIf { it.state == DraftState.WAITING || it.state == DraftState.MATCHED }
                 ?.takeIf { wallet.hasRate(it) && (it.type == BillType.TRANSFER || (categoryId ?: it.categoryId) != null) } ?: return@withTransaction null
-            record(wallet, draft, categoryId ?: draft.categoryId)
+            record(wallet, draft, categoryId ?: draft.categoryId, ledgerPick)
         }
     }
 
