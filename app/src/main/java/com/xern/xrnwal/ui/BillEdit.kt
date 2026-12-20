@@ -227,6 +227,9 @@ fun BillEditScreen(id: Long, date: Long, initialType: Int, template: Long = 0, d
     // A new bill opened from a template (the app icon's menu) starts filled from it.
     val filled = remember { if (existing == null) s.templates.firstOrNull { it.id == template }?.let(s::fill) else null }
 
+    // Its currency, when only an amount was handed over (a link from xrntool).
+    val asked = code?.takeIf { cents > 0 && opened == null }
+
     var tab by remember { mutableIntStateOf(opened?.type ?: filled?.type ?: initialType) }
     var categoryId by remember { mutableStateOf(opened?.categoryId ?: filled?.categoryId) }
     // A new bill starts in the ledger Home shows, or the default one while it shows All ledgers
@@ -237,8 +240,8 @@ fun BillEditScreen(id: Long, date: Long, initialType: Int, template: Long = 0, d
     var accountId by remember { mutableStateOf(if (opened != null) opened.accountId else filled?.accountId ?: start.accountId) }
     var toAccountId by remember { mutableStateOf(opened?.toAccountId ?: filled?.toAccountId) }
     var note by remember { mutableStateOf(opened?.note ?: filled?.note.orEmpty()) }
-    var amount by remember { mutableStateOf(opened?.let { Calculator.format(Money.fromCents(it.amountCents)) } ?: filled?.amount ?: "0") }
-    var currency by remember { mutableStateOf(opened?.currency ?: filled?.currency ?: start.currency) }
+    var amount by remember { mutableStateOf(opened?.let { Calculator.format(Money.fromCents(it.amountCents)) } ?: filled?.amount ?: asked?.let { Calculator.format(Money.fromCents(cents)) } ?: "0") }
+    var currency by remember { mutableStateOf(opened?.currency ?: filled?.currency ?: asked ?: start.currency) }
     var feeCents by remember { mutableLongStateOf(existing?.feeCents ?: filled?.feeCents ?: 0) }
     var photo by remember { mutableStateOf(existing?.photo) }
     var at by remember {
