@@ -307,7 +307,8 @@ blocked there.
 
 `xrnwal://bill/<id>`, `xrnwal://account/<id>` and `xrnwal://plan/<id>` open a bill, an account or a savings
 plan as a tap on it does, over the page that was open. They only show something. With a lock set the page opens once the app is
-unlocked, and nothing is built behind the lock screen before that. An id that isn't in the wallet
+unlocked, and nothing is built behind the lock screen before that. `xrnwal://new?cents=<hundredths>&code=<currency>` opens a new
+bill with that amount, from an answer in xrntool's calculator; it is saved, or not, as any other new bill. An id that isn't in the wallet
 opens Home. Web pages can't open these links.
 
 ### Exchange Rate

@@ -53,6 +53,15 @@ class LinkTest {
     }
 
     @Test
+    fun anAmountWorkedOutElsewhereOpensANewBillWithIt() {
+        assertEquals("edit?cents=26985&code=AUD", route("xrnwal://new?cents=26985&code=AUD"))
+        assertNull(linkRoute("xrnwal://new?cents=26985&code=AUD", lockShown = true, wallet))
+        for (link in listOf("xrnwal://new", "xrnwal://new?cents=0&code=AUD", "xrnwal://new?cents=-5&code=AUD", "xrnwal://new?cents=5&code=aud",
+            "xrnwal://new?cents=5&code=AUD&note=x", "xrnwal://new?cents=12345678901234&code=AUD", "xrnwal://new?code=AUD&cents=5"))
+            assertEquals(link, "main", route(link))
+    }
+
+    @Test
     fun nothingOpensWhileTheLockIsUp() {
         for (link in listOf("xrnwal://bill/41", "xrnwal://account/2", "xrnwal://plan/3", "xrnwal://bill/999"))
             assertNull(link, linkRoute(link, lockShown = true, wallet))
