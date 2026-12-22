@@ -22,6 +22,7 @@ import * as checklists from './views/checklists.js'
 import * as currencies from './views/currencies.js'
 import * as data from './views/data.js'
 import * as filter from './views/filter.js'
+import * as guide from './views/guide.js'
 import * as holdings from './views/holdings.js'
 import * as home from './views/home.js'
 import * as ledgers from './views/ledgers.js'
@@ -39,7 +40,7 @@ import * as templates from './views/templates.js'
 import * as tax from './views/tax.js'
 
 const ROUTES = {}
-for (const m of [home, calendar, reports, analysis, accounts, people, budget, mine, savings, recurring, ledgers, categories, tags, templates, checklists, settings, currencies, data, reminders, filter, shops, tax, subscriptions, holdings]) {
+for (const m of [home, calendar, reports, analysis, accounts, people, budget, mine, savings, recurring, ledgers, categories, tags, templates, checklists, settings, currencies, data, reminders, filter, shops, tax, subscriptions, holdings, guide]) {
   for (const [name, def] of Object.entries(m.routes)) {
     if (name in ROUTES) throw new Error(`route ${name} twice`)
     ROUTES[name] = def

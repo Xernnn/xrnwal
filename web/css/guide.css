@@ -1,0 +1,23 @@
+/* The Guide (views/guide.js): its chapters and features, and a chapter's steps beside their pictures. */
+.guide-search { width: 100%; margin-bottom: 4px; }
+.guide-levels { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 0 22px; align-items: start; }
+.guide-list { overflow: hidden; }
+.guide-chapter, .guide-feature { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 50px; padding: 9px 16px; border: 0; background: none; text-align: left; font-size: 15px; }
+.guide-list > * + * { border-top: 1px solid var(--outline); }
+.guide-chapter:hover, .guide-feature:hover { background: var(--hover); }
+.guide-chapter > span:nth-of-type(1), .guide-feature > span { flex: 1; min-width: 0; }
+.guide-feature .icon, .guide-done { color: var(--muted); }
+.guide-done { display: grid; }
+.guide-all { margin: 34px 4px 0; font-size: 20px; font-weight: 650; }
+
+.guide-step { display: grid; grid-template-columns: minmax(220px, 300px) minmax(0, 1fr); gap: 36px; align-items: center; padding: 26px 4px; }
+.guide-words h2 { font-size: 20px; font-weight: 650; }
+.guide-words p { margin: 8px 0 16px; font-size: 15.5px; line-height: 1.5; }
+.guide-picture { width: 100%; max-width: 720px; overflow: hidden; border: 1px solid var(--outline); border-radius: 16px; background: var(--background); }
+.guide-inner { overflow: hidden; box-sizing: border-box; padding: 18px 28px; pointer-events: none; }
+.guide-inner.bare { padding: 0; }
+.guide-inner.part { padding: 16px; }
+.guide-inner .editor { width: 100%; max-height: none; height: 100%; border-radius: 0; box-shadow: none; animation: none; }
+.guide-icon { display: grid; place-items: center; padding: 30px 0; }
+.guide-foot { display: flex; justify-content: flex-end; padding: 18px 4px; }
+@media (max-width: 900px) { .guide-step { grid-template-columns: minmax(0, 1fr); gap: 14px; } }

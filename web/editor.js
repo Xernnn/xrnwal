@@ -53,11 +53,43 @@ let lastEntry = null
  * categoryId, accountId, toAccountId, amountCents, currency, feeCents, note, inBudget, tagIds,
  * ledgerId), each as the phone's add page fills itself.
  */
-export function openEditor(billId = null, { day = null, template = null, fill: given = null, again = null } = {}) {
+export function openEditor(billId = null, options = {}) {
   if (S.readOnly || S.editor || !S.wallet) return
-  const w = S.wallet
-  const existing = billId === null ? null : w.billById.get(billId) ?? null
+  const existing = billId === null ? null : S.wallet.billById.get(billId) ?? null
   if (billId !== null && !existing) return
+  start(existing, options)
+  S.editor.layer = pushLayer({ el: null, modal: true, close: () => closeEditor(), onKey: editorKey })
+  document.addEventListener('paste', onPaste)
+  draw()
+}
+
+/**
+ * The editor as a picture for the Guide, which has its own wallet in S for the moment: a new bill made
+ * as [options] say (openEditor's), with [amount] typed, or [split] over categories. It is put on no page
+ * here and hears no key.
+ */
+export function editorPicture({ split = null, amount = null, ...options } = {}) {
+  const kept = S.editor
+  S.editor = null
+  try {
+    start(null, options)
+    S.editor.sameTime = null
+    if (amount !== null) S.editor.amount = amount
+    if (split) {
+      S.editor.split = split
+      S.editor.amount = split.total
+    }
+    const el = sheetOf()
+    drawAmount(el)
+    return el
+  } finally {
+    S.editor = kept
+  }
+}
+
+/** Makes S.editor: bill [existing] as stored, or a new one as openEditor's options say. */
+function start(existing, { day = null, template = null, fill: given = null, again = null } = {}) {
+  const w = S.wallet
   const openedAt = Date.now()
   let form
   let split = null
@@ -67,14 +99,14 @@ export function openEditor(billId = null, { day = null, template = null, fill: g
     if (form.parts.length > 1) split = storedSplit(form.parts)
     shares = form.shares.map(([personId, cents]) => ({ personId, text: centsText(cents) }))
   } else {
-    const start = billStart()
+    const first = billStart()
     form = {
       type: EXPENSE,
       categoryId: topCategories(EXPENSE)[0]?.id ?? null,
-      accountId: start.accountId,
+      accountId: first.accountId,
       toAccountId: null,
       amountCents: 0,
-      currency: start.currency,
+      currency: first.currency,
       feeCents: 0,
       note: '',
       ledgerId: w.newBillLedger(shownLedger()),
@@ -128,9 +160,6 @@ export function openEditor(billId = null, { day = null, template = null, fill: g
     fixCategory()
     e.sameTime = sameTimeFor(lastEntry, e.at, openedAt)
   }
-  e.layer = pushLayer({ el: null, modal: true, close: () => closeEditor(), onKey: editorKey })
-  document.addEventListener('paste', onPaste)
-  draw()
 }
 
 export function closeEditor() {
@@ -1358,6 +1387,17 @@ function drawPart(name) {
   if (key) next.querySelector(`[data-focus="${CSS.escape(key)}"]`)?.focus({ preventScroll: true })
 }
 
+/** The sheet itself: head, templates, what is picked, and the entry with its keypad. */
+function sheetOf() {
+  const e = S.editor
+  const transfer = e.form.type === TRANSFER
+  return h('div', { class: `editor${e.busy ? ' busy' : ''}${transfer ? ' is-transfer' : ''}${pointerMode ? ' pointer' : ''}`, role: 'dialog', 'aria-modal': 'true', 'aria-label': e.existing ? 'Edit bill' : 'Add bill', tabindex: '-1' },
+    head(),
+    h('div', { class: 'editor-body' },
+      h('div', { class: 'editor-pick', 'data-scroll': 'pick' }, templateRow(), transfer ? transferPick() : categoryPick()),
+      h('div', { class: 'editor-entry' }, chips(), suggestions(), h('div', { class: 'entry-surface' }, amountBox(), partsPanel(), when(), keypad()))))
+}
+
 /**
  * Draws the editor from its state. The keyboard stays on the control it was on (by data-focus), or
  * goes to [focus]; scrolled parts keep their place.
@@ -1370,13 +1410,7 @@ function draw({ focus = null, select = false } = {}) {
   const key = focus ?? (veil?.contains(active) ? active.dataset?.focus ?? null : null)
   const caret = !focus && key && typeof active.selectionStart === 'number' ? [active.selectionStart, active.selectionEnd] : null
   const scrolls = veil ? [...veil.querySelectorAll('[data-scroll]')].map(el => [el.dataset.scroll, el.scrollTop, el.scrollLeft]) : []
-  const transfer = e.form.type === TRANSFER
-
-  const sheetEl = h('div', { class: `editor${e.busy ? ' busy' : ''}${transfer ? ' is-transfer' : ''}${pointerMode ? ' pointer' : ''}`, role: 'dialog', 'aria-modal': 'true', 'aria-label': e.existing ? 'Edit bill' : 'Add bill', tabindex: '-1' },
-    head(),
-    h('div', { class: 'editor-body' },
-      h('div', { class: 'editor-pick', 'data-scroll': 'pick' }, templateRow(), transfer ? transferPick() : categoryPick()),
-      h('div', { class: 'editor-entry' }, chips(), suggestions(), h('div', { class: 'entry-surface' }, amountBox(), partsPanel(), when(), keypad()))))
+  const sheetEl = sheetOf()
 
   if (!veil) {
     let depth = 0
@@ -1428,9 +1462,9 @@ function draw({ focus = null, select = false } = {}) {
 }
 
 /** The amount, its ≈ estimate and the save key, drawn on each key without the rest. */
-function drawAmount() {
+function drawAmount(sheetEl = document.querySelector('.editor')) {
   const e = S.editor
-  const box = document.querySelector('.editor .amount-box')
+  const box = sheetEl?.querySelector('.amount-box')
   if (!e || !box) return
   const w = S.wallet
   const shownText = display(e.amount, w.format.group, w.format.decimal)
@@ -1447,15 +1481,15 @@ function drawAmount() {
   shownEstimate.textContent = estimate === null ? '' : `≈ ${w.money(estimate)}`
   shownEstimate.hidden = estimate === null
   shownEstimate.setAttribute('aria-label', estimate === null ? 'Rate' : `≈ ${w.money(estimate)}, rate ${rateInput(billRate())} ${w.base}`)
-  const ok = document.querySelector('.editor .key-ok')
+  const ok = sheetEl.querySelector('.key-ok')
   if (ok) {
     ok.textContent = hasPendingSum(typing()) ? '=' : '✓'
     ok.setAttribute('aria-label', hasPendingSum(typing()) ? 'Equals' : 'Save')
   }
   // A transfer's received amount follows the amount typed, and a split's parts what is typed.
-  const lands = document.querySelector('.editor .transfer-lands')
+  const lands = sheetEl.querySelector('.transfer-lands')
   if (lands) lands.textContent = landsText()
-  if (e.split) drawPart('parts')
+  if (e.split && sheetEl.isConnected) drawPart('parts')
 }
 
 // ---- keys -------------------------------------------------------------------------------------
