@@ -89,48 +89,60 @@ async function clickText(selector, label) {
 
 const balanceText = id => one(`.person-row[data-person="${id}"] .account-values`)
 
-test('a bill split over two categories, a part typed as a sum, the grid and Rest, is saved with its parts', async () => {
+test('a bill split over two categories: the rest follows what is typed, and is saved with its parts', async () => {
+  const amounts = () => value('[...document.querySelectorAll(".part-amount")].map(x => x.textContent)')
   await newBill()
   await page.type('50')
   await page.click('.split-chip')
-  await page.waitFor('document.querySelectorAll(".part-row").length === 2', 'two parts')
-  // The bill's category holds it all; the second part is the one the grid sets.
-  assert.equal(await value('document.querySelector(".part-amount[data-focus=ed-part-0]").value'), '50')
+  await page.waitFor('document.querySelectorAll(".part-row").length === 1', 'the bill\'s own part')
   await page.click(`.category[data-category="${HOUSEHOLD}"]`)
-  assert.equal(await one('.part-row[data-part-at="1"] .part-name'), 'Household')
-  await page.click('.part-amount[data-focus="ed-part-1"]')
+  await page.waitFor('document.querySelectorAll(".part-row").length === 2', 'two parts')
+  assert.equal(await one('.part-row.on .part-name'), 'Household')
   await page.type('12+3')
+  assert.deepEqual(await amounts(), ['35', '12+3'])
+  assert.equal(await one('.amount-text'), '50')
+  // More than the bill: not saved.
+  await page.type('9')
+  assert.deepEqual(await amounts(), ['-1', '12+39'])
   await page.press('Enter')
-  await page.waitFor('document.querySelector(".part-amount[data-focus=ed-part-1]").value === "15"', 'the sum worked out')
-  assert.equal(await has('.editor'), true, 'Enter on a sum works it out, not saves')
-  assert.equal(await one('.parts-left'), 'Left-$15')
-  // Not saved while the parts don't add up.
-  await page.press('Enter')
-  await toast('Place the rest of the amount')
+  await toast('The parts come to more than the bill')
   assert.equal(await has('.editor'), true)
-  // Rest: the Food part takes what is left.
-  await page.click('.part-row[data-part-at="0"] .part-pick')
-  await page.click('.parts-rest')
-  await page.waitFor('document.querySelector(".part-amount[data-focus=ed-part-0]").value === "35"', 'the rest')
-  assert.equal(await value('document.querySelector(".parts-left").hidden'), true)
+  await page.press('Backspace')
+  assert.deepEqual(await amounts(), ['35', '12+3'])
+  // The total typed again, and the rest follows.
+  await page.click('.amount-pick')
+  await page.type('60')
+  assert.deepEqual(await amounts(), ['45', '12+3'])
+  await page.click('.amount-pick')
+  await page.type('50')
+  // A tile that has a part chooses it.
+  await page.click(`.category[data-category="${HOUSEHOLD}"]`)
+  assert.equal(await value('document.querySelectorAll(".part-row").length'), 2)
   // Every part's tile is on.
   assert.deepEqual(await value('[...document.querySelectorAll(".category.on")].map(c => Number(c.dataset.category)).sort((a, b) => a - b)'), [1, HOUSEHOLD].sort((a, b) => a - b))
-  await page.click('.key-ok')
+  await page.press('Enter')
   await closed()
   const saved = await storedWhen(d => d.bills.length === doc.bills.length + 1, 'the split bill')
   const bill = saved.bills.at(-1)
   assert.deepEqual([bill.type, bill.categoryId, bill.amountCents], [0, 1, 5000])
   assert.deepEqual(saved.billParts.filter(p => p.billId === bill.id).map(p => [p.categoryId, p.amountCents, p.note]), [[1, 3500, ''], [HOUSEHOLD, 1500, '']])
-  // Its row names both categories, largest first, with the second's circle on its corner.
+  // Its row names both categories, and has each part's amount under it.
   await page.waitFor(`document.querySelector('.bill-row[data-bill="${bill.id}"]')`, 'its row')
-  assert.equal(await one(`.bill-row[data-bill="${bill.id}"] .row-title`), 'Food, Household')
-  assert.equal(await has(`.bill-row[data-bill="${bill.id}"] .split-mark`), true)
+  assert.equal(await one(`.bill-row[data-bill="${bill.id}"] .row-title`), 'Food + Household')
+  assert.equal(await has(`.bill-row[data-bill="${bill.id}"] .split-bubble`), true)
+  assert.equal(await one(`.bill-row[data-bill="${bill.id}"] .row-parts`), '$35$15')
+  // In a list of one category it is its part, and the day adds up to it.
+  await open(`#/reports/category/0/${HOUSEHOLD}/top`, `document.querySelector('.category-bills .bill-row[data-bill="${bill.id}"]')`)
+  assert.equal(await one(`.bill-row[data-bill="${bill.id}"] .row-amount`), '-$15')
+  assert.equal(await one(`.bill-row[data-bill="${bill.id}"] .row-of`), 'of $50')
+  await open('#/', `document.querySelector('.bill-row[data-bill="${bill.id}"]')`)
   assert.equal(await one(`.bill-row[data-bill="${bill.id}"] .row-amount`), '-$50')
 
   // Opened again, it shows its parts; taking one off leaves a plain bill of the other.
   await page.click(`.bill-row[data-bill="${bill.id}"]`)
   await opened()
   assert.equal(await value('document.querySelectorAll(".part-row").length'), 2)
+  await page.click('.part-row[data-part-at="0"] .part-pick')
   await page.click('.part-row[data-part-at="0"] .part-remove')
   await page.waitFor('!document.querySelector(".parts")', 'no parts')
   assert.equal(await value('document.querySelector(".category.on").dataset.category'), String(HOUSEHOLD))

@@ -336,7 +336,7 @@ private fun ReportPage(period: Period, bills: List<Bill>, view: ReportView, with
 }
 
 @Composable
-private fun RankRow(index: Int, rank: Stats.Rank, type: Int, onClick: () -> Unit) {
+internal fun RankRow(index: Int, rank: Stats.Rank, type: Int, onClick: () -> Unit) {
     val f = fmt()
     Row(
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 9.dp),

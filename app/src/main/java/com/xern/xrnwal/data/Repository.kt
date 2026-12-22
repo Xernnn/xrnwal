@@ -429,16 +429,22 @@ class Repository(
     fun deleteAdjustment(adjustment: BalanceAdjustment) = launchIo { dao.delete(adjustment) }
 
     /**
-     * Keeps [template] at the end of the row, unless one already fills the add page the same way.
-     * True when it was added.
+     * Keeps [template]: one already there (its id) as it now is in its place, a new one at the end of the
+     * row. False, with nothing written, when another already fills the add page the same way.
      */
     suspend fun saveTemplate(template: BillTemplate): Boolean = withContext(Dispatchers.IO) {
         db.withTransaction {
             val kept = dao.templatesNow()
-            if (kept.any { it.sameAs(template) }) return@withTransaction false
-            dao.put(template.copy(id = 0, sort = (kept.maxOfOrNull { it.sort } ?: -1) + 1))
+            if (kept.any { it.id != template.id && it.sameAs(template) }) return@withTransaction false
+            val sort = kept.firstOrNull { it.id == template.id }?.sort ?: ((kept.maxOfOrNull { it.sort } ?: -1) + 1)
+            dao.put(template.copy(sort = sort))
             true
         }
+    }
+
+    /** Puts the templates in [order]; only those that moved are written. */
+    fun orderTemplates(order: List<BillTemplate>) = launchIo {
+        dao.putTemplates(order.mapIndexed { i, t -> t.copy(sort = i) }.filterIndexed { i, _ -> order[i].sort != i })
     }
 
     fun deleteTemplate(template: BillTemplate) = launchIo { dao.delete(template) }

@@ -8,8 +8,8 @@ import androidx.core.graphics.drawable.IconCompat
 import com.xern.xrnwal.MainActivity
 import com.xern.xrnwal.R
 import com.xern.xrnwal.data.BillTemplate
-import com.xern.xrnwal.data.BillType
 import com.xern.xrnwal.data.Snapshot
+import com.xern.xrnwal.data.templateIcon
 import com.xern.xrnwal.data.templateLabel
 import com.xern.xrnwal.ui.Art
 
@@ -42,11 +42,11 @@ object TemplateShortcuts {
         val room = runCatching { ShortcutManagerCompat.getMaxShortcutCountPerActivity(context) }.getOrDefault(MOST)
         val shortcuts = chosen(snapshot.templates, locked, room).map { template ->
             val label = snapshot.templateLabel(template)
-            val icon = if (template.type == BillType.TRANSFER) "🪙" else snapshot.categoryById[template.categoryId]?.icon
+            val icon = snapshot.templateIcon(template)
             ShortcutInfoCompat.Builder(context, id(template.id))
                 .setShortLabel(label)
                 .setLongLabel(label)
-                .setIcon(IconCompat.createWithResource(context, icon?.let(Art::drawable) ?: R.mipmap.ic_launcher))
+                .setIcon(IconCompat.createWithResource(context, Art.drawable(icon) ?: R.mipmap.ic_launcher))
                 .setIntent(
                     Intent(context, MainActivity::class.java)
                         .setAction(MainActivity.ACTION_ADD_BILL)

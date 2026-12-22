@@ -1,0 +1,187 @@
+{
+  "chapters": [
+    { "id": "first-bill", "level": "Start", "icon": "🌱", "title": "Your first bill", "steps": [
+      { "title": "Open the add page", "text": { "phone": "Tap + in the middle of the bottom bar. It is there on Home, Reports, Accounts and Mine.", "web": "Click + on the left, or press N on any page." }, "pic": "add", "try": { "phone": "add", "web": "add" } },
+      { "title": "Category, amount, save", "text": { "phone": "Tap what it was for, type the amount and tap ✓. The date and time are already now; the Today key changes them.", "web": "Click what it was for, type the amount and press Enter. The date and time are already now; the Today key changes them." }, "pic": "typed", "try": { "phone": "add", "web": "add" } },
+      { "title": "Income is the next tab", "text": "Pay, gifts and anything else that comes in go under Income. Everything else works the same way.", "pic": "income", "try": { "phone": "add", "web": "add" } }
+    ] },
+    { "id": "accounts", "level": "Start", "icon": "💳", "title": "Accounts and balances", "steps": [
+      { "title": "Add your bank, card and cash", "text": "Give each one the balance it has today. From then on every bill you record moves it.", "pic": "accounts", "try": { "phone": "account/edit", "web": "accounts/new" } },
+      { "title": "Say what paid", "text": "The first chip on the add page is the account the bill comes out of. A new bill starts on the one you used last.", "pic": "add", "try": { "phone": "add", "web": "add" } },
+      { "title": "What you have, all together", "text": "Net Assets adds up what you own and takes off what you owe. The chart shows it at the end of each month.", "pic": "accounts", "try": { "phone": "tab:2", "web": "accounts" } }
+    ] },
+    { "id": "mistakes", "level": "Start", "icon": "🩹", "title": "Fixing a mistake", "steps": [
+      { "title": "Change a bill", "text": { "phone": "Tap a bill in any list and it opens, ready to change.", "web": "Click a bill in any list and it opens, ready to change." }, "pic": "days", "try": { "phone": "tab:0", "web": "" } },
+      { "title": "Copy or delete it", "text": { "phone": "Hold a bill for Add again today and Delete. Undo stays on the screen for a few seconds after either.", "web": "Right-click a bill for Add again today and Delete. Undo stays on the page for a few seconds after either." }, "pic": "days", "try": { "phone": "tab:0", "web": "" } },
+      { "title": "When a balance is off", "text": "Open the account and choose Balance Correction, then type what the bank says. It is kept in the history as a correction, not as spending.", "pic": "account", "try": { "phone": "tab:2", "web": "accounts" } }
+    ] },
+    { "id": "templates", "level": "Every day", "icon": "🔖", "title": "Templates", "steps": [
+      { "title": "Save what you buy often", "text": { "phone": "Fill in the add page and tap the bookmark at the top. Give it a name and an icon.", "web": "Fill in the add page and click the bookmark at the top. Give it a name and an icon." }, "pic": "templates", "try": { "phone": "add", "web": "add" } },
+      { "title": "Two taps for a coffee", "text": "Your templates sit over the categories. One tap fills the whole page, a second saves it.", "pic": "templates", "try": { "phone": "add", "web": "add" } },
+      { "title": "Leave the amount out", "text": "For something whose price changes, empty the amount. The template then fills everything else and waits for the number.", "pic": "templates", "try": { "phone": "templates", "web": "templates" } },
+      { "title": "Put them in order", "text": { "phone": "Drag them on the Templates page. The first four are also in the menu you get by holding the app's icon.", "web": "Drag them on the Templates page. The order is the same on the phone." }, "pic": "templatespage", "try": { "phone": "templates", "web": "templates" } }
+    ] },
+    { "id": "adding", "level": "Every day", "icon": "🧮", "title": "Sums, notes, tags and photos", "steps": [
+      { "title": "Add up as you type", "text": "Type 12.50 + 3 and the ✓ key turns into =. It works out the sum, then saves.", "pic": "sum", "try": { "phone": "add", "web": "add" } },
+      { "title": "Notes come back", "text": "Type a note and the ones you used before for that category are offered. Search finds bills by their notes.", "pic": "typed", "try": { "phone": "add", "web": "add" } },
+      { "title": "Tags", "text": "A tag groups bills across categories, such as a trip or a move. A bill can have several.", "pic": "tags", "try": { "phone": "tags", "web": "tags" } },
+      { "title": "Keep the receipt", "text": { "phone": "The camera beside the note attaches a photo. Tap it later to see it large.", "web": "The camera beside the note attaches a photo. You can also paste one or drop it on the page." }, "pic": "typed", "try": { "phone": "add", "web": "add" } }
+    ] },
+    { "id": "transfers", "level": "Every day", "icon": "🔁", "title": "Transfers and fees", "steps": [
+      { "title": "Moving your own money", "text": "Use Transfer for money that goes from one of your accounts to another, such as paying off a credit card. It counts as neither spending nor income.", "pic": "transfer", "try": { "phone": "add:transfer", "web": "add:transfer" } },
+      { "title": "Fees and other currencies", "text": "Add the bank's fee with the Fee chip. If the two accounts have different currencies, the amount that arrives is worked out for you.", "pic": "transfer", "try": { "phone": "add:transfer", "web": "add:transfer" } }
+    ] },
+    { "id": "finding", "level": "Every day", "icon": "🔍", "title": "Home, Calendar and search", "steps": [
+      { "title": "A month at a time", "text": { "phone": "Swipe Home sideways for the month before or after. Tap the month's name to pick another, or a week or a year.", "web": "The arrows over Home go to the month before or after. Click the month's name to pick another, or a week or a year." }, "pic": "home", "try": { "phone": "tab:0", "web": "" } },
+      { "title": "Day by day", "text": "Calendar shows what each day cost. Pick a day to see its bills, or to add one on that date.", "pic": "calendar", "try": { "phone": "calendar", "web": "calendar" } },
+      { "title": "Find one bill", "text": "Search looks through notes, categories, tags and amounts. A comma between two words finds either of them.", "pic": "filter", "try": { "phone": "filter", "web": "filter" } }
+    ] },
+    { "id": "budgets", "level": "Plan", "icon": "📊", "title": "Budgets", "steps": [
+      { "title": "One amount for the month", "text": "Set what you want to spend. Home then shows what is left and what that makes for each day.", "pic": "budget", "try": { "phone": "budget", "web": "budget" } },
+      { "title": "A limit for a category", "text": "Add a budget for food or going out and watch it by itself.", "pic": "budget", "try": { "phone": "budget", "web": "budget" } },
+      { "title": "Carry the rest over", "text": "With Rollover on, what you didn't spend is added to the next month, and what you overspent comes off it.", "pic": "rollover", "try": { "phone": "budget", "web": "budget" } },
+      { "title": "Leave a bill out", "text": "The ring at the right of the add page keeps one bill out of the budget, for something that isn't everyday spending.", "pic": "typed", "try": { "phone": "add", "web": "add" } }
+    ] },
+    { "id": "recurring", "level": "Plan", "icon": "📆", "title": "Bills that repeat", "steps": [
+      { "title": "Rent, phone, pay", "text": "Set it once with its day and time, and it is recorded by itself from then on.", "pic": "recurring", "try": { "phone": "recurring/edit", "web": "recurring" } },
+      { "title": "See what is coming", "text": "Home lists what falls due in the next seven days, under Upcoming.", "pic": "upcoming", "try": { "phone": "tab:0", "web": "" } }
+    ] },
+    { "id": "savings", "level": "Plan", "icon": "🐷", "title": "Savings plans", "steps": [
+      { "title": "Save for something", "text": "Pick a target, then a way to get there: the same amount each time, a little more each time, or whenever you like.", "pic": "savings", "try": { "phone": "savings", "web": "savings" } },
+      { "title": "A deposit moves real money", "text": "Each deposit goes out of the account you pay from and into the one you save in, so both balances stay right.", "pic": "plan", "try": { "phone": "savings", "web": "savings" } }
+    ] },
+    { "id": "subscriptions", "level": "Plan", "icon": "🎫", "title": "Subscriptions", "steps": [
+      { "title": "Found in your bills", "text": "The app notices what you pay again and again. Say which are subscriptions, and it adds up what they cost.", "pic": "subscriptions", "try": { "phone": "subscriptions", "web": "subscriptions" } },
+      { "title": "Prices that went up", "text": "When one starts costing more, an arrow marks its row.", "pic": "subscriptions", "try": { "phone": "subscriptions", "web": "subscriptions" } }
+    ] },
+    { "id": "reminders", "level": "Plan", "icon": "⏰", "title": "Reminders and checklists", "steps": [
+      { "title": "A nudge to record", "text": "Set a time, such as nine in the evening, and the phone reminds you to write down the day.", "pic": "reminders", "try": { "phone": "reminders", "web": "reminders" } },
+      { "title": "Shopping lists", "text": "A checklist can show on Home until everything on it is ticked.", "pic": "checklists", "try": { "phone": "checklists", "web": "checklists" } }
+    ] },
+    { "id": "splitting", "level": "Together", "icon": "🛒", "title": "One bill, several categories", "steps": [
+      { "title": "Split a supermarket bill", "text": "Type the total, pick the main category and press the split button. Pick another category and type its part: the first keeps the rest.", "pic": "split", "try": { "phone": "add", "web": "add" } },
+      { "title": "Change your mind", "text": "Pick a line to type into it, or its ✕ to take it off. If you change the total, the rest follows.", "pic": "split", "try": { "phone": "add", "web": "add" } },
+      { "title": "In your lists", "text": "Each part shows under the bill. Reports and budgets count every part in its own category.", "pic": "splitrow", "try": { "phone": "tab:1", "web": "reports" } }
+    ] },
+    { "id": "people", "level": "Together", "icon": "🍕", "title": "Sharing with people", "steps": [
+      { "title": "You paid for everyone", "text": "Press the people button on the add page and choose who was there. Split evenly gives each their part, and only yours counts as your spending.", "pic": "sharedrow", "try": { "phone": "add", "web": "add" } },
+      { "title": "Someone else paid", "text": "Press the account chip and choose the person. The bill is yours, and you now owe them for it.", "pic": "people", "try": { "phone": "add", "web": "add" } },
+      { "title": "Settle up", "text": "Accounts shows who owes whom. Open a person and press Settle: it fills in the transfer that makes you even.", "pic": "person", "try": { "phone": "tab:2", "web": "accounts" } }
+    ] },
+    { "id": "reports", "level": "Understand", "icon": "📈", "title": "Reports", "steps": [
+      { "title": "Where the money goes", "text": "The ranking shows each category's share. Open one to see the bills behind it.", "pic": "ranking", "try": { "phone": "tab:1", "web": "reports" } },
+      { "title": "Are you ahead or behind", "text": "Spending pace draws this month against the last one, and against an even spread of your budget.", "pic": "pace", "try": { "phone": "tab:1", "web": "reports" } },
+      { "title": "Which days cost most", "text": "Daily spending shades each day. Pick one to see its date and what it came to.", "pic": "daily", "try": { "phone": "tab:1", "web": "reports" } },
+      { "title": "A whole year", "text": "Choose a year at the top, or your own dates with Custom, and every chart follows.", "pic": "flow", "try": { "phone": "tab:1", "web": "reports" } }
+    ] },
+    { "id": "filter", "level": "Understand", "icon": "🗂️", "title": "Filter", "steps": [
+      { "title": "Ask a question", "text": "Food over 50 in June, everything with one tag, one account last year: put the choices together and the total is at the top.", "pic": "filter", "try": { "phone": "filter", "web": "filter" } },
+      { "title": "Take it with you", "text": "Export Data writes the bills you choose to a CSV file, for a spreadsheet.", "pic": "export", "try": { "phone": "export", "web": "export" } }
+    ] },
+    { "id": "holdings", "level": "Understand", "icon": "💎", "title": "Shares and other holdings", "steps": [
+      { "title": "What you own", "text": "Add shares, a fund, gold or something you value yourself. Its worth counts in Net Assets.", "pic": "holdings", "try": { "phone": "holdings", "web": "holdings" } },
+      { "title": "Buying and selling", "text": "Record each purchase and sale on the holding's page. It shows what you gained and what it is worth now.", "pic": "holdings", "try": { "phone": "holdings", "web": "holdings" } }
+    ] },
+    { "id": "tax", "level": "Understand", "icon": "🧾", "title": "Tax time", "steps": [
+      { "title": "Label what you can claim", "text": "Make a label such as Work or Donations and put it on a bill. A category can give its label to every new bill in it.", "pic": "taxlabels", "try": { "phone": "taxlabels", "web": "tax-labels" } },
+      { "title": "The year in one file", "text": "Tax pack gathers a financial year's labelled bills with their receipts, and says which receipts are missing.", "pic": "taxpack", "try": { "phone": "taxpack", "web": "taxpack" } }
+    ] },
+    { "id": "notices", "level": "Deep", "icon": "🏦", "title": "Bank notices", "only": "phone", "steps": [
+      { "title": "Bills that write themselves", "text": "Let the app read your bank's notifications and each payment waits on Home. Tap ✓ and it is recorded.", "pic": "confirm", "try": { "phone": "notices" } },
+      { "title": "It learns your shops", "text": "After a few times it knows the category of a shop. A shop you trust can record by itself.", "pic": "shops", "try": { "phone": "notices/shops" } }
+    ] },
+    { "id": "currencies", "level": "Deep", "icon": "💱", "title": "Other currencies", "steps": [
+      { "title": "Pay in another currency", "text": "Add it under Currencies, then press the currency under the amount on the add page. The bill keeps the rate of its own day.", "pic": "currencies", "try": { "phone": "currencies", "web": "currencies" } },
+      { "title": "Convert an amount", "text": "Exchange Rate turns one amount into all your currencies at once.", "pic": "exchange", "try": { "phone": "exchange", "web": "exchange" } }
+    ] },
+    { "id": "ledgers", "level": "Deep", "icon": "📘", "title": "Ledgers", "steps": [
+      { "title": "Keep things apart", "text": "A ledger is a book of bills, such as a trip or a side job. Home opens on the first one.", "pic": "ledgers", "try": { "phone": "ledgers", "web": "ledgers" } },
+      { "title": "Close a book", "text": "Archive a ledger when it is finished. Its bills stay on its own page and count nowhere else.", "pic": "ledgers", "try": { "phone": "ledgers", "web": "ledgers" } }
+    ] },
+    { "id": "look", "level": "Deep", "icon": "🎨", "title": "Make it yours", "steps": [
+      { "title": "Categories", "text": "Rename them, change their icons, add subcategories, and put away the ones you don't use.", "pic": "categories", "try": { "phone": "categories", "web": "categories" } },
+      { "title": "Colours", "text": "Light, dark or as the device is set, in five colours.", "pic": "appearance", "try": { "phone": "appearance", "web": "appearance" } },
+      { "title": "Your month", "text": "If you are paid on the 25th, let your month start then. Home, Reports and budgets all follow.", "pic": "month", "try": { "phone": "startofmonth", "web": "start-of-month" } }
+    ] },
+    { "id": "widgets", "level": "Deep", "icon": "📱", "title": "Widgets and shortcuts", "only": "phone", "steps": [
+      { "title": "On the home screen", "text": "Hold an empty spot of the phone's home screen, choose Widgets, then xrnwal. Today shows what today may still cost, Month how the budget is going.", "icon": "📱" },
+      { "title": "Hold the app's icon", "text": "Your first four templates are there. One tap opens the add page filled in.", "pic": "templatespage", "try": { "phone": "templates" } }
+    ] },
+    { "id": "lock", "level": "Deep", "icon": "🔒", "title": "Lock the app", "only": "phone", "steps": [
+      { "title": "PIN, pattern or fingerprint", "text": "Set one under Password Protection. Set two, so you can still get in if you forget one.", "icon": "🔒", "try": { "phone": "password" } },
+      { "title": "Hide the amounts", "text": "The eye on Accounts covers the figures while someone is beside you. With a lock set, widgets show dots.", "pic": "hidden", "try": { "phone": "tab:2" } }
+    ] },
+    { "id": "sync", "level": "Deep", "icon": "🔄", "title": "Sync and earlier copies", "steps": [
+      { "title": "Phone and laptop", "text": "Both show the same wallet through your own server. A change on one is on the other in a second or two.", "icon": "🔄", "try": { "phone": "sync", "web": "sync" } },
+      { "title": "Go back in time", "text": "The server keeps the last twenty copies, and the first one of each day for sixty days. Any of them can be brought back.", "icon": "⏳", "try": { "phone": "sync/earlier", "web": "sync" } },
+      { "title": "Come from another app", "text": "Import Data reads a CSV file. It has a template to fill in if your old app writes something else.", "icon": "📥", "try": { "phone": "import", "web": "import" } }
+    ] },
+    { "id": "analysis", "level": "Deep", "icon": "🔬", "title": "Analysis", "only": "web", "steps": [
+      { "title": "Bills as a table", "text": "Put categories, accounts or people down the side and months along the top. Click a figure for the bills behind it.", "pic": "analysis", "try": { "web": "analysis" } },
+      { "title": "Change many at once", "text": "Hold Ctrl and click bills in any list to pick them, or Shift for all between two. A bar then changes them together.", "pic": "days", "try": { "web": "" } }
+    ] }
+  ],
+  "features": [
+    { "title": "Recording", "items": [
+      { "title": "Add an expense or income", "phone": "add", "web": "add" },
+      { "title": "Transfer between accounts, with a fee", "phone": "add:transfer", "web": "add:transfer" },
+      { "title": "Work out a sum on the keypad", "phone": "add", "web": "add" },
+      { "title": "Attach a photo of a receipt", "phone": "add", "web": "add" },
+      { "title": "Fill a bill from a template", "phone": "templates", "web": "templates" },
+      { "title": "Use the last bill's date and time again", "phone": "add", "web": "add" },
+      { "title": "Split a bill over categories", "phone": "add", "web": "add" },
+      { "title": "Share a bill with people", "phone": "add", "web": "add" },
+      { "title": "Record what another person paid", "phone": "add", "web": "add" },
+      { "title": "Bills from bank notifications", "phone": "notices" },
+      { "title": "Shops the app has learned", "phone": "notices/shops", "web": "shops" },
+      { "title": "Import bills from a file", "phone": "import", "web": "import" }
+    ] },
+    { "title": "Finding", "items": [
+      { "title": "Search notes, tags and amounts", "phone": "filter", "web": "filter" },
+      { "title": "Filter by type, category, account or date", "phone": "filter", "web": "filter" },
+      { "title": "Calendar of what each day cost", "phone": "calendar", "web": "calendar" },
+      { "title": "Bills in a table, and saved views", "web": "analysis" },
+      { "title": "Bills that may be entered twice", "web": "analysis/duplicates" }
+    ] },
+    { "title": "Accounts", "items": [
+      { "title": "Balances and net assets", "phone": "tab:2", "web": "accounts" },
+      { "title": "Correct a balance", "phone": "tab:2", "web": "accounts" },
+      { "title": "Archive an account", "phone": "tab:2", "web": "accounts" },
+      { "title": "Who owes whom, and settling up", "phone": "tab:2", "web": "accounts" },
+      { "title": "Shares, funds and other holdings", "phone": "holdings", "web": "holdings" },
+      { "title": "Hide the amounts", "phone": "tab:2", "web": "accounts" }
+    ] },
+    { "title": "Planning", "items": [
+      { "title": "Monthly and category budgets", "phone": "budget", "web": "budget" },
+      { "title": "Carry the rest of a budget over", "phone": "budget", "web": "budget" },
+      { "title": "Bills that repeat", "phone": "recurring", "web": "recurring" },
+      { "title": "Savings plans", "phone": "savings", "web": "savings" },
+      { "title": "Subscriptions and their prices", "phone": "subscriptions", "web": "subscriptions" },
+      { "title": "Reminders", "phone": "reminders", "web": "reminders" },
+      { "title": "Checklists on Home", "phone": "checklists", "web": "checklists" }
+    ] },
+    { "title": "Understanding", "items": [
+      { "title": "Trend, pace and daily spending", "phone": "tab:1", "web": "reports" },
+      { "title": "Ranking of categories and of bills", "phone": "tab:1", "web": "reports" },
+      { "title": "Income against expenses, month by month", "phone": "tab:1", "web": "reports" },
+      { "title": "Tax labels", "phone": "taxlabels", "web": "tax-labels" },
+      { "title": "Tax pack for a financial year", "phone": "taxpack", "web": "taxpack" },
+      { "title": "Export to CSV", "phone": "export", "web": "export" }
+    ] },
+    { "title": "Setting up", "items": [
+      { "title": "Ledgers, and archiving them", "phone": "ledgers", "web": "ledgers" },
+      { "title": "Categories and subcategories", "phone": "categories", "web": "categories" },
+      { "title": "Tags", "phone": "tags", "web": "tags" },
+      { "title": "Currencies and daily rates", "phone": "currencies", "web": "currencies" },
+      { "title": "Convert between currencies", "phone": "exchange", "web": "exchange" },
+      { "title": "Light, dark and colours", "phone": "appearance", "web": "appearance" },
+      { "title": "Start of the month", "phone": "startofmonth", "web": "start-of-month" },
+      { "title": "Carry the balance over on Home", "phone": "carryover", "web": "carryover" },
+      { "title": "Separators, decimals and card style", "phone": "preferences", "web": "preferences" },
+      { "title": "PIN, pattern and fingerprint", "phone": "password" },
+      { "title": "The app's icon", "phone": "appicons" },
+      { "title": "Haptic feedback", "phone": "haptics" },
+      { "title": "Sync, and earlier copies", "phone": "sync", "web": "sync" }
+    ] }
+  ]
+}

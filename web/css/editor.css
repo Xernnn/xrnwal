@@ -22,11 +22,18 @@
 /* ---- templates ---- */
 .template-row { display: flex; gap: 8px; flex: none; margin: 0 -2px 10px; padding: 0 2px 2px; overflow-x: auto; scrollbar-width: none; mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); }
 .template-row::-webkit-scrollbar { display: none; }
-.template-chip { display: inline-flex; align-items: center; gap: 8px; flex: none; max-width: 260px; padding: 6px 14px 6px 8px; border: 0; border-radius: 14px; background: var(--surface); text-align: left; transition: background 120ms, transform 120ms; }
-.template-chip:hover { background: var(--variant); }
-.template-chip:active { transform: scale(0.97); }
-.template-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
-.template-amount { flex: none; color: var(--muted); font-size: 12.5px; }
+.template-tile { display: flex; flex-direction: column; align-items: center; flex: none; width: 92px; padding: 6px 4px; border: 0; border-radius: 14px; background: none; color: var(--text); text-align: center; transition: background 120ms, transform 120ms; }
+.template-tile:hover { background: var(--surface); }
+.template-tile:active { transform: scale(0.96); }
+.template-label { display: -webkit-box; max-width: 100%; margin-top: 5px; overflow: hidden; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: 13px; font-weight: 600; line-height: 1.25; }
+.template-amount { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+
+/* ---- the Templates page and a template's sheet ---- */
+.template-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 8px; }
+.template-item { position: relative; width: auto; padding: 14px 8px 12px; -webkit-user-select: none; user-select: none; }
+.template-form { display: grid; justify-items: center; gap: 12px; }
+.template-form .field-input { width: 100%; }
+.template-icon { padding: 0; border: 0; border-radius: 50%; background: none; }
 
 /* ---- the body: what is picked on the left, the entry on the right ---- */
 /* The entry sets the editor's height; the left side takes that height and scrolls within it. */
@@ -204,10 +211,14 @@
   .entry-surface { gap: 10px; padding: 12px; }
 }
 
-@media (max-width: 640px) {
+/* The tabs on a line of their own, before a saved bill's buttons reach them. */
+@media (max-width: 760px) {
   .editor .editor-head { grid-template-columns: auto minmax(0, 1fr); padding: 8px; }
   .editor .tabs { grid-column: 1 / -1; grid-row: 2; order: 0; width: 100%; }
   .editor .tab { flex: 1; }
+}
+
+@media (max-width: 640px) {
   .editor .editor-body { padding: 0 10px 10px; }
   .bill-ledger-name { max-width: 90px; }
 }

@@ -135,7 +135,9 @@ fun RemindersScreen() {
     // Read again whenever the page comes back from a system page.
     var looked by remember { mutableIntStateOf(0) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { looked++ }
-    val issues = remember(looked, s.reminders) {
+    // The Guide's picture has made-up reminders, which nothing on this phone holds back.
+    val drawn = LocalFixedData.current != null
+    val issues = if (drawn) emptyList() else remember(looked, s.reminders) {
         RestartIssue.of(
             s.reminders.any { it.enabled },
             OemAutostart.enabled(context),
@@ -382,7 +384,8 @@ data class BillQuery(
     val start: LocalDate? = null,
     val end: LocalDate? = null,
 ) {
-    private fun expanded(s: Snapshot): Set<Long> = categories + s.categories.filter { it.parentId in categories }.map { it.id }
+    /** The categories chosen, with their subcategories. */
+    fun expanded(s: Snapshot): Set<Long> = categories + s.categories.filter { it.parentId in categories }.map { it.id }
 
     /**
      * The bills it finds. With no ledger picked, those of every ledger in use, or with [archived] every
@@ -410,20 +413,7 @@ data class BillQuery(
      * What [bills] found by this query come to, your own part of each: with categories chosen, only
      * the parts in them, so a category's figure here is the one Reports ranks it at.
      */
-    fun totals(s: Snapshot, bills: List<Bill>): Totals {
-        val expanded = expanded(s)
-        if (expanded.isEmpty()) return bills.totals(s.allocations)
-        var expense = 0L
-        var income = 0L
-        for (bill in bills) {
-            val cents = s.allocations.byCategory(bill).sumOf { (id, c) -> if (id in expanded) c else 0L }
-            when (bill.type) {
-                BillType.EXPENSE -> expense += cents
-                BillType.INCOME -> income += cents
-            }
-        }
-        return Totals(expense, income)
-    }
+    fun totals(s: Snapshot, bills: List<Bill>): Totals = s.totals(bills, expanded(s))
 
     /** The financial year its dates cover exactly, if they do. */
     fun financialYear(rules: PeriodRules): Int? {
@@ -643,6 +633,7 @@ fun FilterScreen(category: Long, start: Long, end: Long, type: Int) {
     val rules = prefs().periodRules
     val results = remember(s, query) { query.apply(s) }
     val totals = remember(s, query, results) { query.totals(s, results) }
+    val inside = remember(s, query) { query.expanded(s) }
     val days = remember(results) { results.groupBy { it.date }.toList() }
 
     Page("Filter") {
@@ -691,7 +682,7 @@ fun FilterScreen(category: Long, start: Long, end: Long, type: Int) {
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp),
         ) {
             items(days, key = { it.first.toEpochDay() }) { (_, bills) ->
-                BillDays(bills, s) { nav.openBill(it.id) }
+                BillDays(bills, s, categories = inside) { nav.openBill(it.id) }
             }
         }
     }

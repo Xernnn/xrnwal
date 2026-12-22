@@ -233,6 +233,8 @@ export const shownHoldings = wallet => wallet.holdings.filter(h => !h.archived)
 
 /** The holding and lot bill [billId] bought or sold units for ({holding, lot}), or null (Snapshot.lotOfBill). */
 export function lotOfBill(wallet, billId) {
+  // A new bill has no id, and neither has the bill of a lot no account paid for.
+  if (billId === null || billId === undefined) return null
   const lot = wallet.lots.find(l => l.billId === billId)
   if (!lot) return null
   const holding = wallet.holdings.find(h => h.id === lot.holdingId)

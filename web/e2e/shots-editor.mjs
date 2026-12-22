@@ -117,7 +117,7 @@ try {
 
   // A bill saved, and the next one offers its time; the day's other times.
   await open()
-  await page.click('.template-chip[data-template="1"]')
+  await page.click('.template-tile[data-template="1"]')
   await page.click('.time-field[aria-label=Hour]')
   await page.type('8')
   await page.press('Enter')

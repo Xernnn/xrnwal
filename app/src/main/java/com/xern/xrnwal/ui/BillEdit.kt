@@ -1,7 +1,9 @@
 package com.xern.xrnwal.ui
 
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.draw.drawWithContent
@@ -11,6 +13,7 @@ import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.PhotoCamera
+import androidx.compose.ui.semantics.Role
 import com.xern.xrnwal.data.AccountKind
 import androidx.compose.material.icons.outlined.CreditCardOff
 import androidx.compose.material.icons.outlined.AddBox
@@ -25,6 +28,7 @@ import androidx.compose.animation.core.Animatable
 import android.content.ActivityNotFoundException
 import android.content.Context
 import androidx.core.content.FileProvider
+import com.xern.xrnwal.data.BillSplit
 import com.xern.xrnwal.data.PhotoFiles
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -113,7 +117,6 @@ import com.xern.xrnwal.data.fill
 import com.xern.xrnwal.data.baseEstimate
 import com.xern.xrnwal.data.knownRate
 import com.xern.xrnwal.data.TypedRate
-import com.xern.xrnwal.data.templateLabel
 import com.xern.xrnwal.data.timesOn
 import com.xern.xrnwal.data.LastEntry
 import com.xern.xrnwal.data.sameTimeFor
@@ -194,7 +197,7 @@ fun Snapshot.billStart(base: String, remembered: Long? = null): BillStart {
 }
 
 @Composable
-fun BillEditScreen(id: Long, date: Long, initialType: Int, template: Long = 0, draftId: Long = 0, cents: Long = 0, code: String? = null, settle: Long = 0) {
+fun BillEditScreen(id: Long, date: Long, initialType: Int, template: Long = 0, draftId: Long = 0, cents: Long = 0, code: String? = null, settle: Long = 0, sample: BillSplit? = null) {
     val s = snap()
     // Android may have stopped the app behind this page and bring it back before the wallet has loaded.
     // Filled now, it would be a new, empty bill.
@@ -240,7 +243,7 @@ fun BillEditScreen(id: Long, date: Long, initialType: Int, template: Long = 0, d
     var accountId by remember { mutableStateOf(if (opened != null) opened.accountId else filled?.accountId ?: start.accountId) }
     var toAccountId by remember { mutableStateOf(opened?.toAccountId ?: filled?.toAccountId) }
     var note by remember { mutableStateOf(opened?.note ?: filled?.note.orEmpty()) }
-    var amount by remember { mutableStateOf(opened?.let { Calculator.format(Money.fromCents(it.amountCents)) } ?: filled?.amount ?: asked?.let { Calculator.format(Money.fromCents(cents)) } ?: "0") }
+    var amount by remember { mutableStateOf(sample?.total ?: opened?.let { Calculator.format(Money.fromCents(it.amountCents)) } ?: filled?.amount ?: asked?.let { Calculator.format(Money.fromCents(cents)) } ?: "0") }
     var currency by remember { mutableStateOf(opened?.currency ?: filled?.currency ?: asked ?: start.currency) }
     var feeCents by remember { mutableLongStateOf(existing?.feeCents ?: filled?.feeCents ?: 0) }
     var photo by remember { mutableStateOf(existing?.photo) }
@@ -256,8 +259,10 @@ fun BillEditScreen(id: Long, date: Long, initialType: Int, template: Long = 0, d
     var timeBefore by remember { mutableStateOf<LocalDateTime?>(null) }
     var tagIds by remember { mutableStateOf(if (existing != null) s.tagIdsOf(existing.id) else notice?.tags ?: filled?.tagIds.orEmpty()) }
     var inBudget by remember { mutableStateOf(opened?.inBudget ?: filled?.inBudget ?: true) }
-    // Split over categories and shared with people (docs/next.md part 3). No parts: one category.
-    var parts by remember { mutableStateOf(existing?.let { s.partsOf(it.id) }?.takeIf { it.isNotEmpty() }?.let { SplitForm.start(null, "", it) }.orEmpty()) }
+    // Split over categories and shared with people (docs/next.md part 3). No split: one category.
+    var split by remember { mutableStateOf(sample ?: existing?.let { BillSplit.of(s.partsOf(it.id)) }) }
+    // A part or the total just chosen: the next digit starts its amount again rather than adding to it.
+    var fresh by remember { mutableStateOf(false) }
     var shares by remember { mutableStateOf(existing?.let { SplitForm.startShares(s.sharesOf(it.id)) }.orEmpty()) }
     val paidByPerson = s.allocations.isPerson(accountId)
     // Its tax label (TaxChip.kt): a new bill's follows the category until one is picked by hand.
@@ -276,8 +281,8 @@ fun BillEditScreen(id: Long, date: Long, initialType: Int, template: Long = 0, d
     val tabs = rememberPagerState(initialPage = tab) { BillType.TRANSFER + 1 }
     LaunchedEffect(tabs) {
         snapshotFlow { tabs.currentPage }.collect { page ->
-            val kept = SplitForm.switched(page, parts, shares, s.allocations.isPerson(accountId), changed = page != tab)
-            parts = kept.parts
+            val kept = SplitForm.switched(page, split, shares, s.allocations.isPerson(accountId), changed = page != tab)
+            split = kept.split
             shares = kept.shares
             if (!kept.keepsPayer) {
                 accountId = start.accountId
@@ -289,6 +294,27 @@ fun BillEditScreen(id: Long, date: Long, initialType: Int, template: Long = 0, d
 
     var dialog by remember { mutableStateOf<String?>(null) }
 
+    /** The split as it now is, the bill's amount with it. Down to one part, the bill is that category's again. */
+    fun splitTo(next: BillSplit) {
+        amount = next.total
+        if (next.parts.size == 1 && (split?.parts?.size ?: 0) > 1) {
+            categoryId = next.parts.single().categoryId
+            split = null
+        } else {
+            split = next
+        }
+    }
+
+    /** Ends the split, leaving the bill its largest part's category. */
+    fun endSplit() {
+        split?.let { open -> categoryId = open.parts[open.cents.indices.maxBy { open.cents[it] }].categoryId }
+        split = null
+        fresh = false
+    }
+    // The template being named or changed, and the one to delete.
+    var sheet by remember { mutableStateOf<BillTemplate?>(null) }
+    var deleting by remember { mutableStateOf<BillTemplate?>(null) }
+
     // A bill in another currency asks the server for its day's rates when the phone hasn't heard them.
     LaunchedEffect(currency, at.toLocalDate()) {
         if (currency != settings.baseCurrency) repo.rates.ensureDay(at.toLocalDate(), listOf(currency), s.rates.map { it.code })
@@ -297,7 +323,7 @@ fun BillEditScreen(id: Long, date: Long, initialType: Int, template: Long = 0, d
     /** Fills the page from [t], as [fill] checks it against the wallet; the date and photo stay the page's. */
     fun use(t: BillTemplate) {
         val page = s.fill(t)
-        parts = emptyList()
+        split = null
         shares = emptyList()
         tab = page.type
         page.categoryId?.let { categoryId = it }
@@ -401,10 +427,14 @@ fun BillEditScreen(id: Long, date: Long, initialType: Int, template: Long = 0, d
                 return
             }
         }
-        val split = SplitForm.split(tab, cents, categoryId, parts)
-        if (split is SplitForm.Split.Problem) {
-            toast(split.message)
-            dialog = "split"
+        val open = split
+        if (open != null && !open.fits) {
+            toast(SplitForm.TOO_MUCH)
+            return
+        }
+        val divided = SplitForm.split(tab, cents, categoryId, open?.entries().orEmpty())
+        if (divided is SplitForm.Split.Problem) {
+            toast(divided.message)
             return
         }
         val shared = SplitForm.shares(tab, cents, paidByPerson, shares)
@@ -413,9 +443,9 @@ fun BillEditScreen(id: Long, date: Long, initialType: Int, template: Long = 0, d
             dialog = "share"
             return
         }
-        val splitParts = (split as SplitForm.Split.Saved).parts
+        val splitParts = (divided as SplitForm.Split.Saved).parts
         val sharedWith = (shared as SplitForm.Shares.Saved).shares
-        val bill = draft(tab, cents).let { if (tab == BillType.TRANSFER) it else it.copy(categoryId = split.categoryId) }
+        val bill = draft(tab, cents).let { if (tab == BillType.TRANSFER) it else it.copy(categoryId = divided.categoryId) }
         saving = true
         scope.launch {
             if (notice != null) {
@@ -449,13 +479,9 @@ fun BillEditScreen(id: Long, date: Long, initialType: Int, template: Long = 0, d
             // A bill opens straight into this page, so what its details page offered is here: the
             // stored bill again for today, or gone, each with Undo on the page underneath.
             IconButton({
-                val cents = Calculator.cents(amount)
-                if (cents == null || cents <= 0) {
-                    toast("Please enter the amount")
-                } else {
-                    val kept = BillTemplate.of(draft(tab, cents), tagIds, sort = 0)
-                    scope.launch { toast(if (repo.saveTemplate(kept)) "Template saved" else "Already a template") }
-                }
+                // With no amount yet it is a template that asks for one. One that is there already opens to be changed.
+                val kept = BillTemplate.of(draft(tab, (Calculator.cents(amount) ?: 0).coerceAtLeast(0)), tagIds, sort = 0)
+                sheet = s.templates.firstOrNull { it.sameAs(kept) } ?: kept
             }) { Icon(Icons.Outlined.BookmarkAdd, "Save as template") }
             if (existing != null) {
                 IconButton({
@@ -487,8 +513,8 @@ fun BillEditScreen(id: Long, date: Long, initialType: Int, template: Long = 0, d
             )
         }
         UnderlineTabs(listOf("Expenses", "Income", "Transfer"), tab, onSelect = { scope.launch { tabs.animateScrollToPage(it) } })
-        if (existing == null && s.templates.isNotEmpty()) {
-            TemplateRow(s, s.templates, onUse = ::use, onHold = { dialog = "template:${it.id}" })
+        if (existing == null && split == null && s.templates.isNotEmpty()) {
+            TemplateRow(s.templates, onUse = ::use, onEdit = { sheet = it }, onArrange = { nav.navigate("templates") }, onDelete = { deleting = it })
         }
         HorizontalPager(tabs, Modifier.weight(1f).fillMaxWidth(), verticalAlignment = Alignment.Top) { page ->
             if (page == BillType.TRANSFER) {
@@ -513,8 +539,9 @@ fun BillEditScreen(id: Long, date: Long, initialType: Int, template: Long = 0, d
                     },
                 )
             } else {
-                // A split bill rings each part's category, and a tap opens its parts rather than undoing them.
-                val ringed = if (parts.isNotEmpty() && page == tab) parts.mapNotNull { s.topCategory(it.categoryId)?.id }.toSet()
+                // A split bill rings each part's category; a tap goes to that part, new when there is none.
+                val open = split?.takeIf { page == tab }
+                val ringed = if (open != null) open.parts.mapNotNull { s.topCategory(it.categoryId)?.id }.toSet()
                 else setOfNotNull(categoryId?.let { s.topCategory(it)?.id })
                 CategoryGrid(
                     categories = s.categories.filter { it.type == page && it.parentId == null && it.active },
@@ -522,12 +549,18 @@ fun BillEditScreen(id: Long, date: Long, initialType: Int, template: Long = 0, d
                     showEdit = page == BillType.INCOME,
                     onEdit = { nav.navigate("categories") },
                 ) { category ->
-                    if (parts.isNotEmpty()) {
-                        dialog = "split"
+                    val subs = s.categories.any { it.parentId == category.id && it.active }
+                    val now = split
+                    if (now != null) {
+                        val at = now.parts.indexOfFirst { s.topCategory(it.categoryId)?.id == category.id }
+                        split = if (at >= 0) now.choose(at) else now.pick(category.id)
+                        fresh = true
+                        // A new part, or one tapped again, may be one of its subcategories.
+                        if (subs && (at < 0 || at == now.chosen)) dialog = "sub"
                         return@CategoryGrid
                     }
                     categoryId = category.id
-                    if (s.categories.any { it.parentId == category.id && it.active }) dialog = "sub"
+                    if (subs) dialog = "sub"
                 }
             }
         }
@@ -562,9 +595,8 @@ fun BillEditScreen(id: Long, date: Long, initialType: Int, template: Long = 0, d
                 ChipIcon(Icons.AutoMirrored.Filled.Label, "Tags", lit = tagIds.isNotEmpty(), source = chips[1]) { dialog = "tags" }
                 if (tab != BillType.TRANSFER) {
                     Spacer(Modifier.width(8.dp))
-                    ChipIcon(Icons.AutoMirrored.Filled.CallSplit, "Split", lit = parts.isNotEmpty(), source = chips[5]) {
-                        if (parts.isEmpty()) parts = SplitForm.start(categoryId, amount, emptyList())
-                        dialog = "split"
+                    ChipIcon(Icons.AutoMirrored.Filled.CallSplit, "Split", lit = split != null, source = chips[5]) {
+                        if (split != null) endSplit() else splitTo(BillSplit.start(categoryId, amount))
                     }
                 }
                 if (tab == BillType.EXPENSE && !paidByPerson) {
@@ -687,8 +719,19 @@ fun BillEditScreen(id: Long, date: Long, initialType: Int, template: Long = 0, d
                             inner()
                         },
                     )
+                    val accent = MaterialTheme.colorScheme.primary
                     Column(horizontalAlignment = Alignment.End) {
-                        AmountText(amount, settings.moneyFormat)
+                        // While split, a tap has the keypad type the total again, and a line says that it does.
+                        val open = split
+                        Box(
+                            if (open == null) Modifier
+                            else Modifier.selectable(open.chosen == null, role = Role.RadioButton) {
+                                split = open.choose(null)
+                                fresh = true
+                            }.drawBehind {
+                                if (open.chosen == null) drawLine(accent, Offset(0f, size.height), Offset(size.width, size.height), 2.dp.toPx())
+                            },
+                        ) { AmountText(amount, settings.moneyFormat) }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             // What a foreign amount comes to in the base, at the rate the bill will be saved at;
                             // a tap shows that rate, to type another.
@@ -716,12 +759,29 @@ fun BillEditScreen(id: Long, date: Long, initialType: Int, template: Long = 0, d
                         }
                     }
                 }
-                Spacer(Modifier.height(17.dp))
+                split?.let { open ->
+                    SplitStrip(
+                        open,
+                        onChoose = {
+                            split = open.choose(it)
+                            fresh = true
+                        },
+                        onRemove = {
+                            splitTo(open.remove(it))
+                            fresh = true
+                        },
+                    )
+                }
+                Spacer(Modifier.height(if (split == null) 17.dp else 8.dp))
                 Keypad(
-                    amount = amount,
+                    amount = split?.typing ?: amount,
+                    fresh = fresh && split != null,
                     decimal = settings.moneyFormat.decimalChar,
                     dateLabel = if (at.toLocalDate() == LocalDate.now()) "Today" else Dates.short(at.toLocalDate()),
-                    onAmount = { amount = it },
+                    onAmount = { text ->
+                        fresh = false
+                        split?.let { splitTo(it.type(text)) } ?: run { amount = text }
+                    },
                     onDate = { dialog = "date" },
                     onSave = ::save,
                 )
@@ -729,17 +789,8 @@ fun BillEditScreen(id: Long, date: Long, initialType: Int, template: Long = 0, d
         }
     }
 
-    val held = dialog?.removePrefix("template:")?.toLongOrNull()?.let { heldId -> s.templates.firstOrNull { it.id == heldId } }
-    if (held != null) {
-        ConfirmDialog(
-            "Delete template",
-            "${s.templateLabel(held)}  ${f.money(held.amountCents, held.currency)}",
-            onDismiss = { dialog = null },
-        ) {
-            repo.deleteTemplate(held)
-            dialog = null
-        }
-    }
+    sheet?.let { shown -> TemplateSheet(shown, onDismiss = { sheet = null }) }
+    deleting?.let { gone -> DeleteTemplateDialog(gone) { deleting = null } }
 
     when (dialog) {
         "source" -> OptionDialog("Photo", listOf("Camera", "Gallery"), null, { it }, { dialog = null }) {
@@ -780,17 +831,6 @@ fun BillEditScreen(id: Long, date: Long, initialType: Int, template: Long = 0, d
                 }
                 dialog = null
             }
-        }
-        "split" -> SplitPage(tab, Calculator.cents(amount) ?: 0, currency, parts, onChange = { parts = it }) {
-            // One part left, or none placed: a bill of one category again.
-            val kept = parts.filter { it.categoryId != null || SplitForm.cents(it.amount) != 0L }
-            if (kept.size <= 1) {
-                kept.firstOrNull()?.categoryId?.let { categoryId = it }
-                parts = emptyList()
-            } else {
-                parts = kept
-            }
-            dialog = null
         }
         "share" -> SharePage(Calculator.cents(amount) ?: 0, currency, shares, onChange = { shares = it }) {
             shares = shares.filter { SplitForm.cents(it.amount) != 0L }
@@ -846,56 +886,14 @@ fun BillEditScreen(id: Long, date: Long, initialType: Int, template: Long = 0, d
             dialog = null
         }
         "sub" -> {
-            val parent = s.topCategory(categoryId)
+            // The bill's own category, or while split the chosen part's.
+            val now = split
+            val held = if (now != null) now.chosen?.let { now.parts[it].categoryId } else categoryId
+            val parent = s.topCategory(held)
             val options = listOfNotNull(parent) + s.categories.filter { it.parentId == parent?.id && it.active }
-            OptionDialog(parent?.name ?: "Category", options, s.categoryById[categoryId], { it.name }, { dialog = null }) {
-                categoryId = it.id
+            OptionDialog(parent?.name ?: "Category", options, s.categoryById[held], { it.name }, { dialog = null }) {
+                if (now != null) split = now.recategorise(it.id) else categoryId = it.id
                 dialog = null
-            }
-        }
-    }
-}
-
-/**
- * The saved templates, one chip each: the category's icon, the name and the amount. A tap fills the
- * page; a long press offers to delete one.
- */
-@Composable
-@OptIn(ExperimentalFoundationApi::class)
-private fun TemplateRow(s: Snapshot, templates: List<BillTemplate>, onUse: (BillTemplate) -> Unit, onHold: (BillTemplate) -> Unit) {
-    val f = fmt()
-    val tick = rememberTick()
-    LazyRow(
-        Modifier.fillMaxWidth().padding(top = 8.dp),
-        contentPadding = PaddingValues(horizontal = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        items(templates, key = { it.id }) { template ->
-            val source = remember { MutableInteractionSource() }
-            Row(
-                Modifier
-                    .springPress(source)
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant)
-                    .combinedClickable(source, ripple(), onLongClick = { tick(); onHold(template) }) { onUse(template) }
-                    .padding(start = 8.dp, end = 14.dp, top = 6.dp, bottom = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Glyph(if (template.type == BillType.TRANSFER) "🪙" else s.categoryById[template.categoryId]?.icon ?: "⭐", 22.dp)
-                Text(
-                    s.templateLabel(template),
-                    Modifier.padding(start = 6.dp).widthIn(max = 120.dp),
-                    style = MaterialTheme.typography.bodyMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    f.money(template.amountCents, template.currency),
-                    Modifier.padding(start = 6.dp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodyMedium,
-                    maxLines = 1,
-                )
             }
         }
     }
@@ -1146,6 +1144,8 @@ internal fun Keypad(
     onAmount: (String) -> Unit,
     onDate: () -> Unit,
     onSave: () -> Unit,
+    /** The amount was only just chosen: a digit starts it again, an operator adds to it. */
+    fresh: Boolean = false,
 ) {
     val settings = prefs()
     val view = LocalView.current
@@ -1161,7 +1161,7 @@ internal fun Keypad(
     }
     fun press(key: Char) {
         tick()
-        onAmount(Calculator.press(amount, key))
+        onAmount(Calculator.press(if (fresh && (key in '0'..'9' || key == '.')) "0" else amount, key))
     }
     val pending = Calculator.hasPendingSum(amount)
     // The reference's keys, measured on the phone: 117 px tall and 15 px apart at its 2.5 px per dp

@@ -73,6 +73,8 @@ export function editCases(today) {
     ['recurring.delete', { kind: 'recurring.delete', id: 2 }],
     ['bill.again', { kind: 'bill.again', id: dinner.id, at: noon }],
     ['template.save', { kind: 'template.save', template: templateOf(bill('Rent'), [], 0) }],
+    ['a template named', { kind: 'template.save', template: { ...doc.templates[0], name: 'Morning cup', icon: '☕', amountCents: 0 } }],
+    ['template.reorder', { kind: 'template.reorder', ids: doc.templates.map(t => t.id).reverse() }],
     ['template.delete', { kind: 'template.delete', id: 1 }],
     ['template.restore', { kind: 'template.restore', row: { ...doc.templates[0], id: 9, note: 'Tea', amountCents: 520 } }],
     ['bill.basis', { kind: 'batch', edits: [{ kind: 'update', id: lunch.id, changed: { currency: 'USD' } }, { kind: 'bill.basis', id: lunch.id, basis: { type: 0, currency: 'USD', rate: 1.6, accountId: 2, toAccountId: null, amountCents: 1450, toAmountCents: null } }] }],

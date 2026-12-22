@@ -179,6 +179,12 @@ export function remove(doc, key, id) {
  */
 export const nextSort = list => list.reduce((m, r) => Math.max(m, typeof r.sort === 'number' ? r.sort : -1), -1) + 1
 
+/** [ids] as whole numbers, or EditProblem: a reorder names rows, nothing else. */
+export function idList(ids) {
+  if (!Array.isArray(ids) || !ids.every(Number.isSafeInteger)) throw new EditProblem('kind')
+  return ids
+}
+
 /** Gives [ids] the sort places 0, 1, 2... in that order, leaving rows not named where they were. */
 export function reorder(list, ids) {
   ids.forEach((id, i) => {

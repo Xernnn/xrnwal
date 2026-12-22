@@ -1,21 +1,25 @@
 package com.xern.xrnwal.ui
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
 import com.xern.xrnwal.data.Account
 import com.xern.xrnwal.data.AccountKind
 import com.xern.xrnwal.data.Bill
 import com.xern.xrnwal.data.BillPart
 import com.xern.xrnwal.data.BillShare
+import com.xern.xrnwal.data.BillSplit
 import com.xern.xrnwal.data.BillType
 import com.xern.xrnwal.data.Category
 import com.xern.xrnwal.data.Ledger
 import com.xern.xrnwal.data.PERSON_COLOR
-import com.xern.xrnwal.data.PartEntry
 import com.xern.xrnwal.data.Seed
 import com.xern.xrnwal.data.Settings
 import com.xern.xrnwal.data.ShareEntry
@@ -81,6 +85,14 @@ fun HomeSplitPreview() = Frame(snapshot = splitSnapshot) { HomeScreen() }
 @Composable
 fun HomeSplitLightPreview() = Frame(settings = light, snapshot = splitSnapshot) { HomeScreen() }
 
+@Preview(name = "Home with its bar", widthDp = 393, heightDp = 850)
+@Composable
+fun ShellPreview() = Frame(snapshot = splitSnapshot) { MainShell() }
+
+@Preview(name = "Home with its bar, light", widthDp = 393, heightDp = 850)
+@Composable
+fun ShellLightPreview() = Frame(settings = light, snapshot = splitSnapshot) { MainShell() }
+
 @Preview(name = "Bill, split and shared", widthDp = 393, heightDp = 873)
 @Composable
 fun BillSplitPreview() = Frame(snapshot = splitSnapshot) { BillEditScreen(16, NO_DATE, BillType.EXPENSE) }
@@ -93,19 +105,58 @@ fun BillPaidByPreview() = Frame(settings = light, snapshot = splitSnapshot) { Bi
 @Composable
 fun SettlePreview() = Frame(snapshot = splitSnapshot) { BillEditScreen(0, NO_DATE, BillType.EXPENSE, settle = SAM) }
 
+/** The add page with [parts] in its strip, the last being typed into. */
 @Composable
-private fun SplitPageSample(left: Boolean) {
-    var parts by remember { mutableStateOf(listOf(PartEntry(cat("Food"), "90"), PartEntry(cat("Daily nes."), if (left) "20+4.8" else "34.8"))) }
-    SplitPage(BillType.EXPENSE, 12_480, "AUD", parts, onChange = { parts = it }) {}
+private fun SplitSample(settings: Settings, vararg parts: Pair<String, String>) = Frame(settings = settings, snapshot = splitSnapshot) {
+    val first = BillSplit.start(cat(parts.first().first), "124.8")
+    BillEditScreen(0, NO_DATE, BillType.EXPENSE, sample = parts.drop(1).fold(first) { split, (name, text) -> split.pick(cat(name)).type(text) })
 }
 
-@Preview(name = "Split", widthDp = 393, heightDp = 873)
+@Preview(name = "Split in two", widthDp = 393, heightDp = 873)
 @Composable
-fun SplitPagePreview() = Frame(snapshot = splitSnapshot) { SplitPageSample(left = false) }
+fun SplitTwoPreview() = SplitSample(Settings(), "Food" to "", "Daily nes." to "34.8")
 
-@Preview(name = "Split, some left, light", widthDp = 393, heightDp = 873)
+@Preview(name = "Split in two, light", widthDp = 393, heightDp = 873)
 @Composable
-fun SplitPageLeftPreview() = Frame(settings = light, snapshot = splitSnapshot) { SplitPageSample(left = true) }
+fun SplitTwoLightPreview() = SplitSample(light, "Food" to "", "Daily nes." to "34.8")
+
+@Preview(name = "Split in three", widthDp = 393, heightDp = 873)
+@Composable
+fun SplitThreePreview() = SplitSample(Settings(), "Food" to "", "Daily nes." to "34.8", "Drink" to "12+4.5")
+
+@Preview(name = "Split in six, over the bill", widthDp = 393, heightDp = 873)
+@Composable
+fun SplitSixPreview() = SplitSample(light, "Food" to "", "Daily nes." to "34.8", "Drink" to "16.5", "Gift" to "45", "Snacks" to "20", "Health" to "31")
+
+@Preview(name = "Rows of split bills", widthDp = 393, heightDp = 640)
+@Composable
+fun SplitRowsPreview() = Frame(snapshot = manyParts) { SplitRows() }
+
+@Preview(name = "Rows of split bills, light", widthDp = 393, heightDp = 640)
+@Composable
+fun SplitRowsLightPreview() = Frame(settings = light, snapshot = manyParts) { SplitRows() }
+
+/** Two, three and six parts, then the first again as a list of Daily nes. shows it. */
+@Composable
+private fun SplitRows() = Column(Modifier.padding(16.dp)) {
+    BillDays(manyParts.bills, manyParts) {}
+    BillDays(manyParts.bills.takeLast(1), manyParts, categories = setOf(cat("Daily nes."))) {}
+}
+
+private val manyParts: Snapshot = run {
+    val split = listOf(
+        listOf("Food" to 9_000L, "Daily nes." to 3_480L),
+        listOf("Food" to 6_220L, "Daily nes." to 2_200L, "Drink" to 1_050L),
+        listOf("Food" to 112_050L, "Daily nes." to 22_045L, "Drink" to 10_599L, "Gift" to 4_500L, "Snacks" to 1_999L, "Health" to 1_500L),
+    )
+    splitSnapshot.copy(
+        bills = split.mapIndexed { i, parts ->
+            Bill(id = i + 1L, ledgerId = 1, type = BillType.EXPENSE, categoryId = cat("Food"), accountId = EVERYDAY, amountCents = parts.sumOf { it.second }, currency = "AUD", note = "Supermarket", atMillis = at(0, 9 + i))
+        }.reversed(),
+        billParts = split.flatMapIndexed { i, parts -> parts.map { (name, cents) -> BillPart(i + 1L, cat(name), cents) } },
+        billShares = emptyList(),
+    )
+}
 
 @Preview(name = "Share", widthDp = 393, heightDp = 873)
 @Composable

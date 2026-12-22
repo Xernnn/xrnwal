@@ -6,9 +6,9 @@ our own: features and workflows are matched, assets are not.
 
 ## Navigation
 
-Bottom bar: Home, Reports, centre + button (Add bill), Accounts, Mine. Line icons; the chosen one is
-filled with the accent under dark lines, with a bold label, and no pill behind it. The + sits in a
-notch cut into the bar's top edge.
+Bottom bar: Home, Reports, centre + button (Add bill), Accounts, Mine. Solid icons with no words
+under them, the chosen one in the accent and the rest grey; their names are read out by TalkBack. The
++ sits on the bar.
 
 Touches are ignored while two pages are on screen, so a second tap can't save twice or open a page
 twice.
@@ -23,6 +23,7 @@ twice.
   back, and is ticked once the data shows it's done.
 - Already have records?: Import from another app (Import Data) and Restore a backup (Data
   synchronization).
+- Guide opens the Guide (under Mine).
 - Get started closes it.
 
 ## Home
@@ -53,20 +54,35 @@ twice.
   expense and income totals in the base currency at today's rates. Only the ledger shown (or all);
   a rule that would record nothing (its account or ledger deleted, or its times used up) shows
   nothing, nor does a step already due, which the next start records. A tap opens the rule.
-- Bill row: category icon, category name, account + note, amount, time, tag chips.
+- Bill row: category icon, category name, account + note, amount, time, tag chips. A bill split over
+  categories has the two largest parts' icons side by side in its circle, "+1" under them for a
+  third, "Food + Daily nes." or "Food + 2" for its name, and a line of each part's icon and amount,
+  largest first. In a list of one category (from Reports or Filter) the row's figure is that
+  category's part with "of 84.20" under it, so the rows add up to the category's total.
 
 ## Add / edit bill
 
 - Close, Save as template, ledger picker. Editing a bill, also Add again today and Delete (each with
   Undo on the page underneath). Tabs: Expenses, Income, Transfer.
 - Templates (the reference's Bookmarks): Save as template keeps what the page holds but its date,
-  photo and ledger (type, category, account or both accounts and the fee, amount, currency, note,
-  tags, the budget switch); the same bill twice is kept once. On a new bill they are a row of chips
-  under the tabs, each the category's icon, the note (else the category, else "From » To") and the
-  amount. A tap fills the page, leaving out a category, account or tag deleted since and an archived
-  account; Save then records it. Holding one offers to delete it. The first four are also in the app
-  icon's long-press menu, each opening the add page filled from it; a widget can't answer a long
-  press, so its + stays a tap. None are offered there while an app lock is set.
+  photo, ledger and split (type, category, account or both accounts and the fee, amount, currency,
+  note, tags, the budget switch). A sheet asks its name (starting as the note, else the category, else
+  "From » To") and icon (starting as the category's); saving what is already a template opens that
+  one's sheet instead. The amount may be left empty, for a price that changes. On a new bill they are
+  a row of tiles under the tabs: icon, name on up to two lines, and the amount. A tap fills the page,
+  leaving out a category, account or tag deleted since and an archived account; Save then records it.
+  Holding one offers Edit, Arrange and Delete. The Templates page (Mine, and Arrange) has them in a
+  grid: drag to order, tap to edit. The first four in that order are also in the app icon's long-press
+  menu, each opening the add page filled from it; a widget can't answer a long press, so its + stays a
+  tap. None are offered there while an app lock is set.
+- Split (the button beside the tags): a strip over the keypad lists the bill's categories with their
+  amounts, and the category grid and keypad work on the one chosen. Tapping another category adds it.
+  One part is always "rest", the first at the start: it takes what the others leave of the total, so
+  the parts always add up. Typing into the rest fixes it and the next part becomes the rest; tapping
+  the total lets the keypad change that, and the rest follows; with no total typed first, the total is
+  the sum of the parts. ✕ takes a part off, and at one part the bill is an ordinary one again. A rest
+  below 0 is shown in the expense colour and can't be saved. The rules are shared with the laptop page
+  (`docs/cases/split-rest.json`).
 - Category grid of in-use categories; choosing a parent with subcategories offers them. Income has
   an Edit tile that opens the category editor.
 - Account chip. Its picker is a page of cards grouped Savings / Credit, each with "Balance" over the
@@ -199,14 +215,28 @@ Our additions, between them (none is in the reference):
 
 Profile (avatar picker, nickname), all-time Expenses, Income, Records, then:
 
-**Commonly used**: Budget, Savings Plan, Recurring Transactions, Calendar, My Ledgers, Category,
-Tags, Checklist.
+**Commonly used**: Guide, Budget, Savings Plan, Recurring Transactions, Calendar, Holdings, My
+Ledgers, Category, Tags, Templates, Checklist.
 
 **Assistive**: Appearance, Reminders, Bank notices, Password Protection, Exchange Rate, Filter, Data
 synchronization, Export Data, Import Data, Start of Month, Balance Carryover, Preference Settings.
 
 **Other**: Currencies and exchange rates, Languages, Haptic feedback, App Icons, Getting started, Delete
 all data.
+
+### Guide
+
+- Chapters from a first bill to earlier copies, in six levels (Start, Every day, Plan, Together,
+  Understand, Deep). A step is a title, a sentence or two, a picture and Try it, which opens the page
+  it tells of. The button at a chapter's end ticks it and opens the next. Ticks stay on the phone.
+- Everything it can do: every feature on a line of its own, each opening its page.
+- One search over the chapters and the features.
+- The pictures are the app's own pages, drawn small from a made-up wallet (`data/GuideWallet.kt`), so
+  they follow the theme and the app. They take no touch and can't reach the real wallet.
+- The text is one file for the phone and the laptop page, `app/src/main/assets/guide.json` and
+  `web/guide.json`, kept identical by a test on each side; `only` marks what one of them lacks. A
+  test also fails when a step or feature names a page that isn't there. Explaining sentences belong
+  here and nowhere else in the app. A new feature gets its line here, and a step when it needs one.
 
 ### Budget
 
@@ -724,8 +754,8 @@ a phone (below).
 - **Filter:** words (comma separated, as the phone matches them), bill type, category, ledger,
   account, tags, amount (typed or the phone's ranges) and time, with Records, Expenses and Income
   over the bills found. Other pages open it with a query in its address.
-- **Add / edit bill:** everything the phone's page has: templates (use, save, delete), the category
-  grid with subcategories, the account card with balances and New account, tags (made in place),
+- **Add / edit bill:** everything the phone's page has: templates (tiles to use, save, edit,
+  arrange and delete), splitting in place, the category grid with subcategories, the account card with balances and New account, tags (made in place),
   Counted in the budget, a photo (from a file, dropped or pasted; shrunk and sent as the phone sends
   its own), a note with recommendations, the date picker and typed time with the day's other bills'
   times and Same time as last, the currency and its ≈ base estimate, the keypad with + − × ÷, a
@@ -757,7 +787,9 @@ a phone (below).
   history with transfers and corrections.
 - **Budget:** the switch, the monthly amount, Rollover and its first month, and category budgets
   made, changed and deleted.
-- **Mine:** the nickname and avatar, the all-time figures, and every tool: Savings Plan (the three
+- **Mine:** the nickname and avatar, the all-time figures, and every tool: the Guide (the phone's
+  text, with Analysis and without what only a phone does; its ticks stay in this browser), Templates,
+  Savings Plan (the three
   types, deposits from a paying account, the schedule), Recurring Transactions (the phone's repeats,
   and the question about dates already past: link the bills there, add the missing ones or skip),
   My Ledgers, Category (in use and not, subcategories, icons, order), Tags, Checklist, Appearance,

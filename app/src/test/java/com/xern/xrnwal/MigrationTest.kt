@@ -181,4 +181,46 @@ class MigrationTest {
             }
         }
     }
+
+    @Test
+    fun aVersion10DatabaseUpgradesToExactlyWhatRoomExpectsOfVersion11() {
+        create(10).use { db ->
+            db.createStatement().use { st -> AppDatabase.UPGRADE_TO_11.forEach(st::execute) }
+            val after = shape(db)
+            val wanted = expected(11)
+            assertEquals(wanted.keys, after.keys)
+            for (table in wanted.keys) assertEquals(table, wanted[table], after[table])
+        }
+        create(11).use { assertEquals(expected(11), shape(it)) }
+    }
+
+    /** The templates there stay as they are, and one named after the upgrade is recorded for the sync. */
+    @Test
+    fun theSyncRecordsATemplateNamedAfterTheUpgrade() {
+        create(10).use { db ->
+            db.createStatement().use { st ->
+                // Version 10 as a phone had it: its triggers, made from the columns a template had then.
+                val later = Regex(""" \|\| \(CASE WHEN \w+\.`(name|icon)` IS NOT \w+\.`\1` THEN ',\1' ELSE '' END\)""")
+                val version10 = SyncTables.triggers().map { if ("ON `BillTemplate`" in it) it.replace(later, "") else it }
+                assertEquals(setOf(false), version10.filter { "ON `BillTemplate`" in it }.map { "`name`" in it }.toSet())
+                version10.forEach(st::execute)
+                st.execute(
+                    "INSERT INTO BillTemplate (id, type, categoryId, accountId, toAccountId, amountCents, currency, feeCents, note, inBudget, tagIds, sort) " +
+                        "VALUES (1, 0, 4, 1, NULL, 550, 'AUD', 0, 'Coffee', 1, '', 0)",
+                )
+                st.execute("DELETE FROM pendingChanges")
+                AppDatabase.UPGRADE_TO_11.forEach(st::execute)
+                SyncTables.triggers().forEach(st::execute)
+                st.executeQuery("SELECT note, amountCents, name, icon FROM BillTemplate").use { r ->
+                    assertTrue(r.next())
+                    assertEquals(listOf("Coffee", "550", "", ""), (1..4).map(r::getString))
+                }
+                st.execute("UPDATE BillTemplate SET name = 'Morning cup' WHERE id = 1")
+                st.executeQuery("SELECT tableName, rowKey, fields FROM pendingChanges").use { r ->
+                    assertTrue(r.next())
+                    assertEquals(listOf("templates", "1", ",name"), listOf(r.getString(1), r.getString(2), r.getString(3)))
+                }
+            }
+        }
+    }
 }

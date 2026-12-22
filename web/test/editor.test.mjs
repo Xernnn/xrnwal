@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { photoName } from '../lib/api.js'
 import { applyEdit, PROBLEMS } from '../lib/doc.js'
-import { baseEstimate, billLabel, fill, fittingSize, hourOf, minuteStops, newTagColour, noteSuggestions, photoFileName, photoSize, roundedToUnits, sameTemplate, sameTimeFor, stepMinute, swapped, templateLabel, templateOf, templateTags, timesOn, typedMinutes, uuid4, SAME_TIME_WINDOW_MILLIS } from '../lib/editor.js'
+import { baseEstimate, billLabel, fill, fittingSize, hourOf, minuteStops, named, newTagColour, noteSuggestions, photoFileName, photoSize, roundedToUnits, sameTemplate, sameTimeFor, stepMinute, swapped, templateIcon, templateLabel, templateOf, templateTags, timesOn, typedMinutes, uuid4, SAME_TIME_WINDOW_MILLIS } from '../lib/editor.js'
 import { EditProblem } from '../lib/edits.js'
 import { dayOf } from '../lib/periods.js'
 import { TAG_COLORS } from '../lib/seed.js'
@@ -95,6 +95,27 @@ test('a template is named by its note, else its category, else its accounts', ()
   const transfer = { type: 2, accountId: card.id, toAccountId: dongWallet.id, amountCents: 1, currency: 'AUD', note: '' }
   assert.equal(templateLabel(shelf, transfer), 'Card » Dong wallet')
   assert.equal(templateLabel(shelf, { ...transfer, toAccountId: 99, accountId: null }), '? » Deleted')
+})
+
+test("a name and icon given to a template come first", () => {
+  const template = { ...templateOf(coffee), id: 7 }
+  const given = named(shelf, template, ' Morning cup ', '☕', 0)
+  assert.deepEqual([templateLabel(shelf, given), templateIcon(shelf, given), fill(shelf, given).amount], ['Morning cup', '☕', '0'])
+  // What it shows anyway isn't kept as its name, nor is an empty one.
+  assert.deepEqual(named(shelf, given, 'Coffee', templateIcon(shelf, template), 550), { ...template, name: '', icon: '' })
+  assert.equal(named(shelf, given, '  ', '☕', 550).name, '')
+  assert.ok(sameTemplate({ ...given, amountCents: 550 }, template), 'the same bill under another name')
+})
+
+test('a template is changed in its place, and the templates put in order', () => {
+  const doc = richDoc(today)
+  const [first, second] = doc.templates
+  const { doc: out } = applyEdit(doc, { kind: 'template.save', template: { ...first, name: 'Morning cup', sort: 9 } })
+  assert.deepEqual([out.templates.length, out.templates[0].name, out.templates[0].sort], [doc.templates.length, 'Morning cup', first.sort ?? 0])
+  const same = { ...second, id: first.id }
+  assert.throws(() => applyEdit(doc, { kind: 'template.save', template: same }), e => e.code === 'templateKept')
+  const { doc: moved } = applyEdit(doc, { kind: 'template.reorder', ids: [second.id, first.id] })
+  assert.deepEqual(new Wallet(moved).templates.map(t => t.id), [second.id, first.id])
 })
 
 test('the same bill saved twice is one template', () => {
@@ -315,8 +336,8 @@ test('Save as template keeps the bill at the end of the row, once', () => {
   const t = templateOf({ type: 0, categoryId: 1, accountId: 2, amountCents: 1250, currency: 'AUD', note: ' Lunch ', inBudget: true }, [2, 1])
   const { doc: out, id } = applyEdit(doc, { kind: 'template.save', template: t })
   assert.ok(isNewId(id))
-  assert.deepEqual(out.templates.at(-1), { id, type: 0, categoryId: 1, accountId: 2, toAccountId: null, amountCents: 1250, currency: 'AUD', feeCents: 0, note: 'Lunch', inBudget: true, tagIds: '2,1', sort: 2 })
-  assert.deepEqual(Object.keys(out.templates.at(-1)), ['id', 'type', 'categoryId', 'accountId', 'toAccountId', 'amountCents', 'currency', 'feeCents', 'note', 'inBudget', 'tagIds', 'sort'])
+  assert.deepEqual(out.templates.at(-1), { id, type: 0, categoryId: 1, accountId: 2, toAccountId: null, amountCents: 1250, currency: 'AUD', feeCents: 0, note: 'Lunch', inBudget: true, tagIds: '2,1', sort: 2, name: '', icon: '' })
+  assert.deepEqual(Object.keys(out.templates.at(-1)), ['id', 'type', 'categoryId', 'accountId', 'toAccountId', 'amountCents', 'currency', 'feeCents', 'note', 'inBudget', 'tagIds', 'sort', 'name', 'icon'])
   assert.deepEqual({ ...out, templates: doc.templates }, doc, 'nothing else changed')
   // The same bill again is refused, as the phone's "Already a template".
   assert.throws(() => applyEdit(out, { kind: 'template.save', template: { ...t, sort: 9 } }), e => e instanceof EditProblem && e.code === 'templateKept')

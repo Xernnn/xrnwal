@@ -37,7 +37,7 @@ import java.sql.DriverManager
 import java.util.concurrent.TimeUnit
 
 /**
- * A phone's database without a phone: a SQLite file made as Room's schema 10 makes one (as
+ * A phone's database without a phone: a SQLite file made as Room's schema 11 makes one (as
  * MigrationTest does), with the sync's triggers, and the sync's SQL on it a transaction at a time.
  */
 class JdbcSyncDatabase : SyncDatabase, AutoCloseable {
@@ -45,7 +45,7 @@ class JdbcSyncDatabase : SyncDatabase, AutoCloseable {
     val connection: Connection = DriverManager.getConnection("jdbc:sqlite:${file.path}")
 
     init {
-        val schema = Json.parseToJsonElement(File("schemas/com.xern.xrnwal.data.AppDatabase/10.json").readText())
+        val schema = Json.parseToJsonElement(File("schemas/com.xern.xrnwal.data.AppDatabase/11.json").readText())
             .let { (it as JsonObject)["database"] as JsonObject }
         connection.createStatement().use { st ->
             for (entity in (schema["entities"] as JsonArray).map { it as JsonObject }) {

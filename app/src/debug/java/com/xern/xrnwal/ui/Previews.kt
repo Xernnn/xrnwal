@@ -1,6 +1,5 @@
 package com.xern.xrnwal.ui
 
-import android.content.SharedPreferences
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -41,6 +40,7 @@ import com.xern.xrnwal.data.SavingsPlan
 import com.xern.xrnwal.data.Seed
 import com.xern.xrnwal.data.Settings
 import com.xern.xrnwal.data.AppChoice
+import com.xern.xrnwal.data.MemoryPrefs
 import com.xern.xrnwal.data.NoticeSettings
 import com.xern.xrnwal.data.NoticeStore
 import com.xern.xrnwal.data.SettingsStore
@@ -145,33 +145,6 @@ internal val sampleSnapshot = Snapshot(
 
 internal val sampleSettings = Settings(welcomeSeen = true)
 
-/** SharedPreferences held in memory, for a settings store nothing is saved from. */
-private class PreviewPrefs : SharedPreferences {
-    private val values = mutableMapOf<String, Any?>()
-    override fun getAll(): Map<String, *> = values
-    override fun getString(key: String, defValue: String?) = values[key] as? String ?: defValue
-    override fun getStringSet(key: String, defValues: Set<String>?) = defValues
-    override fun getInt(key: String, defValue: Int) = values[key] as? Int ?: defValue
-    override fun getLong(key: String, defValue: Long) = values[key] as? Long ?: defValue
-    override fun getFloat(key: String, defValue: Float) = values[key] as? Float ?: defValue
-    override fun getBoolean(key: String, defValue: Boolean) = values[key] as? Boolean ?: defValue
-    override fun contains(key: String) = key in values
-    override fun registerOnSharedPreferenceChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener) = Unit
-    override fun unregisterOnSharedPreferenceChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener) = Unit
-    override fun edit(): SharedPreferences.Editor = object : SharedPreferences.Editor {
-        override fun putString(key: String, value: String?) = apply { values[key] = value }
-        override fun putStringSet(key: String, values: Set<String>?) = this
-        override fun putInt(key: String, value: Int) = apply { values[key] = value }
-        override fun putLong(key: String, value: Long) = apply { values[key] = value }
-        override fun putFloat(key: String, value: Float) = apply { values[key] = value }
-        override fun putBoolean(key: String, value: Boolean) = apply { values[key] = value }
-        override fun remove(key: String) = apply { values.remove(key) }
-        override fun clear() = apply { values.clear() }
-        override fun commit() = true
-        override fun apply() = Unit
-    }
-}
-
 /**
  * A page drawn from [snapshot] and [settings]. The repository is there only because some pages ask
  * for one; its scope is already over, so it never opens its database.
@@ -189,7 +162,7 @@ internal fun Frame(
     val nav = rememberNavController()
     val repo = remember {
         val stopped = CoroutineScope(Job().apply { cancel() })
-        Repository(context, Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build(), SettingsStore(PreviewPrefs()), NoticeStore(PreviewPrefs()).apply { update { notices } }, stopped)
+        Repository(context, Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build(), SettingsStore(MemoryPrefs()), NoticeStore(MemoryPrefs()).apply { update { notices } }, stopped)
     }
     val ui = remember {
         AppUi(today, settings.periodRules).also {
@@ -384,6 +357,35 @@ fun AddBillTemplatesPreview() = Frame(snapshot = templateSnapshot) { BillEditScr
 fun AddBillTemplatesLightPreview() = Frame(settings = sampleSettings.copy(themeMode = Settings.THEME_LIGHT), snapshot = templateSnapshot) {
     BillEditScreen(0, NO_DATE, BillType.EXPENSE)
 }
+
+/** A long row, with long names, icons of their own and prices left out. */
+private val manyTemplates = templateSnapshot.copy(
+    templates = listOf(
+        Triple("Morning coffee", "☕", 550L), Triple("Bus home", "", 420L), Triple("Lunch at university", "🍜", 1_400L), Triple("Rent", "🏠", 31_000L),
+        Triple("Groceries", "🛒", 0L), Triple("Phone", "📱", 2_500L), Triple("Gym", "🏋️", 1_895L), Triple("Haircut", "", 3_500L),
+        Triple("Internationalisation", "✏️", 1_250_000L),
+    ).mapIndexed { i, (name, icon, cents) ->
+        BillTemplate(id = i + 1L, type = BillType.EXPENSE, categoryId = categoryId(if (i == 1) "Trans" else "Food"), accountId = EVERYDAY, amountCents = cents, currency = "AUD", sort = i, name = name, icon = icon)
+    },
+)
+
+@Preview(name = "Add bill, many templates", widthDp = 393, heightDp = 850)
+@Composable
+fun AddBillManyTemplatesPreview() = Frame(snapshot = manyTemplates) { BillEditScreen(0, NO_DATE, BillType.EXPENSE) }
+
+@Preview(name = "Add bill, many templates, light", widthDp = 393, heightDp = 850)
+@Composable
+fun AddBillManyTemplatesLightPreview() = Frame(settings = sampleSettings.copy(themeMode = Settings.THEME_LIGHT), snapshot = manyTemplates) {
+    BillEditScreen(0, NO_DATE, BillType.EXPENSE)
+}
+
+@Preview(name = "Templates", widthDp = 393, heightDp = 850)
+@Composable
+fun TemplatesPreview() = Frame(snapshot = manyTemplates) { TemplatesScreen() }
+
+@Preview(name = "Template sheet", widthDp = 393, heightDp = 850)
+@Composable
+fun TemplateSheetPreview() = Frame(snapshot = manyTemplates) { TemplateSheet(manyTemplates.templates[2], onDismiss = {}, onDelete = {}) }
 
 /** A dinner in dong, opened from its template: what it comes to in dollars under the amount. */
 @Preview(name = "Add bill, dong", widthDp = 393, heightDp = 850)

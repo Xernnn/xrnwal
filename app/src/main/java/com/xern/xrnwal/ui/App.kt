@@ -1,70 +1,61 @@
 package com.xern.xrnwal.ui
 
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.unit.Density
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.Outline
-import androidx.compose.ui.graphics.Shape
-import androidx.compose.material.icons.filled.Leaderboard
-import androidx.compose.material.icons.outlined.Face
-import androidx.compose.material.icons.outlined.Leaderboard
-import androidx.compose.material.icons.outlined.AccountBalanceWallet
-import androidx.compose.material.icons.outlined.AccountBalance
+import android.os.SystemClock
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.fadeIn
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.Animatable
-import android.os.SystemClock
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.outlined.AccountBalanceWallet
+import androidx.compose.material.icons.rounded.AccountBalanceWallet
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.*
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavGraphBuilder
@@ -77,9 +68,9 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.xern.xrnwal.MainActivity
 import com.xern.xrnwal.WalletApp
+import java.time.LocalDate
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.mapNotNull
-import java.time.LocalDate
 
 fun NavHostController.addBill(date: LocalDate? = null, template: Long = 0) =
     navigate("edit?date=${date?.toEpochDay() ?: NO_DATE}" + if (template != 0L) "&template=$template" else "")
@@ -214,6 +205,8 @@ fun WalletRoot(activity: MainActivity) {
 private fun NavGraphBuilder.routes() {
     composable(START) { MainShell() }
     composable("welcome") { WelcomeScreen() }
+    composable("guide") { GuideScreen() }
+    composable("guide/{chapter}") { GuideChapterScreen(it.arguments?.getString("chapter").orEmpty()) }
     composable(
         "edit?id={id}&date={date}&type={type}&template={template}&draft={draft}&cents={cents}&code={code}&settle={settle}",
         listOf(
@@ -273,6 +266,7 @@ private fun NavGraphBuilder.routes() {
     }
     idRoute("category/edit") { CategoryEditScreen(it, 0, null) }
     composable("tags") { TagsScreen() }
+    composable("templates") { TemplatesScreen() }
     composable("taxlabels") { TaxLabelsScreen() }
     composable("taxpack") { TaxPackScreen() }
     composable("subscriptions") { SubscriptionsScreen() }
@@ -307,7 +301,7 @@ private fun NavGraphBuilder.routes() {
 }
 
 @Composable
-private fun MainShell() {
+internal fun MainShell() {
     val ui = LocalAppUi.current
     val nav = LocalNav.current
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
@@ -323,92 +317,46 @@ private fun MainShell() {
     }
 }
 
-private val FAB_SIZE = 56.dp
-private val FAB_RISE = 26.dp // how far the + sits above the bar's top edge
-private val CRADLE_GAP = 6.dp
-
-/**
- * The bar's outline: a rectangle with a round notch cut into its top edge, wide enough to hold the +
- * with a ring of page showing round it, and soft shoulders where the notch meets the edge.
- */
-private class CradleShape(private val radius: Float, private val centreY: Float, private val shoulder: Float) : Shape {
-    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
-        val cx = size.width / 2f
-        // Where the notch's circle crosses the top edge, and the angle (from straight right, clockwise,
-        // as y grows downwards) it crosses at on the left: the arc runs under the + from there round
-        // to the right. Each end is trimmed a few degrees down the circle, and a shoulder curve
-        // eases the edge into it, so the notch has no sharp corner.
-        val half = kotlin.math.sqrt((radius * radius - centreY * centreY).coerceAtLeast(0f))
-        val cross = Math.toDegrees(kotlin.math.asin((centreY / radius).coerceIn(-1f, 1f).toDouble())).toFloat()
-        val trim = 8f
-        val startDeg = 180f + cross - trim
-        val sweep = -(180f + 2 * cross - 2 * trim)
-        val startRad = Math.toRadians(startDeg.toDouble())
-        val path = Path().apply {
-            moveTo(0f, 0f)
-            lineTo(cx - half - shoulder, 0f)
-            quadraticTo(cx - half, 0f, cx + radius * kotlin.math.cos(startRad).toFloat(), centreY + radius * kotlin.math.sin(startRad).toFloat())
-            arcTo(Rect(cx - radius, centreY - radius, cx + radius, centreY + radius), startDeg, sweep, forceMoveTo = false)
-            quadraticTo(cx + half, 0f, cx + half + shoulder, 0f)
-            lineTo(size.width, 0f)
-            lineTo(size.width, size.height)
-            lineTo(0f, size.height)
-            close()
+/** The four pages and the + between them, all on one line of a plain bar. The icons go without words. */
+@Composable
+internal fun BottomBar(tab: Int, onSelect: (Int) -> Unit, onAdd: () -> Unit) {
+    Surface(color = MaterialTheme.colorScheme.surface) {
+        Row(Modifier.fillMaxWidth().navigationBarsPadding().height(66.dp), verticalAlignment = Alignment.CenterVertically) {
+            BarItem("Home", Icons.Rounded.Home, tab == 0, Modifier.weight(1f)) { onSelect(0) }
+            BarItem("Reports", Icons.Rounded.BarChart, tab == 1, Modifier.weight(1f)) { onSelect(1) }
+            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { AddButton(onAdd) }
+            BarItem("Accounts", Icons.Rounded.AccountBalanceWallet, tab == 2, Modifier.weight(1f)) { onSelect(2) }
+            BarItem("Mine", Icons.Rounded.Person, tab == 3, Modifier.weight(1f)) { onSelect(3) }
         }
-        return Outline.Generic(path)
     }
 }
 
 @Composable
-private fun BottomBar(tab: Int, onSelect: (Int) -> Unit, onAdd: () -> Unit) {
-    val density = LocalDensity.current
-    val cradle = remember(density) {
-        with(density) {
-            CradleShape(
-                radius = (FAB_SIZE / 2 + CRADLE_GAP).toPx(),
-                centreY = (FAB_SIZE / 2 - FAB_RISE).toPx(),
-                shoulder = 10.dp.toPx(),
-            )
-        }
-    }
-    Box {
-        Surface(color = MaterialTheme.colorScheme.surface, shape = cradle) {
-            Row(Modifier.fillMaxWidth().navigationBarsPadding().height(70.dp)) {
-                BarItem("Home", Icons.Filled.AccountBalance, Icons.Outlined.AccountBalance, tab == 0, Modifier.weight(1f)) { onSelect(0) }
-                BarItem("Reports", Icons.Filled.Leaderboard, Icons.Outlined.Leaderboard, tab == 1, Modifier.weight(1f)) { onSelect(1) }
-                Spacer(Modifier.weight(1f))
-                BarItem("Accounts", Icons.Filled.AccountBalanceWallet, Icons.Outlined.AccountBalanceWallet, tab == 2, Modifier.weight(1f)) { onSelect(2) }
-                // Material's filled face fills only the hair, so Mine's is a disc behind the line face.
-                BarItem("Mine", null, Icons.Outlined.Face, tab == 3, Modifier.weight(1f)) { onSelect(3) }
+private fun AddButton(onAdd: () -> Unit) {
+    val source = remember { MutableInteractionSource() }
+    val scale = pressedScale(source, depth = 0.86f)
+    val tick = rememberTick()
+    Box(
+        Modifier
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
             }
-        }
-        val source = remember { MutableInteractionSource() }
-        val scale = pressedScale(source, depth = 0.86f)
-        val tick = rememberTick()
-        Box(
-            Modifier
-                .align(Alignment.TopCenter)
-                .offset(y = -FAB_RISE)
-                .graphicsLayer {
-                    scaleX = scale
-                    scaleY = scale
-                }
-                .size(FAB_SIZE)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.primary)
-                .clickable(source, ripple()) { tick(); onAdd() }
-                .semantics { contentDescription = "Add bill" },
-            contentAlignment = Alignment.Center,
-        ) { Icon(Icons.Filled.Add, null, tint = Color.Black, modifier = Modifier.size(30.dp)) }
-    }
+            .size(50.dp)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.primary)
+            .clickable(source, ripple()) { tick(); onAdd() }
+            .semantics { contentDescription = "Add bill" },
+        contentAlignment = Alignment.Center,
+    ) { Icon(Icons.Rounded.Add, null, tint = Color.Black, modifier = Modifier.size(30.dp)) }
 }
 
 /**
- * A tab: a line icon, and when chosen the same icon filled in the accent with its lines drawn dark
- * over it, which reads on a light bar as well as a dark one. The choice hops as it lands.
+ * A tab: one solid icon, grey until it is chosen, then in the accent, or in the text's colour on a
+ * light bar, where a yellow icon would hardly show. The choice hops as it lands.
  */
 @Composable
-private fun BarItem(label: String, filled: ImageVector?, outlined: ImageVector, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+private fun BarItem(label: String, icon: ImageVector, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val tick = rememberTick()
     val hop = remember { Animatable(1f) }
     var wasSelected by remember { mutableStateOf(selected) }
@@ -419,41 +367,26 @@ private fun BarItem(label: String, filled: ImageVector?, outlined: ImageVector, 
         }
         wasSelected = selected
     }
-    val fill by animateColorAsState(
-        if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
+    val colors = MaterialTheme.colorScheme
+    val tint by animateColorAsState(
+        when {
+            !selected -> colors.onSurfaceVariant.copy(alpha = 0.6f)
+            colors.surface.luminance() > 0.5f -> colors.onSurface
+            else -> colors.primary
+        },
         tween(140),
-        label = "fill",
+        label = "tab",
     )
-    Column(
+    Box(
         modifier
             .fillMaxHeight()
-            .clickable(remember { MutableInteractionSource() }, null) {
+            .selectable(selected, remember { MutableInteractionSource() }, null, role = Role.Tab) {
                 if (!selected) tick()
                 onClick()
             },
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
+        contentAlignment = Alignment.Center,
     ) {
-        Box(Modifier.graphicsLayer { scaleX = hop.value; scaleY = hop.value }.size(28.dp), contentAlignment = Alignment.Center) {
-            if (filled != null) {
-                Icon(filled, null, tint = fill, modifier = Modifier.size(28.dp))
-            } else {
-                Box(Modifier.size(21.dp).clip(CircleShape).background(fill))
-            }
-            Icon(
-                outlined,
-                null,
-                tint = if (selected) Color(0xFF1B1B1E) else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(28.dp),
-            )
-        }
-        Text(
-            label,
-            Modifier.padding(top = 2.dp),
-            color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-            fontSize = 13.sp,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-        )
+        Icon(icon, label, tint = tint, modifier = Modifier.graphicsLayer { scaleX = hop.value; scaleY = hop.value }.size(30.dp))
     }
 }
 

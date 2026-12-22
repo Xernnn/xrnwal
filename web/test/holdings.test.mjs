@@ -305,3 +305,10 @@ test('a value is entered, moved to another day and deleted', () => {
     { kind: 'lot.save', holdingId: doc.holdings[1].id, epochDay: TODAY, units: '1', cents: 1, accountId: null }).doc.lots
   assert.ok(lots.every((l, i) => i === 0 || l.id > lots[i - 1].id))
 })
+
+test('a new bill, which has no id yet, is no lot\'s', () => {
+  const w = new Wallet(nextDoc(TODAY))
+  assert.ok(w.lots.some(l => l.billId === null), 'a lot no account paid for')
+  assert.equal(lotOfBill(w, null), null)
+  assert.equal(lotOfBill(w, undefined), null)
+})

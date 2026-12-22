@@ -31,6 +31,7 @@ import kotlinx.coroutines.launch
 private data class Tile(val icon: String, val label: String, val route: String)
 
 private val commonlyUsed = listOf(
+    Tile("🧭", "Guide", "guide"),
     Tile("📊", "Budget", "budget"),
     Tile("🐷", "Savings Plan", "savings"),
     Tile("🔁", "Recurring Transactions", "recurring"),
@@ -39,6 +40,7 @@ private val commonlyUsed = listOf(
     Tile("📘", "My Ledgers", "ledgers"),
     Tile("🗂️", "Category", "categories"),
     Tile("🏷️", "Tags", "tags"),
+    Tile("🔖", "Templates", "templates"),
     Tile("✅", "Checklist", "checklists"),
     Tile("🧾", "Tax labels", "taxlabels"),
     Tile("📦", "Tax pack", "taxpack"),

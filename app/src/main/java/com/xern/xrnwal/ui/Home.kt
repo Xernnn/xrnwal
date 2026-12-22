@@ -231,7 +231,7 @@ private fun HomeDay(date: LocalDate, bills: List<Bill>) {
  * a day's are shown. A tap opens the rule.
  */
 @Composable
-private fun UpcomingCard(s: com.xern.xrnwal.data.Snapshot, upcoming: Upcoming) {
+internal fun UpcomingCard(s: com.xern.xrnwal.data.Snapshot, upcoming: Upcoming) {
     val f = fmt()
     val nav = LocalNav.current
     Column {

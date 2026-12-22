@@ -10,7 +10,7 @@ Your data lives on the phone. Only two things use the network: the sync, if you 
 the exchange-rate refresh, which sends the base currency code and runs only when you press the
 refresh button.
 
-Kotlin and Jetpack Compose, with Room for storage. Minimum Android 8.0. Version 2.2.0 (build 33).
+Kotlin and Jetpack Compose, with Room for storage. Minimum Android 8.0. Version 2.3.0 (build 35).
 Laid out and working like the money app it replaced, in its own code and with its own artwork; see
 [where it differs](#where-it-differs-from-money-manager). It was called xrnwallet
 (`com.xern.xrnwallet`) until 0.6.0; its backup files restore as they are.
@@ -46,13 +46,16 @@ with a job), and the widgets from the made-up month in `ui/WidgetPreviews.kt`, w
 - **Bills:** expenses, income and transfers between accounts, with fees, tags, notes, photos and
   future dates. The keypad adds up sums as you type. Tap a bill to change it, or hold it to edit it,
   add it again today or delete it; Undo brings a deleted bill back for a few seconds. A new bill
-  starts on the account the last one was recorded on. Save an everyday bill as a template ("Coffee
-  $5.50, Everyday, Food") and it fills the add page with one tap from the row along its top, or from
-  the app icon's long-press menu. A photo comes from the camera or the gallery. A bill in another
+  starts on the account the last one was recorded on. Save an everyday bill as a template with
+  a name and an icon ("Coffee", $5.50, Everyday, Food) and its tile fills the add page with one tap,
+  as does the app icon's long-press menu. A receipt over several categories is split in place: pick a
+  second category, type its part, and the first keeps the rest. A photo comes from the camera or the gallery. A bill in another
   currency shows what it comes to in the base as it is typed ("≈ A$97.71" under ₫1.700.000).
   The time's minutes turn by quarters, and the other bills of the day are one tap away ("12:41 ·
   Coles"), for a receipt entered as a bill per category; for a few minutes after a bill is saved,
   the next one also offers its time beside Tags.
+- **Guide:** in Mine, illustrated chapters from the first bill to the deepest settings, each step with
+  the page it tells of one tap away, and a searchable list of everything the app can do.
 - **Bank notices:** the notification CommBank, Westpac, Revolut, Vietcombank, Google Wallet or another
   app of your choice shows for a purchase becomes a bill to confirm: one tap on "Food ✓" in xrnwal's own
   notification, or on Home. Amount, shop, account, card and currency are read on the phone, in English
@@ -164,15 +167,15 @@ can do:
 - **Home:** a week, month or year, with Expenses, Income, Balance, the budget card, the open
   checklists, the bills by day and Upcoming; search and the Filter.
 - **Calendar:** the accounting month's grid with each day's figures and its bills.
-- **Bills:** the phone's add and edit page in full: templates, categories, the account card, tags,
-  photos (from a file, dropped or pasted), notes, date and time with the day's other times, the
+- **Bills:** the phone's add and edit page in full: templates, splitting, categories, the account card,
+  tags, photos (from a file, dropped or pasted), notes, date and time with the day's other times, the
   currency, the keypad, transfers with swap and fee, and Add again today.
 - **Reports:** the trend line, category rankings, Spending pace, Daily spending, Income and
   expenses, Categories by month, Net Assets and the ten largest bills, for a week, month, year or
   any span, filtered by tags, ledgers and accounts.
 - **Accounts:** net assets over time; accounts made, changed, archived, corrected and reordered.
 - **Budget:** the monthly and category budgets and Rollover, all editable.
-- **Mine:** savings plans, recurring bills, ledgers, categories, tags, checklists, reminders,
+- **Mine:** the Guide, templates, savings plans, recurring bills, ledgers, categories, tags, checklists, reminders,
   shops, currencies and rates, the exchange rate, export and import (the phone's CSV), earlier
   copies, Start of Month, Balance Carryover, and every preference and colour.
 
@@ -184,7 +187,7 @@ Every change writes the whole copy as the phone does, never over a newer one: wh
 first, the page does the same change to the phone's copy instead. The phone then takes the page's
 copy without asking. A copy from a newer app is shown but not written. The page signs in with the
 sync login (a cookie the other home-server pages share) or, in the xrnhub window, with the window's
-device login. It never records a recurring bill by itself; the phone does that. Version 0.5.0.
+device login. It never records a recurring bill by itself; the phone does that. Version 0.6.0.
 
 ```sh
 node --test web/test/*.test.mjs        # the page's figures and edits, and its writes to a real server
