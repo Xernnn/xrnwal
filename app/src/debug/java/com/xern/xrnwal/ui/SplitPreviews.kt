@@ -81,6 +81,14 @@ fun HomeSplitPreview() = Frame(snapshot = splitSnapshot) { HomeScreen() }
 @Composable
 fun HomeSplitLightPreview() = Frame(settings = light, snapshot = splitSnapshot) { HomeScreen() }
 
+@Preview(name = "Home with its bar", widthDp = 393, heightDp = 850)
+@Composable
+fun ShellPreview() = Frame(snapshot = splitSnapshot) { MainShell() }
+
+@Preview(name = "Home with its bar, light", widthDp = 393, heightDp = 850)
+@Composable
+fun ShellLightPreview() = Frame(settings = light, snapshot = splitSnapshot) { MainShell() }
+
 @Preview(name = "Bill, split and shared", widthDp = 393, heightDp = 873)
 @Composable
 fun BillSplitPreview() = Frame(snapshot = splitSnapshot) { BillEditScreen(16, NO_DATE, BillType.EXPENSE) }
