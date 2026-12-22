@@ -55,9 +55,10 @@ twice.
   a rule that would record nothing (its account or ledger deleted, or its times used up) shows
   nothing, nor does a step already due, which the next start records. A tap opens the rule.
 - Bill row: category icon, category name, account + note, amount, time, tag chips. A bill split over
-  categories has the two largest parts' icons side by side in its circle, "+1" under them for a third, "Food + Daily nes." or "Food + 2" for its name, and a line of each part's icon
-  and amount, largest first. In a list of one category (from Reports or Filter) the row's figure is
-  that category's part with "of 84.20" under it, so the rows add up to the category's total.
+  categories has the two largest parts' icons side by side in its circle, "+1" under them for a
+  third, "Food + Daily nes." or "Food + 2" for its name, and a line of each part's icon and amount,
+  largest first. In a list of one category (from Reports or Filter) the row's figure is that
+  category's part with "of 84.20" under it, so the rows add up to the category's total.
 
 ## Add / edit bill
 
