@@ -80,7 +80,7 @@ function jpegSize(bytes) {
 
 test('a template fills a new bill as the phone does, and is saved with its tags', async () => {
   await newBill()
-  await page.click('.template-chip[data-template="2"]')
+  await page.click('.template-tile[data-template="2"]')
   assert.equal(await value('document.querySelector(".amount-text").textContent'), '5.4')
   assert.equal(await value('document.querySelector(".category.on").dataset.category'), '3')
   assert.equal(await value('document.querySelector(".tags-chip").getAttribute("aria-label")'), 'Tags: Work')
@@ -91,21 +91,26 @@ test('a template fills a new bill as the phone does, and is saved with its tags'
   assert.deepEqual(stored().billTags.filter(t => t.billId === bill.id), [{ billId: bill.id, tagId: 1 }])
 })
 
-test('Save as template keeps the page once; the second time says so', async () => {
+test('Save as template asks its name; the second time it opens to be changed', async () => {
   const before = stored().templates
   await newBill()
   await page.type('7')
   await page.click('.category[data-category="5"]')
   await page.click('.save-template')
+  await page.waitFor('document.activeElement?.getAttribute("aria-label") === "Name"', 'its sheet')
+  await page.type('Usual lunch')
+  await page.press('Enter')
   await toast('Template saved')
   const kept = stored().templates
   assert.equal(kept.length, before.length + 1)
   template = kept.at(-1).id
   assert.ok(isNewId(template))
-  assert.deepEqual(kept.at(-1), { id: template, type: 0, categoryId: 5, accountId: 2, toAccountId: null, amountCents: 700, currency: 'AUD', feeCents: 0, note: '', inBudget: true, tagIds: '', sort: 2 })
-  await page.waitFor(`document.querySelector('.template-chip[data-template="${template}"]')`, 'its chip')
+  assert.deepEqual(kept.at(-1), { id: template, type: 0, categoryId: 5, accountId: 2, toAccountId: null, amountCents: 700, currency: 'AUD', feeCents: 0, note: '', inBudget: true, tagIds: '', sort: 2, name: 'Usual lunch', icon: '' })
+  await page.waitFor(`document.querySelector('.template-tile[data-template="${template}"]')`, 'its chip')
   await page.click('.save-template')
-  await toast('Already a template')
+  await page.waitFor('document.querySelector(".template-sheet .sheet-title")?.textContent === "Edit template"', 'the same template')
+  assert.equal(await value('document.querySelector(".template-sheet input[aria-label=Name]").value'), 'Usual lunch')
+  await page.press('Escape')
   assert.deepEqual(stored().templates, kept)
   await page.press('Escape')
   await closed()
@@ -114,22 +119,36 @@ test('Save as template keeps the page once; the second time says so', async () =
 test('a template deleted from its menu goes, and Undo brings it back as it was', async () => {
   const before = stored().templates
   await newBill()
-  await page.click(`.template-chip[data-template="${template}"]`, { button: 'right' })
+  await page.click(`.template-tile[data-template="${template}"]`, { button: 'right' })
   await page.waitFor('document.querySelector(".menu-item")', 'the menu')
-  await page.click('.menu-item')
+  await page.click('.menu-item.danger-text')
   await toast('Template deleted')
   assert.deepEqual(stored().templates.map(t => t.id), [1, 2])
-  await page.waitFor(`!document.querySelector('.template-chip[data-template="${template}"]')`, 'its chip gone')
+  await page.waitFor(`!document.querySelector('.template-tile[data-template="${template}"]')`, 'its chip gone')
   await page.click('.toast-action')
-  await page.waitFor(`document.querySelector('.template-chip[data-template="${template}"]')`, 'its chip back')
+  await page.waitFor(`document.querySelector('.template-tile[data-template="${template}"]')`, 'its chip back')
   assert.deepEqual(stored().templates, before)
   // And the Delete key on a chip.
-  await page.eval(`document.querySelector('.template-chip[data-template="${template}"]').focus()`)
+  await page.eval(`document.querySelector('.template-tile[data-template="${template}"]').focus()`)
   await page.press('Delete')
   await toast('Template deleted')
   assert.deepEqual(stored().templates.map(t => t.id), [1, 2])
   await page.press('Escape')
   await closed()
+})
+
+test('the Templates page renames a template and puts them in order', async () => {
+  await page.eval("location.hash = '#/templates'")
+  await page.waitFor('document.querySelectorAll(".template-item").length === 2', 'the templates')
+  await page.click('.template-item[data-template="2"]')
+  await page.waitFor('document.activeElement?.getAttribute("aria-label") === "Name"', 'its sheet')
+  await page.type('Coins')
+  await page.press('Enter')
+  await toast('Template saved')
+  assert.equal(stored().templates.find(t => t.id === 2).name, 'Coins')
+  await page.waitFor('[...document.querySelectorAll(".template-item .template-label")].some(e => e.textContent === "Coins")', 'its name')
+  await page.eval("location.hash = '#/home'")
+  await page.waitFor('document.querySelectorAll(".bill-row").length > 3', 'Home')
 })
 
 test('a pasted photo is turned JPEG, shrunk to 1600 on its long side, stored and named on the bill', async () => {

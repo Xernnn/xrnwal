@@ -25,7 +25,9 @@ export function templateRow(row) {
     note: row.note ?? '',
     inBudget: row.inBudget ?? true,
     tagIds: row.tagIds ?? '',
-    sort: row.sort ?? 0
+    sort: row.sort ?? 0,
+    name: row.name ?? '',
+    icon: row.icon ?? ''
   }
 }
 
@@ -54,7 +56,7 @@ export function templateOf(bill, tagIds = [], sort = 0) {
 
 const SAME_KEYS = ['type', 'categoryId', 'accountId', 'toAccountId', 'amountCents', 'currency', 'feeCents', 'note', 'inBudget', 'tagIds']
 
-/** BillTemplate.sameAs: whether two would fill the add page the same way. Saving the same bill twice keeps one. */
+/** BillTemplate.sameAs: whether two would fill the add page the same way, whatever they are called. Saving the same bill twice keeps one. */
 export function sameTemplate(a, b) {
   const x = templateRow(a)
   const y = templateRow(b)
@@ -97,12 +99,30 @@ export function accountName(w, id) {
   return w.accountOrPerson(id)?.name?.trim() ?? 'Deleted'
 }
 
-/** A template's name on its chip: its note, else the accounts of a transfer, else its category. */
+/** What a template is called: the name it was given, else its note, else the accounts of a transfer, else its category. */
 export function templateLabel(w, t) {
+  const given = String(t.name ?? '').trim()
+  if (given) return given
   const note = String(t.note ?? '')
   if (note.trim()) return note.trim()
   if (t.type === TRANSFER) return `${accountName(w, t.accountId ?? null) ?? '?'} » ${accountName(w, t.toAccountId ?? null) ?? '?'}`
   return w.categoryLabel(t.categoryId ?? null)
+}
+
+/** Snapshot.templateIcon: the icon it was given, else a transfer's coin or its category's. */
+export function templateIcon(w, t) {
+  if (t.icon) return t.icon
+  return t.type === TRANSFER ? '🪙' : w.categoryById.get(t.categoryId)?.icon ?? '⭐'
+}
+
+/**
+ * Snapshot.named: [t] as its sheet saves it. A name or icon that is only what it would show anyway
+ * isn't kept, so it goes on following the note and the category.
+ */
+export function named(w, t, name, iconText, amountCents) {
+  const plain = { ...t, name: '', icon: '' }
+  const text = String(name).trim()
+  return { ...plain, name: text === templateLabel(w, plain) ? '' : text, icon: iconText === templateIcon(w, plain) ? '' : iconText, amountCents }
 }
 
 /** BillTimes.billLabel: what a bill is called on a time chip, by the same rule as a template. */

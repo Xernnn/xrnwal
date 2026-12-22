@@ -15,7 +15,7 @@
 import { confirmDialog, datePicker, dropLayer, menu, popover, pushLayer, sheet, typingIn } from './components.js'
 import { problemText, SignedOut } from './lib/api.js'
 import { amountOf, changes, formOf, PROBLEMS } from './lib/doc.js'
-import { baseEstimate, fill, fittingSize, minuteStops, newTagColour, noteSuggestions, photoFileName, photoSize, sameTimeFor, stepMinute, swapped, templateLabel, templateOf, timesOn, typedMinutes } from './lib/editor.js'
+import { baseEstimate, fill, fittingSize, minuteStops, newTagColour, noteSuggestions, photoFileName, photoSize, sameTemplate, sameTimeFor, stepMinute, swapped, templateOf, timesOn, typedMinutes } from './lib/editor.js'
 import { backspace, centsText, currencyName, display, evaluate, flag, hasPendingSum, keypadText, parseMoney, press, sumCents, wholeUnits } from './lib/money.js'
 import { canShare, canSplit, cleanParts, cleanShares, evenShares, leftToPlace, mainCategory, owesLabel } from './lib/splits.js'
 import { browserOffset, localMinutes, shortDay, timeText, uses24Hour } from './lib/periods.js'
@@ -24,6 +24,7 @@ import { argb, billDay, billMinutes, CREDIT, EXPENSE, INCOME, PERSON, TRANSFER }
 import { editorRate } from './lib/rates.js'
 import { parseRate, rateInput } from './lib/settings.js'
 import { coverBubble } from './parts.js'
+import { deleteTemplate, templateFace, templateSheet } from './views/templates.js'
 import { ensureDay, serverRateOn } from './rates.js'
 import { taxChip } from './tax-chip.js'
 import { accountBubble, againToday, deleteWithUndo } from './rows.js'
@@ -680,21 +681,12 @@ function addAgainToday() {
 async function saveAsTemplate() {
   const e = S.editor
   if (!e || e.busy) return
-  const cents = sumCents(e.amount)
-  if (cents === null || cents <= 0) return toast(PROBLEMS.amount)
-  const made = await write({ kind: 'template.save', template: templateOf(draft(cents), e.form.tagIds, 0) })
-  if (made !== null) toast('Template saved')
-  if (S.editor === e) draw({ focus: 'ed-template' })
+  // With no amount yet it is a template that asks for one. One that is there already opens to be changed.
+  const kept = templateOf(draft(Math.max(sumCents(e.amount) ?? 0, 0)), e.form.tagIds, 0)
+  templateSheet(S.wallet.templates.find(t => sameTemplate(t, kept)) ?? kept, () => { if (S.editor === e) draw({ focus: 'ed-template' }) })
 }
 
-async function deleteTemplate(t) {
-  const row = S.copy.doc.templates?.find(r => r.id === t.id)
-  if (!row) return
-  const done = await write({ kind: 'template.delete', id: t.id })
-  if (done === null) return
-  if (S.editor) draw()
-  toast('Template deleted', { label: 'Undo', run: async () => { if ((await write({ kind: 'template.restore', row })) !== null && S.editor) draw() } }, 6000)
-}
+const removeTemplate = t => deleteTemplate(t, () => { if (S.editor) draw() })
 
 /** Goes to another page: first asking, when the bill holds something not saved. */
 async function leaveFor(hash) {
@@ -1031,7 +1023,12 @@ function pickDate(anchor) {
 }
 
 function templateMenu(t, at) {
-  menu(at, [{ label: 'Delete template', icon: 'trash', danger: true, run: () => deleteTemplate(t) }])
+  menu(at, [
+    { label: 'Edit', icon: 'edit', run: () => templateSheet(t, () => { if (S.editor) draw({ focus: `ed-tpl-${t.id}` }) }) },
+    { label: 'Arrange', icon: 'drag', run: () => leaveFor('#/templates') },
+    null,
+    { label: 'Delete', icon: 'trash', danger: true, run: () => removeTemplate(t) }
+  ])
 }
 
 // ---- drawing ----------------------------------------------------------------------------------
@@ -1070,7 +1067,7 @@ function head() {
         coverBubble(ledger, 24), h('span', { class: 'bill-ledger-name', text: ledger?.name ?? 'No ledger' }), icon('down', 'icon tiny muted'))))
 }
 
-/** The templates (TemplateRow): a click fills the page; the right button, Delete or the menu key take one off. */
+/** The templates (TemplateRow): a click fills the page; the right button or the menu key offers Edit, Arrange and Delete. */
 function templateRow() {
   const e = S.editor
   const w = S.wallet
@@ -1083,9 +1080,9 @@ function templateRow() {
           row.scrollLeft += ev.deltaY
         }
       },
-      keydown: ev => arrowFocus(ev, row, '.template-chip')
+      keydown: ev => arrowFocus(ev, row, '.template-tile')
     } },
-  w.templates.map(t => h('button', { class: 'template-chip', type: 'button', role: 'listitem', 'data-template': String(t.id), 'data-focus': `ed-tpl-${t.id}`,
+  w.templates.map(t => h('button', { class: 'template-tile', type: 'button', role: 'listitem', 'data-template': String(t.id), 'data-focus': `ed-tpl-${t.id}`,
     on: {
       click: () => { useTemplate(t); draw({ focus: `ed-tpl-${t.id}` }) },
       contextmenu: ev => { ev.preventDefault(); templateMenu(t, { x: ev.clientX, y: ev.clientY }) },
@@ -1096,13 +1093,11 @@ function templateRow() {
         } else if (ev.key === 'Delete') {
           ev.preventDefault()
           ev.stopPropagation()
-          deleteTemplate(t)
+          removeTemplate(t)
         }
       }
     } },
-  glyph(t.type === TRANSFER ? '🪙' : w.categoryById.get(t.categoryId)?.icon ?? '⭐', 22),
-  h('span', { class: 'template-label', text: templateLabel(w, t) }),
-  h('span', { class: 'template-amount', text: w.money(t.amountCents, t.currency) }))))
+  templateFace(w, t))))
   return row
 }
 

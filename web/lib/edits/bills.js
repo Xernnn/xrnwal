@@ -3,7 +3,7 @@
 
 import { addBill } from '../bills.js'
 import { sameTemplate, templateRow } from '../editor.js'
-import { addProblems, byId, EditProblem, nextId, registerEdit, remove, rowOf, rows } from '../edits.js'
+import { addProblems, byId, EditProblem, idList, nextId, registerEdit, remove, reorder, rowOf, rows } from '../edits.js'
 import { browserOffset } from '../periods.js'
 import { putSplits } from '../splits.js'
 import { ALL_LEDGERS, billOf } from '../wallet.js'
@@ -32,7 +32,8 @@ registerEdit('bill.again', (doc, edit, ctx) => {
 // ---- templates (Repository.saveTemplate, deleteTemplate) ----
 
 /**
- * {kind: 'template.save', template}: [template] (lib/editor.js's templateOf) kept at the end of the row,
+ * {kind: 'template.save', template}: a [template] with an id changed in its place; a new one
+ * (lib/editor.js's templateOf) kept at the end of the row,
  * its sort one past the largest and its id the next, unless the same bill is a template already
  * (BillTemplate.sameAs): then EditProblem('templateKept'), which the phone words "Already a template".
  * The row is written in BillTemplate's own key order, its tags as text ("1,4").
@@ -40,7 +41,11 @@ registerEdit('bill.again', (doc, edit, ctx) => {
 registerEdit('template.save', (doc, edit) => {
   const list = rows(doc, 'templates')
   const t = templateRow(edit.template)
-  if (list.some(r => sameTemplate(r, t))) throw new EditProblem('templateKept')
+  if (list.some(r => r.id !== t.id && sameTemplate(r, t))) throw new EditProblem('templateKept')
+  const row = t.id ? list.find(r => r.id === t.id) : null
+  if (row) {
+    return Object.assign(row, { ...t, sort: row.sort ?? 0 }).id
+  }
   const sort = list.reduce((m, r) => Math.max(m, r.sort ?? 0), -1) + 1
   const id = nextId(list)
   list.push({ ...t, id, sort })
@@ -48,7 +53,12 @@ registerEdit('template.save', (doc, edit) => {
   return id
 })
 
-/** {kind: 'template.delete', id}: gone, as holding its chip and confirming does; nothing when it went already. */
+/** {kind: 'template.reorder', ids}: the templates in that order (Repository.orderTemplates). */
+registerEdit('template.reorder', (doc, edit) => {
+  reorder(rows(doc, 'templates'), idList(edit.ids))
+})
+
+/** {kind: 'template.delete', id}: gone, as deleting it on the phone does; nothing when it went already. */
 registerEdit('template.delete', (doc, edit) => {
   remove(doc, 'templates', edit.id)
   return edit.id

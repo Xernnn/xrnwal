@@ -3,8 +3,8 @@
 
 /* ---- dragging to reorder ---- */
 .grip { position: absolute; left: 1px; top: 50%; translate: 0 -50%; display: grid; place-items: center; width: 16px; color: var(--muted); opacity: 0; transition: opacity 120ms; cursor: grab; pointer-events: none; }
-:is(.tag-item, .checklist-row, .item-row) { position: relative; }
-:is(.tag-item, .checklist-row, .item-row):hover .grip, :is(.tag-item, .checklist-row, .item-row):focus-visible .grip { opacity: 0.7; }
+:is(.tag-item, .checklist-row, .item-row, .template-item) { position: relative; }
+:is(.tag-item, .checklist-row, .item-row, .template-item):hover .grip, :is(.tag-item, .checklist-row, .item-row, .template-item):focus-visible .grip { opacity: 0.7; }
 .sorting > * { transition: none; }
 .dragging { position: relative; z-index: 5; cursor: grabbing !important; box-shadow: var(--shadow); opacity: 0.96; scale: 1.03; }
 body.dragging-now, body.dragging-now * { cursor: grabbing !important; -webkit-user-select: none; user-select: none; }
