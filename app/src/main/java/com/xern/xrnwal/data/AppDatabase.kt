@@ -218,7 +218,7 @@ interface AppDao {
         BillPart::class, BillShare::class, Holding::class, Lot::class, Valuation::class, Price::class,
         Subscription::class, TaxKind::class, SavedView::class, PendingChange::class,
     ],
-    version = 10,
+    version = 11,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -235,7 +235,7 @@ abstract class AppDatabase : RoomDatabase() {
             Room.databaseBuilder(context, AppDatabase::class.java, "wallet.db")
                 .addMigrations(
                     ADD_RECURRING_OPTIONS, ADD_BALANCE_ADJUSTMENTS, ADD_REMINDER_START, ADD_ENTRY_OFFSETS, ADD_DEPOSIT_ACCOUNTS, ADD_TEMPLATES, ADD_DRAFTS,
-                    ADD_VERSION_4_TABLES, ADD_LEDGER_ARCHIVED,
+                    ADD_VERSION_4_TABLES, ADD_LEDGER_ARCHIVED, ADD_TEMPLATE_NAMES,
                 )
                 .addCallback(RECORD_CHANGES)
                 .build()
@@ -398,5 +398,19 @@ abstract class AppDatabase : RoomDatabase() {
 
         /** What [ADD_LEDGER_ARCHIVED] runs: the column as Room's schema 10 has it, then the triggers dropped. */
         val UPGRADE_TO_10 = listOf("ALTER TABLE `Ledger` ADD COLUMN `archived` INTEGER NOT NULL DEFAULT 0") + SyncTables.dropTriggers()
+
+        /**
+         * Version 11 gives templates a name and an icon of their own: none has one yet. The triggers go
+         * and are made again, as in [ADD_LEDGER_ARCHIVED], or a rename would never be sent.
+         */
+        val ADD_TEMPLATE_NAMES = object : Migration(10, 11) {
+            override fun migrate(db: SupportSQLiteDatabase) = UPGRADE_TO_11.forEach(db::execSQL)
+        }
+
+        /** What [ADD_TEMPLATE_NAMES] runs: the columns as Room's schema 11 has them, then the triggers dropped. */
+        val UPGRADE_TO_11 = listOf(
+            "ALTER TABLE `BillTemplate` ADD COLUMN `name` TEXT NOT NULL DEFAULT ''",
+            "ALTER TABLE `BillTemplate` ADD COLUMN `icon` TEXT NOT NULL DEFAULT ''",
+        ) + SyncTables.dropTriggers()
     }
 }

@@ -273,6 +273,7 @@ private fun NavGraphBuilder.routes() {
     }
     idRoute("category/edit") { CategoryEditScreen(it, 0, null) }
     composable("tags") { TagsScreen() }
+    composable("templates") { TemplatesScreen() }
     composable("taxlabels") { TaxLabelsScreen() }
     composable("taxpack") { TaxPackScreen() }
     composable("subscriptions") { SubscriptionsScreen() }

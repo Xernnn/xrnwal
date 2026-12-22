@@ -27,11 +27,16 @@ data class BillTemplate(
     /** Tag ids, comma separated, as [Recurring.tagIds]. */
     val tagIds: String = "",
     val sort: Int = 0,
+    /** What its owner called it, and the icon they gave it; empty, both come from what it holds ([templateLabel], [templateIcon]). */
+    val name: String = "",
+    val icon: String = "",
 ) {
     val tags: List<Long> get() = tagIds.split(',').mapNotNull { it.trim().toLongOrNull() }
 
-    /** Whether [other] would fill the add page the same way. Saving the same bill twice keeps one. */
-    fun sameAs(other: BillTemplate): Boolean = copy(id = 0, sort = 0) == other.copy(id = 0, sort = 0)
+    /** Whether [other] would fill the add page the same way, whatever it is called. Saving the same bill twice keeps one. */
+    fun sameAs(other: BillTemplate): Boolean = filling() == other.filling()
+
+    private fun filling() = copy(id = 0, sort = 0, name = "", icon = "")
 
     /** As [Recurring.problem]: the add page's tabs are its types, and a type past them closed it. */
     fun problem(): String? =
@@ -90,9 +95,30 @@ fun Snapshot.fill(template: BillTemplate): TemplateFill {
     )
 }
 
-/** A template's name on its chip: its note, else its category, else the accounts of a transfer. */
+/** What a template is called: the name it was given, else its note, else its category, else the accounts of a transfer. */
 fun Snapshot.templateLabel(template: BillTemplate): String = when {
+    template.name.isNotBlank() -> template.name.trim()
     template.note.isNotBlank() -> template.note.trim()
     template.type == BillType.TRANSFER -> "${accountName(template.accountId) ?: "?"} » ${accountName(template.toAccountId) ?: "?"}"
     else -> categoryLabel(template.categoryId)
+}
+
+/** A template's icon: the one it was given, else a transfer's coin or its category's. */
+fun Snapshot.templateIcon(template: BillTemplate): String = when {
+    template.icon.isNotEmpty() -> template.icon
+    template.type == BillType.TRANSFER -> "🪙"
+    else -> categoryById[template.categoryId]?.icon ?: "⭐"
+}
+
+/**
+ * [template] as its sheet saves it, called [name] with [icon] and [amountCents]. A name or icon that is
+ * only what it would show anyway isn't kept, so it goes on following the note and the category.
+ */
+fun Snapshot.named(template: BillTemplate, name: String, icon: String, amountCents: Long): BillTemplate {
+    val plain = template.copy(name = "", icon = "")
+    return plain.copy(
+        name = name.trim().takeUnless { it == templateLabel(plain) }.orEmpty(),
+        icon = icon.takeUnless { it == templateIcon(plain) }.orEmpty(),
+        amountCents = amountCents,
+    )
 }

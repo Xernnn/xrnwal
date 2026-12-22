@@ -15,6 +15,8 @@ import com.xern.xrnwal.data.Snapshot
 import com.xern.xrnwal.data.Tag
 import com.xern.xrnwal.data.UnusableBackup
 import com.xern.xrnwal.data.fill
+import com.xern.xrnwal.data.named
+import com.xern.xrnwal.data.templateIcon
 import com.xern.xrnwal.data.templateLabel
 import com.xern.xrnwal.work.TemplateShortcuts
 import kotlinx.serialization.json.Json
@@ -105,6 +107,24 @@ class TemplatesTest {
         assertEquals("Food", snapshot.templateLabel(template.copy(note = "")))
         val transfer = BillTemplate(type = BillType.TRANSFER, accountId = card.id, toAccountId = dong.id, amountCents = 1, currency = "AUD")
         assertEquals("Card » Dong wallet", snapshot.templateLabel(transfer))
+        assertEquals("🍔", snapshot.templateIcon(template))
+        assertEquals("🪙", snapshot.templateIcon(transfer))
+        assertEquals("⭐", snapshot.templateIcon(template.copy(categoryId = 99)))
+    }
+
+    @Test
+    fun aNameAndIconGivenToATemplateComeFirst() {
+        val template = BillTemplate.of(coffee, emptyList(), 0).copy(id = 7)
+        val named = snapshot.named(template, " Morning cup ", "☕", 0)
+        assertEquals("Morning cup", snapshot.templateLabel(named))
+        assertEquals("☕", snapshot.templateIcon(named))
+        // With no amount, the page it fills asks for one.
+        assertEquals("0", snapshot.fill(named).amount)
+        // What it shows anyway isn't kept as its name, nor is an empty one, so it follows its note and category.
+        assertEquals(template, snapshot.named(named, "Coffee", "🍔", 550))
+        assertEquals(template, snapshot.named(named, "  ", "🍔", 550))
+        // The same bill under another name is still the same template.
+        assertTrue(named.copy(amountCents = 550).sameAs(template))
     }
 
     @Test

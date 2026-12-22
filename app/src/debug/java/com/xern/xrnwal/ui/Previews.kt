@@ -385,6 +385,35 @@ fun AddBillTemplatesLightPreview() = Frame(settings = sampleSettings.copy(themeM
     BillEditScreen(0, NO_DATE, BillType.EXPENSE)
 }
 
+/** A long row, with long names, icons of their own and prices left out. */
+private val manyTemplates = templateSnapshot.copy(
+    templates = listOf(
+        Triple("Morning coffee", "☕", 550L), Triple("Bus home", "", 420L), Triple("Lunch at university", "🍜", 1_400L), Triple("Rent", "🏠", 31_000L),
+        Triple("Groceries", "🛒", 0L), Triple("Phone", "📱", 2_500L), Triple("Gym", "🏋️", 1_895L), Triple("Haircut", "", 3_500L),
+        Triple("Internationalisation", "✏️", 1_250_000L),
+    ).mapIndexed { i, (name, icon, cents) ->
+        BillTemplate(id = i + 1L, type = BillType.EXPENSE, categoryId = categoryId(if (i == 1) "Trans" else "Food"), accountId = EVERYDAY, amountCents = cents, currency = "AUD", sort = i, name = name, icon = icon)
+    },
+)
+
+@Preview(name = "Add bill, many templates", widthDp = 393, heightDp = 850)
+@Composable
+fun AddBillManyTemplatesPreview() = Frame(snapshot = manyTemplates) { BillEditScreen(0, NO_DATE, BillType.EXPENSE) }
+
+@Preview(name = "Add bill, many templates, light", widthDp = 393, heightDp = 850)
+@Composable
+fun AddBillManyTemplatesLightPreview() = Frame(settings = sampleSettings.copy(themeMode = Settings.THEME_LIGHT), snapshot = manyTemplates) {
+    BillEditScreen(0, NO_DATE, BillType.EXPENSE)
+}
+
+@Preview(name = "Templates", widthDp = 393, heightDp = 850)
+@Composable
+fun TemplatesPreview() = Frame(snapshot = manyTemplates) { TemplatesScreen() }
+
+@Preview(name = "Template sheet", widthDp = 393, heightDp = 850)
+@Composable
+fun TemplateSheetPreview() = Frame(snapshot = manyTemplates) { TemplateSheet(manyTemplates.templates[2], onDismiss = {}, onDelete = {}) }
+
 /** A dinner in dong, opened from its template: what it comes to in dollars under the amount. */
 @Preview(name = "Add bill, dong", widthDp = 393, heightDp = 850)
 @Composable

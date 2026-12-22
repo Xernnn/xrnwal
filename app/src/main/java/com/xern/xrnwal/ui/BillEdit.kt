@@ -113,7 +113,6 @@ import com.xern.xrnwal.data.fill
 import com.xern.xrnwal.data.baseEstimate
 import com.xern.xrnwal.data.knownRate
 import com.xern.xrnwal.data.TypedRate
-import com.xern.xrnwal.data.templateLabel
 import com.xern.xrnwal.data.timesOn
 import com.xern.xrnwal.data.LastEntry
 import com.xern.xrnwal.data.sameTimeFor
@@ -288,6 +287,9 @@ fun BillEditScreen(id: Long, date: Long, initialType: Int, template: Long = 0, d
     }
 
     var dialog by remember { mutableStateOf<String?>(null) }
+    // The template being named or changed, and the one to delete.
+    var sheet by remember { mutableStateOf<BillTemplate?>(null) }
+    var deleting by remember { mutableStateOf<BillTemplate?>(null) }
 
     // A bill in another currency asks the server for its day's rates when the phone hasn't heard them.
     LaunchedEffect(currency, at.toLocalDate()) {
@@ -449,13 +451,9 @@ fun BillEditScreen(id: Long, date: Long, initialType: Int, template: Long = 0, d
             // A bill opens straight into this page, so what its details page offered is here: the
             // stored bill again for today, or gone, each with Undo on the page underneath.
             IconButton({
-                val cents = Calculator.cents(amount)
-                if (cents == null || cents <= 0) {
-                    toast("Please enter the amount")
-                } else {
-                    val kept = BillTemplate.of(draft(tab, cents), tagIds, sort = 0)
-                    scope.launch { toast(if (repo.saveTemplate(kept)) "Template saved" else "Already a template") }
-                }
+                // With no amount yet it is a template that asks for one. One that is there already opens to be changed.
+                val kept = BillTemplate.of(draft(tab, (Calculator.cents(amount) ?: 0).coerceAtLeast(0)), tagIds, sort = 0)
+                sheet = s.templates.firstOrNull { it.sameAs(kept) } ?: kept
             }) { Icon(Icons.Outlined.BookmarkAdd, "Save as template") }
             if (existing != null) {
                 IconButton({
@@ -488,7 +486,7 @@ fun BillEditScreen(id: Long, date: Long, initialType: Int, template: Long = 0, d
         }
         UnderlineTabs(listOf("Expenses", "Income", "Transfer"), tab, onSelect = { scope.launch { tabs.animateScrollToPage(it) } })
         if (existing == null && s.templates.isNotEmpty()) {
-            TemplateRow(s, s.templates, onUse = ::use, onHold = { dialog = "template:${it.id}" })
+            TemplateRow(s.templates, onUse = ::use, onEdit = { sheet = it }, onArrange = { nav.navigate("templates") }, onDelete = { deleting = it })
         }
         HorizontalPager(tabs, Modifier.weight(1f).fillMaxWidth(), verticalAlignment = Alignment.Top) { page ->
             if (page == BillType.TRANSFER) {
@@ -729,17 +727,8 @@ fun BillEditScreen(id: Long, date: Long, initialType: Int, template: Long = 0, d
         }
     }
 
-    val held = dialog?.removePrefix("template:")?.toLongOrNull()?.let { heldId -> s.templates.firstOrNull { it.id == heldId } }
-    if (held != null) {
-        ConfirmDialog(
-            "Delete template",
-            "${s.templateLabel(held)}  ${f.money(held.amountCents, held.currency)}",
-            onDismiss = { dialog = null },
-        ) {
-            repo.deleteTemplate(held)
-            dialog = null
-        }
-    }
+    sheet?.let { shown -> TemplateSheet(shown, onDismiss = { sheet = null }) }
+    deleting?.let { gone -> DeleteTemplateDialog(gone) { deleting = null } }
 
     when (dialog) {
         "source" -> OptionDialog("Photo", listOf("Camera", "Gallery"), null, { it }, { dialog = null }) {
@@ -851,51 +840,6 @@ fun BillEditScreen(id: Long, date: Long, initialType: Int, template: Long = 0, d
             OptionDialog(parent?.name ?: "Category", options, s.categoryById[categoryId], { it.name }, { dialog = null }) {
                 categoryId = it.id
                 dialog = null
-            }
-        }
-    }
-}
-
-/**
- * The saved templates, one chip each: the category's icon, the name and the amount. A tap fills the
- * page; a long press offers to delete one.
- */
-@Composable
-@OptIn(ExperimentalFoundationApi::class)
-private fun TemplateRow(s: Snapshot, templates: List<BillTemplate>, onUse: (BillTemplate) -> Unit, onHold: (BillTemplate) -> Unit) {
-    val f = fmt()
-    val tick = rememberTick()
-    LazyRow(
-        Modifier.fillMaxWidth().padding(top = 8.dp),
-        contentPadding = PaddingValues(horizontal = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        items(templates, key = { it.id }) { template ->
-            val source = remember { MutableInteractionSource() }
-            Row(
-                Modifier
-                    .springPress(source)
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant)
-                    .combinedClickable(source, ripple(), onLongClick = { tick(); onHold(template) }) { onUse(template) }
-                    .padding(start = 8.dp, end = 14.dp, top = 6.dp, bottom = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Glyph(if (template.type == BillType.TRANSFER) "🪙" else s.categoryById[template.categoryId]?.icon ?: "⭐", 22.dp)
-                Text(
-                    s.templateLabel(template),
-                    Modifier.padding(start = 6.dp).widthIn(max = 120.dp),
-                    style = MaterialTheme.typography.bodyMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    f.money(template.amountCents, template.currency),
-                    Modifier.padding(start = 6.dp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodyMedium,
-                    maxLines = 1,
-                )
             }
         }
     }
