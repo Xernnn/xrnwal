@@ -173,6 +173,7 @@ fun ReportsScreen() {
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         Box(Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 16.dp)) {
+            AppTile(30.dp, Modifier.align(Alignment.CenterStart))
             PeriodSwitcher(
                 period.label(rules, today),
                 onPrevious = { pages.turn(-1) },

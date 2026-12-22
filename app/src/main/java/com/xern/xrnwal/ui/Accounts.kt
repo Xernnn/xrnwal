@@ -3,6 +3,7 @@ package com.xern.xrnwal.ui
 import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -53,13 +54,14 @@ fun AccountsScreen() {
     fun shown(text: String) = if (hide) "****" else text
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
-        Box(Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 8.dp)) {
-            IconButton({ repo.store.update { it.copy(hideAmounts = !it.hideAmounts) } }, Modifier.align(Alignment.CenterStart)) {
-                Icon(if (hide) Icons.Filled.VisibilityOff else Icons.Filled.Visibility, if (hide) "Show amounts" else "Hide amounts")
-            }
+        Box(Modifier.fillMaxWidth().height(64.dp).padding(start = 16.dp, end = 8.dp)) {
+            AppTile(30.dp, Modifier.align(Alignment.CenterStart))
             Text("Accounts", Modifier.align(Alignment.Center), style = MaterialTheme.typography.titleLarge)
-            IconButton({ nav.navigate("account/edit") }, Modifier.align(Alignment.CenterEnd)) {
-                Icon(Icons.Filled.AddBox, "New account")
+            Row(Modifier.align(Alignment.CenterEnd)) {
+                IconButton({ repo.store.update { it.copy(hideAmounts = !it.hideAmounts) } }) {
+                    Icon(if (hide) Icons.Filled.VisibilityOff else Icons.Filled.Visibility, if (hide) "Show amounts" else "Hide amounts")
+                }
+                IconButton({ nav.navigate("account/edit") }) { Icon(Icons.Filled.AddBox, "New account") }
             }
         }
         Column(

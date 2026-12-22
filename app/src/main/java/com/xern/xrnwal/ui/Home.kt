@@ -81,7 +81,8 @@ fun HomeScreen() {
     var pickLedger by remember { mutableStateOf(false) }
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
-        Row(Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().height(64.dp).padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            AppTile(30.dp, Modifier.padding(end = 6.dp))
             val ledger = s.ledgerById[ledgerId]
             Box(
                 Modifier
@@ -90,16 +91,8 @@ fun HomeScreen() {
                     .padding(6.dp)
                     .semantics { contentDescription = "Ledger: ${ledger?.name ?: "All ledgers"}" },
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Glyph(ledger?.let { Seed.ledgerCovers.getOrElse(it.cover) { Seed.ledgerCovers[0] }.first } ?: "📚", 28.dp)
-                    Text(
-                        ledger?.name ?: "All",
-                        Modifier.padding(start = 6.dp).widthIn(max = 64.dp),
-                        style = MaterialTheme.typography.bodyLarge,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+                // Its cover alone: the tile has the room its name was cut short in.
+                Glyph(ledger?.let { Seed.ledgerCovers.getOrElse(it.cover) { Seed.ledgerCovers[0] }.first } ?: "📚", 28.dp)
             }
             PeriodSwitcher(
                 period.label(rules, today),

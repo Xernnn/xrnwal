@@ -87,6 +87,7 @@ fun MineScreen() {
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         Box(Modifier.fillMaxWidth().height(64.dp), contentAlignment = Alignment.Center) {
+            AppTile(30.dp, Modifier.align(Alignment.CenterStart).padding(start = 16.dp))
             Text("Mine", style = MaterialTheme.typography.titleLarge)
         }
         Column(

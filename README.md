@@ -280,6 +280,8 @@ across from its CSV export involves.
 - MiSans by Xiaomi, used under the MiSans font licence (free for commercial use when the software
   notes that it uses MiSans; the Mine page does). The font files are not covered by this repository's
   licence. https://hyperos.mi.com/font/en/ (see [docs/licenses/misans.txt](docs/licenses/misans.txt)).
+- The phone app's numbers are a font of their own, `xrn_hand.ttf`, drawn for the xrn apps; MiSans
+  itself is unchanged.
 - The colour icons are drawn from Microsoft's [Fluent Emoji](https://github.com/microsoft/fluentui-emoji)
   (MIT licence, see [docs/licenses/fluentui-emoji.txt](docs/licenses/fluentui-emoji.txt));
   `tools/fluent_icons.py` makes them, and makes the ones a new emoji in the code needs.
