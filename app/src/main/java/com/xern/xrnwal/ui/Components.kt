@@ -1,5 +1,6 @@
 package com.xern.xrnwal.ui
 
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.draw.drawBehind
@@ -449,126 +450,149 @@ fun BillRow(
     rank: Int? = null,
     account: Account? = null,
     person: Account? = null,
+    categories: Set<Long> = emptySet(),
     onLongClick: (() -> Unit)? = null,
     onClick: () -> Unit,
 ) {
     val settings = prefs()
     val f = fmt()
     val source = remember { MutableInteractionSource() }
-    Row(
+    val parts = if (bill.type == BillType.TRANSFER) emptyList() else snapshot.partsOf(bill.id)
+    Column(
         Modifier
             .fillMaxWidth()
             .springPress(source, depth = 0.97f)
             .combinedClickable(source, ripple(), onClick = onClick, onLongClick = onLongClick)
             .padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
     ) {
-        // A split bill: its largest part's icon, the next part's small on its corner.
-        val parts = if (bill.type == BillType.TRANSFER) emptyList() else snapshot.partsOf(bill.id)
-        Box {
-            Bubble(if (bill.type == BillType.TRANSFER) "🪙" else snapshot.categoryById[bill.categoryId]?.icon ?: "⭐", 50.dp)
-            val second = parts.getOrNull(1)?.let { snapshot.categoryById[it.categoryId]?.icon ?: "⭐" }
-            if (second != null) {
-                Box(
-                    Modifier
-                        .align(if (rank != null) Alignment.TopEnd else Alignment.BottomEnd)
-                        .offset(4.dp, if (rank != null) (-4).dp else 4.dp)
-                        .size(26.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.surface)
-                        .padding(2.dp),
-                    contentAlignment = Alignment.Center,
-                ) { Bubble(second, 22.dp) }
-            }
-            if (rank != null) {
-                Box(
-                    Modifier
-                        .align(Alignment.BottomEnd)
-                        .size(20.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primary),
-                    contentAlignment = Alignment.Center,
-                ) { Text(rank.toString(), color = Color.Black, fontSize = 11.sp) }
-            }
-        }
-        Column(Modifier.padding(start = 14.dp).weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            if (bill.type == BillType.TRANSFER) {
-                // A lot's transfer has the holding on its side with no account (ui/Holdings.kt).
-                val none = snapshot.lotOfBill(bill.id)?.first?.name?.trim() ?: "No account"
-                val from = snapshot.accountOrPerson(bill.accountId)?.name ?: none
-                val to = snapshot.accountOrPerson(bill.toAccountId)?.name ?: none
-                // From over To with a small arrow down between, as the reference writes a transfer.
-                Text(from, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Icon(Icons.Filled.KeyboardDoubleArrowDown, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
-                Text(to, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (bill.note.isNotEmpty()) Muted(bill.note, maxLines = 1)
-            } else {
-                Text(
-                    if (parts.size > 1) parts.joinToString(", ") { snapshot.categoryLabel(it.categoryId) } else snapshot.categoryLabel(bill.categoryId),
-                    style = MaterialTheme.typography.bodyLarge,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                // A person who paid is named even where accounts aren't: you owe them for it.
-                val payer = snapshot.accountOrPerson(bill.accountId)
-                val byPerson = payer?.kind == AccountKind.PERSON
-                val account = payer?.name?.trim().takeIf { showAccount ?: (byPerson || settings.showAccountOnCard) }
-                val sharers = if (bill.type == BillType.EXPENSE && !byPerson) {
-                    snapshot.sharesOf(bill.id).mapNotNull { snapshot.personById[it.accountId]?.name?.trim() }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box {
+                if (parts.size > 1) {
+                    SplitBubble(parts.map { snapshot.categoryById[it.categoryId]?.icon ?: "⭐" }, 50.dp)
                 } else {
-                    emptyList()
+                    Bubble(if (bill.type == BillType.TRANSFER) "🪙" else snapshot.categoryById[bill.categoryId]?.icon ?: "⭐", 50.dp)
                 }
-                val with = if (sharers.isEmpty()) null else "with ${sharers.joinToString(", ")}"
-                val detail = listOfNotNull(account, with, bill.note.ifEmpty { null }).joinToString("  ")
-                if (detail.isNotEmpty()) Muted(detail, maxLines = 2)
+                if (rank != null) {
+                    Box(
+                        Modifier
+                            .align(Alignment.BottomEnd)
+                            .size(20.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primary),
+                        contentAlignment = Alignment.Center,
+                    ) { Text(rank.toString(), color = Color.Black, fontSize = 11.sp) }
+                }
             }
-            val tags = snapshot.tagsOf(bill.id)
-            if (settings.showTagsOnCard && tags.isNotEmpty()) {
-                Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    tags.forEach { TagChip(it.name, Color(it.color)) }
+            Column(Modifier.padding(start = 14.dp).weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                if (bill.type == BillType.TRANSFER) {
+                    // A lot's transfer has the holding on its side with no account (ui/Holdings.kt).
+                    val none = snapshot.lotOfBill(bill.id)?.first?.name?.trim() ?: "No account"
+                    val from = snapshot.accountOrPerson(bill.accountId)?.name ?: none
+                    val to = snapshot.accountOrPerson(bill.toAccountId)?.name ?: none
+                    // From over To with a small arrow down between, as the reference writes a transfer.
+                    Text(from, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Icon(Icons.Filled.KeyboardDoubleArrowDown, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+                    Text(to, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (bill.note.isNotEmpty()) Muted(bill.note, maxLines = 1)
+                } else {
+                    Text(
+                        snapshot.billTitle(bill),
+                        style = MaterialTheme.typography.bodyLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    // A person who paid is named even where accounts aren't: you owe them for it.
+                    val payer = snapshot.accountOrPerson(bill.accountId)
+                    val byPerson = payer?.kind == AccountKind.PERSON
+                    val account = payer?.name?.trim().takeIf { showAccount ?: (byPerson || settings.showAccountOnCard) }
+                    val sharers = if (bill.type == BillType.EXPENSE && !byPerson) {
+                        snapshot.sharesOf(bill.id).mapNotNull { snapshot.personById[it.accountId]?.name?.trim() }
+                    } else {
+                        emptyList()
+                    }
+                    val with = if (sharers.isEmpty()) null else "with ${sharers.joinToString(", ")}"
+                    val detail = listOfNotNull(account, with, bill.note.ifEmpty { null }).joinToString("  ")
+                    if (detail.isNotEmpty()) Muted(detail, maxLines = 2)
+                }
+                val tags = snapshot.tagsOf(bill.id)
+                if (settings.showTagsOnCard && tags.isNotEmpty()) {
+                    Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        tags.forEach { TagChip(it.name, Color(it.color)) }
+                    }
+                }
+            }
+            Column(
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+                modifier = Modifier.padding(start = 12.dp),
+            ) {
+                val side = if (bill.type == BillType.TRANSFER && account != null) snapshot.sideOf(bill, account) else null
+                if (person != null) {
+                    val moved = snapshot.personEffect(bill, person)
+                    Text(
+                        f.signed(moved, person.currency),
+                        color = if (moved < 0) f.expenseColor else f.incomeColor,
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                } else if (side != null) {
+                    Text(
+                        f.signed(side.cents, account!!.currency),
+                        color = if (side.cents < 0) f.expenseColor else f.incomeColor,
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                    if (side.feeCents != 0L) Muted("Fee ${f.money(side.feeCents, account.currency)}")
+                } else {
+                    val color = when (bill.type) {
+                        BillType.EXPENSE -> f.expenseColor
+                        BillType.INCOME -> f.incomeColor
+                        else -> MaterialTheme.colorScheme.onSurface
+                    }
+                    // In a list of one category, the part of the bill that is in it.
+                    val part = snapshot.partIn(bill, categories)
+                    val shown = part ?: bill.amountCents
+                    val cents = if (bill.type == BillType.EXPENSE) -shown else shown
+                    Text(
+                        if (bill.type == BillType.TRANSFER) f.money(cents, bill.currency) else f.signed(cents, bill.currency),
+                        color = color,
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                    if (part != null) Muted("of ${f.money(bill.amountCents, bill.currency)}")
+                }
+                Muted(
+                    if (showDate) Dates.full(bill.dateTime) else Dates.time(bill.dateTime),
+                )
+            }
+        }
+        if (parts.size > 1) {
+            FlowRow(
+                Modifier.padding(start = 64.dp, top = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                parts.forEach { part ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Glyph(snapshot.categoryById[part.categoryId]?.icon ?: "⭐", 18.dp)
+                        Muted(f.money(part.amountCents, bill.currency), Modifier.padding(start = 6.dp))
+                    }
                 }
             }
         }
-        Column(
-            horizontalAlignment = Alignment.End,
-            verticalArrangement = Arrangement.spacedBy(3.dp),
-            modifier = Modifier.padding(start = 12.dp),
-        ) {
-            val side = if (bill.type == BillType.TRANSFER && account != null) snapshot.sideOf(bill, account) else null
-            if (person != null) {
-                val moved = snapshot.personEffect(bill, person)
-                Text(
-                    f.signed(moved, person.currency),
-                    color = if (moved < 0) f.expenseColor else f.incomeColor,
-                    style = MaterialTheme.typography.bodyLarge,
-                )
-            } else if (side != null) {
-                Text(
-                    f.signed(side.cents, account!!.currency),
-                    color = if (side.cents < 0) f.expenseColor else f.incomeColor,
-                    style = MaterialTheme.typography.bodyLarge,
-                )
-                if (side.feeCents != 0L) Muted("Fee ${f.money(side.feeCents, account.currency)}")
-            } else {
-                val color = when (bill.type) {
-                    BillType.EXPENSE -> f.expenseColor
-                    BillType.INCOME -> f.incomeColor
-                    else -> MaterialTheme.colorScheme.onSurface
-                }
-                val cents = when (bill.type) {
-                    BillType.EXPENSE -> -bill.amountCents
-                    else -> bill.amountCents
-                }
-                Text(
-                    if (bill.type == BillType.TRANSFER) f.money(cents, bill.currency) else f.signed(cents, bill.currency),
-                    color = color,
-                    style = MaterialTheme.typography.bodyLarge,
-                )
-            }
-            Muted(
-                if (showDate) Dates.full(bill.dateTime) else Dates.time(bill.dateTime),
-            )
+    }
+}
+
+/** A split bill's circle, shared by its two largest parts' [icons], with "+1" under them for a third. */
+@Composable
+private fun SplitBubble(icons: List<String>, size: Dp) {
+    val more = icons.size - 2
+    Column(
+        Modifier.size(size).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(1.dp)) {
+            icons.take(2).forEach { Glyph(it, size * if (more > 0) 0.36f else 0.42f) }
         }
+        if (more > 0) Text("+$more", fontSize = 11.sp, lineHeight = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -633,9 +657,9 @@ fun TagChip(name: String, color: Color) {
 }
 
 @Composable
-fun DayHeader(date: LocalDate, bills: List<Bill>) {
+fun DayHeader(date: LocalDate, bills: List<Bill>, categories: Set<Long> = emptySet()) {
     val f = fmt()
-    val totals = bills.totals(snap().allocations)
+    val totals = snap().totals(bills, categories)
     Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 12.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         val prefix = if (date == LocalDate.now()) "Today " else ""
         Text(prefix + Dates.dayHeader(date), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
@@ -768,14 +792,14 @@ private val DeleteRed = Color(0xFFE5342B)
 
 /** A bill that answers to a long press as well as a tap. A swipe belongs to the page around it. */
 @Composable
-private fun ActionBillRow(bill: Bill, snapshot: Snapshot, showAccount: Boolean?, account: Account?, onOpen: (Bill) -> Unit) {
+private fun ActionBillRow(bill: Bill, snapshot: Snapshot, showAccount: Boolean?, account: Account?, categories: Set<Long> = emptySet(), onOpen: (Bill) -> Unit) {
     val undo = LocalBillUndo.current
     val nav = LocalNav.current
     val tick = rememberTick()
     var menu by remember { mutableStateOf(false) }
     val tags = snapshot.tagIdsOf(bill.id)
     Box {
-        BillRow(bill, snapshot, showAccount = showAccount, account = account, onLongClick = { tick(); menu = true }) { onOpen(bill) }
+        BillRow(bill, snapshot, showAccount = showAccount, account = account, categories = categories, onLongClick = { tick(); menu = true }) { onOpen(bill) }
         DropdownMenu(menu, { menu = false }, offset = DpOffset(16.dp, 0.dp)) {
             DropdownMenuItem(
                 { Text("Edit") },
@@ -796,7 +820,7 @@ private fun ActionBillRow(bill: Bill, snapshot: Snapshot, showAccount: Boolean?,
     }
 }
 
-/** Bills grouped into day cards, newest first. On [account]'s page, see [BillRow]. */
+/** Bills grouped into day cards, newest first. On [account]'s page, or in a list of [categories], see [BillRow]. */
 @Composable
 fun BillDays(
     bills: List<Bill>,
@@ -804,6 +828,7 @@ fun BillDays(
     showAccount: Boolean? = null,
     adjustments: List<BalanceAdjustment> = emptyList(),
     account: Account? = null,
+    categories: Set<Long> = emptySet(),
     onOpen: (Bill) -> Unit,
 ) {
     if (adjustments.isNotEmpty()) {
@@ -812,11 +837,11 @@ fun BillDays(
     }
     bills.groupBy { it.date }.forEach { (date, group) ->
         Column {
-            DayHeader(date, group)
+            DayHeader(date, group, categories)
             Panel {
                 group.forEachIndexed { index, bill ->
                     if (index > 0) HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outline, thickness = 0.5.dp)
-                    key(bill.id) { ActionBillRow(bill, snapshot, showAccount, account, onOpen) }
+                    key(bill.id) { ActionBillRow(bill, snapshot, showAccount, account, categories, onOpen) }
                 }
             }
         }
@@ -850,7 +875,7 @@ private fun BillAndAdjustmentDays(
                 rows.forEachIndexed { index, row ->
                     if (index > 0) HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outline, thickness = 0.5.dp)
                     when (row) {
-                        is Bill -> key(row.id) { ActionBillRow(row, snapshot, showAccount, account, onOpen) }
+                        is Bill -> key(row.id) { ActionBillRow(row, snapshot, showAccount, account, onOpen = onOpen) }
                         is BalanceAdjustment -> key("adjustment-${row.id}") {
                             AdjustmentRow(row, snapshot) { nav.navigate("adjustment/${row.id}") }
                         }

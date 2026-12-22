@@ -71,6 +71,30 @@ data class Snapshot(
     private val sharesByBill by lazy { billShares.groupBy { it.billId } }
 
     /** Bill [billId]'s parts, largest first (then in category order), or none for a bill of one category. */
+    /** What of [bill] is in [categories], in its currency, when it is split and only some of it is; null for a bill that is all of one piece there. */
+    fun partIn(bill: Bill, categories: Set<Long>): Long? {
+        val parts = partsOf(bill.id)
+        val inside = parts.filter { it.categoryId in categories }
+        return if (parts.size < 2 || inside.isEmpty() || inside.size == parts.size) null else inside.sumOf { it.amountCents }
+    }
+
+    /** What a list names [bill] by: its category, "Food + Daily nes." for two parts, "Food + 2" for three. */
+    fun billTitle(bill: Bill): String {
+        val parts = partsOf(bill.id)
+        return when (parts.size) {
+            0, 1 -> categoryLabel(bill.categoryId)
+            2 -> "${categoryLabel(parts[0].categoryId)} + ${categoryLabel(parts[1].categoryId)}"
+            else -> "${categoryLabel(parts[0].categoryId)} + ${parts.size - 1}"
+        }
+    }
+
+    /** What [bills] come to, your own part of each; with [categories], only the parts in them, as Reports ranks a category. */
+    fun totals(bills: List<Bill>, categories: Set<Long>): Totals {
+        if (categories.isEmpty()) return bills.totals(allocations)
+        fun sum(type: Int) = bills.filter { it.type == type }.sumOf { bill -> allocations.byCategory(bill).sumOf { (id, c) -> if (id in categories) c else 0L } }
+        return Totals(sum(BillType.EXPENSE), sum(BillType.INCOME))
+    }
+
     fun partsOf(billId: Long): List<BillPart> = partsByBill[billId].orEmpty().sortedWith(compareByDescending<BillPart> { it.amountCents }.thenBy { it.categoryId })
 
     /** What each person owes you for bill [billId], in the bill's currency. */

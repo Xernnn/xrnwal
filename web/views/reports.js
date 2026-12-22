@@ -517,7 +517,7 @@ function categoryView(args) {
       ? h('div', { class: 'sub-chips' }, subs.map(r => h('a', { class: 'sub-chip', href: `#/reports/category/${type}/${r.category.id}/all` },
         bubble(r.category.icon, 26), h('span', { class: 'sub-name', text: r.category.name }), h('span', { class: 'muted', text: `${w.money(r.cents)}  ${percent(r.share)}` }))))
       : null,
-    mine.length ? billDays(mine) : emptyNote('No bills'))
+    mine.length ? billDays(mine, { categories: new Set(w.categories.filter(c => category && w.rankKey(c.id, topLevel) === id).map(c => c.id)) }) : emptyNote('No bills'))
 }
 
 // ---- keys ----------------------------------------------------------------------------------------

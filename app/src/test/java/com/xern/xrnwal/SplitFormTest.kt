@@ -2,6 +2,7 @@ package com.xern.xrnwal
 
 import com.xern.xrnwal.data.BillPart
 import com.xern.xrnwal.data.BillShare
+import com.xern.xrnwal.data.BillSplit
 import com.xern.xrnwal.data.BillType
 import com.xern.xrnwal.data.PartEntry
 import com.xern.xrnwal.data.ShareEntry
@@ -13,27 +14,6 @@ import org.junit.Test
 
 /** What the bill page's Split and Share save (docs/next.md part 3), and when they won't. */
 class SplitFormTest {
-    @Test
-    fun whatIsLeftToPlaceCountsTheKeypadsSums() {
-        val parts = listOf(PartEntry(1, "90"), PartEntry(2, "30+4.8"))
-        assertEquals(0L, SplitForm.left(12_480, parts))
-        assertEquals(1_000L, SplitForm.left(13_480, parts))
-        assertEquals(12_480L, SplitForm.left(12_480, listOf(PartEntry(1, "0"), PartEntry(null, ""))))
-    }
-
-    @Test
-    fun splitStartsWithTheBillsCategoryHoldingItAll() {
-        assertEquals(listOf(PartEntry(7, "124.8")), SplitForm.start(7, "124.8", emptyList()))
-        assertEquals(listOf(PartEntry(1, "90"), PartEntry(2, "34.8")), SplitForm.start(7, "124.8", listOf(BillPart(5, 1, 9_000), BillPart(5, 2, 3_480))))
-    }
-
-    @Test
-    fun restFillsAPartWithWhatTheOthersLeave() {
-        val parts = listOf(PartEntry(1, "124.8"), PartEntry(2, "34.8"))
-        assertEquals(listOf(PartEntry(1, "90"), PartEntry(2, "34.8")), SplitForm.rest(12_480, parts, 0))
-        assertEquals("0", SplitForm.rest(1_000, listOf(PartEntry(1, "20"), PartEntry(2, "0")), 1)[1].amount)
-    }
-
     @Test
     fun theLargestPartIsTheBillsCategory() {
         val saved = SplitForm.split(BillType.EXPENSE, 12_480, 1, listOf(PartEntry(1, "34.8"), PartEntry(2, "90"), PartEntry(3, "0")))
@@ -51,10 +31,10 @@ class SplitFormTest {
 
     @Test
     fun aSplitSavesOnlyOnceItPlacesTheWholeAmountInCategories() {
-        assertEquals(Split.Problem("Place the rest of the amount"), SplitForm.split(BillType.EXPENSE, 1_000, 1, listOf(PartEntry(1, "6"), PartEntry(2, "3"))))
-        assertEquals(Split.Problem("Place the rest of the amount"), SplitForm.split(BillType.EXPENSE, 1_000, 1, listOf(PartEntry(1, "6"), PartEntry(2, "5"))))
+        assertEquals(Split.Problem(SplitForm.TOO_MUCH), SplitForm.split(BillType.EXPENSE, 1_000, 1, listOf(PartEntry(1, "6"), PartEntry(2, "3"))))
+        assertEquals(Split.Problem(SplitForm.TOO_MUCH), SplitForm.split(BillType.EXPENSE, 1_000, 1, listOf(PartEntry(1, "6"), PartEntry(2, "5"))))
         assertEquals(Split.Problem("Choose a category for each part"), SplitForm.split(BillType.EXPENSE, 1_000, 1, listOf(PartEntry(1, "6"), PartEntry(null, "4"))))
-        assertEquals(Split.Problem("A part can't be below 0"), SplitForm.split(BillType.EXPENSE, 1_000, 1, listOf(PartEntry(1, "12"), PartEntry(2, "0-2"))))
+        assertEquals(Split.Problem(SplitForm.TOO_MUCH), SplitForm.split(BillType.EXPENSE, 1_000, 1, listOf(PartEntry(1, "12"), PartEntry(2, "0-2"))))
     }
 
     @Test
@@ -86,13 +66,13 @@ class SplitFormTest {
 
     @Test
     fun changingTheTypeEndsASplitAndKeepsSharesOnlyOnAnExpense() {
-        val parts = listOf(PartEntry(1, "90"), PartEntry(4, "34.8"))
+        val split = BillSplit.start(1, "124.8").pick(4).type("34.8")
         val shares = listOf(ShareEntry(101, "30"))
-        assertEquals(SplitForm.Switched(parts, shares, true), SplitForm.switched(BillType.EXPENSE, parts, shares, paidByPerson = false, changed = false))
-        assertEquals(SplitForm.Switched(emptyList(), emptyList(), true), SplitForm.switched(BillType.INCOME, parts, shares, paidByPerson = false, changed = true))
-        assertEquals(SplitForm.Switched(emptyList(), shares, true), SplitForm.switched(BillType.EXPENSE, parts, shares, paidByPerson = false, changed = true))
+        assertEquals(SplitForm.Switched(split, shares, true), SplitForm.switched(BillType.EXPENSE, split, shares, paidByPerson = false, changed = false))
+        assertEquals(SplitForm.Switched(null, emptyList(), true), SplitForm.switched(BillType.INCOME, split, shares, paidByPerson = false, changed = true))
+        assertEquals(SplitForm.Switched(null, shares, true), SplitForm.switched(BillType.EXPENSE, split, shares, paidByPerson = false, changed = true))
         // A person who paid: back to your account on income, kept on a transfer, where people may be either side.
-        assertEquals(false, SplitForm.switched(BillType.INCOME, emptyList(), emptyList(), paidByPerson = true, changed = true).keepsPayer)
-        assertEquals(true, SplitForm.switched(BillType.TRANSFER, emptyList(), emptyList(), paidByPerson = true, changed = true).keepsPayer)
+        assertEquals(false, SplitForm.switched(BillType.INCOME, null, emptyList(), paidByPerson = true, changed = true).keepsPayer)
+        assertEquals(true, SplitForm.switched(BillType.TRANSFER, null, emptyList(), paidByPerson = true, changed = true).keepsPayer)
     }
 }

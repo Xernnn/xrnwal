@@ -6,10 +6,11 @@
 // is lib/allocation.js's. Pure: the edits (lib/doc.js, lib/edits/people.js) and the views use it.
 
 import { addProblems, EditProblem, rows } from './edits.js'
+import { centsText, sumCents } from './money.js'
 import { EXPENSE, INCOME, PERSON, TRANSFER } from './wallet.js'
 
 addProblems({
-  split: 'Place the rest of the amount',
+  split: 'The parts come to more than the bill',
   shares: 'The shares come to more than the bill',
   person: 'Please enter a name'
 })
@@ -35,6 +36,75 @@ export function mainCategory(parts) {
   let best = null
   for (const p of parts ?? []) if (best === null || p[1] > best[1]) best = p
   return best ? best[0] : null
+}
+
+// ---- a split as it is typed (data/BillSplit.kt; docs/cases/split-rest.json has the rules) ----
+
+const centsOf = text => sumCents(text) ?? 0
+
+/** With no rest the total is what the parts come to. */
+const summed = s => (s.rest !== null ? s : { ...s, total: centsText(s.parts.reduce((sum, p) => sum + centsOf(p.text), 0)) })
+
+/**
+ * A bill of [categoryId] and [text] as typed, about to be split: {total, parts: [{categoryId, text}],
+ * rest, chosen}. The rest part always holds the total less the others, so the parts add up by
+ * themselves; chosen is the part typed into, null the total. With no total yet there is no rest.
+ */
+export const startSplit = (categoryId, text) => (centsOf(text) > 0
+  ? { total: text, parts: [{ categoryId, text }], rest: 0, chosen: null }
+  : { total: '0', parts: [{ categoryId, text: '0' }], rest: null, chosen: 0 })
+
+/** A stored bill's [parts] ([[categoryId, cents]]), its largest the rest; null for a bill of one category. */
+export function storedSplit(parts) {
+  if (!parts?.length) return null
+  const largest = parts.reduce((best, p, i) => (p[1] > parts[best][1] ? i : best), 0)
+  return { total: centsText(parts.reduce((s, p) => s + p[1], 0)), parts: parts.map(([categoryId, cents]) => ({ categoryId, text: centsText(cents) })), rest: largest, chosen: null }
+}
+
+/** What each part holds, in cents; the rest's is below 0 while the others come to more than the bill. */
+export function splitCents(s) {
+  const typed = s.parts.map(p => centsOf(p.text))
+  if (s.rest === null) return typed
+  const others = typed.reduce((sum, c, i) => (i === s.rest ? sum : sum + c), 0)
+  return typed.map((c, i) => (i === s.rest ? centsOf(s.total) - others : c))
+}
+
+/** Whether it can be saved: no part below 0. */
+export const splitFits = s => splitCents(s).every(c => c >= 0)
+
+/** What the keypad adds to: the chosen part's text, or the total's. */
+export const splitTyping = s => (s.chosen === null ? s.total : s.chosen === s.rest ? centsText(Math.max(splitCents(s)[s.rest], 0)) : s.parts[s.chosen].text)
+
+export const choosePart = (s, at) => ({ ...s, chosen: at })
+
+/** The part of [categoryId] chosen, added at the end when there is none. */
+export function pickPart(s, categoryId) {
+  const at = s.parts.findIndex(p => p.categoryId === categoryId)
+  return at >= 0 ? choosePart(s, at) : { ...s, parts: [...s.parts, { categoryId, text: '0' }], chosen: s.parts.length }
+}
+
+/** The chosen part given to another category, as one of its subcategories is picked. */
+export const recategorise = (s, categoryId) => ({ ...s, parts: s.parts.map((p, i) => (i === s.chosen ? { ...p, categoryId } : p)) })
+
+/** [text] typed into what is chosen; typed into the rest, the next part becomes the rest. */
+export function typeSplit(s, text) {
+  if (s.chosen === null || (s.rest !== null && s.parts.length === 1)) return { ...s, total: text, rest: s.rest ?? 0 }
+  const parts = s.parts.map((p, i) => (i === s.chosen ? { ...p, text } : p))
+  return s.chosen === s.rest ? { ...s, parts, rest: (s.chosen + 1) % parts.length } : summed({ ...s, parts })
+}
+
+/** Part [at] gone, its amount back in the rest. */
+export function removePart(s, at) {
+  const moved = i => (i === null || i === at ? null : i > at ? i - 1 : i)
+  const parts = s.parts.filter((_, i) => i !== at)
+  return summed({ ...s, parts, rest: s.rest === null ? null : moved(s.rest) ?? 0, chosen: s.rest === null && parts.length === 1 ? 0 : moved(s.chosen) })
+}
+
+/** What of a split bill is in [categories] (a Set), in its currency; null when none, or all of it, is. */
+export function partIn(w, bill, categories) {
+  const parts = bill.type === TRANSFER ? [] : w.partsOf(bill.id)
+  const inside = parts.filter(([id]) => categories.has(id))
+  return parts.length < 2 || !inside.length || inside.length === parts.length ? null : inside.reduce((s, [, c]) => s + c, 0)
 }
 
 /**

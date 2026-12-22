@@ -84,6 +84,25 @@ class SplitFiguresTest {
     }
 
     @Test
+    fun aListOfOneCategoryShowsThePartInIt() {
+        assertEquals(3_480L, s.partIn(supermarket, setOf(12)))
+        assertEquals(4_000L, s.partIn(shop, setOf(10, 11)))
+        // All of it, or a bill that isn't split, is the whole bill.
+        assertNull(s.partIn(supermarket, setOf(10, 12)))
+        assertNull(s.partIn(coffee, setOf(10)))
+        assertNull(s.partIn(supermarket, emptySet()))
+        // Its days add up as Reports ranks it: 34.80 and your 13.33 of 20.00.
+        assertEquals(4_813L, s.totals(listOf(supermarket, shop), setOf(12)).expense)
+    }
+
+    @Test
+    fun aSplitBillIsNamedByItsLargestParts() {
+        assertEquals("Food + Household", s.billTitle(supermarket))
+        assertEquals("Food", s.billTitle(coffee))
+        assertEquals("Food + 2", s.copy(billParts = s.billParts + BillPart(2, 11, 100)).billTitle(supermarket))
+    }
+
+    @Test
     fun theGroceriesShareComesOutOfEachPartInProportion() {
         // Own 40.00 of 60.00: Groceries 26.666…, Household 13.333…; the cent left goes to the larger remainder.
         assertEquals(listOf<Pair<Long?, Long>>(11L to 2_667L, 12L to 1_333L), s.allocations.byCategory(shop))

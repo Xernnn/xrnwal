@@ -211,10 +211,14 @@
   .entry-surface { gap: 10px; padding: 12px; }
 }
 
-@media (max-width: 640px) {
+/* The tabs on a line of their own, before a saved bill's buttons reach them. */
+@media (max-width: 760px) {
   .editor .editor-head { grid-template-columns: auto minmax(0, 1fr); padding: 8px; }
   .editor .tabs { grid-column: 1 / -1; grid-row: 2; order: 0; width: 100%; }
   .editor .tab { flex: 1; }
+}
+
+@media (max-width: 640px) {
   .editor .editor-body { padding: 0 10px 10px; }
   .bill-ledger-name { max-width: 90px; }
 }

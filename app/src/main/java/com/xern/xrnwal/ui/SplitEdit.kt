@@ -12,12 +12,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -32,8 +34,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -42,24 +44,28 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.xern.xrnwal.data.Account
-import com.xern.xrnwal.data.Category
-import com.xern.xrnwal.data.PartEntry
+import com.xern.xrnwal.data.BillSplit
 import com.xern.xrnwal.data.ShareEntry
 import com.xern.xrnwal.data.SplitForm
 import com.xern.xrnwal.data.newPerson
 import com.xern.xrnwal.domain.Calculator
+import com.xern.xrnwal.domain.Money
+import kotlin.math.abs
 import kotlinx.coroutines.launch
 
-// The bill page's Split and Share (docs/next.md part 3): each a page of its own over the bill page,
-// with the keypad below, which types into the part or share chosen, sums and all.
+// The bill page's Split and Share (docs/next.md part 3): a split's parts are a strip over the page's own
+// keypad, and Share is a page of its own over it, with a keypad that types into the share chosen.
 
 /** A page over the bill page, edge to edge as the account picker is ([AccountDialog]). */
 @Composable
@@ -78,7 +84,7 @@ internal fun OverPage(title: String, onBack: () -> Unit, content: @Composable Co
     }
 }
 
-/** The amount a part or share holds, as the keypad shows it; outlined in the accent while the keypad types into it. */
+/** The amount a share holds, as the keypad shows it; outlined in the accent while the keypad types into it. */
 @Composable
 private fun AmountCell(amount: String, chosen: Boolean, label: String, onClick: () -> Unit) {
     val format = prefs().moneyFormat
@@ -98,117 +104,66 @@ private fun AmountCell(amount: String, chosen: Boolean, label: String, onClick: 
 }
 
 /**
- * Split: the bill shared out over categories, each part a category and an amount in the bill's
- * [currency]. What is left of [amountCents] to place shows until it is 0. "Rest" gives the chosen part
- * what the others leave. [type] is the bill's, whose categories the parts take.
+ * A split bill's parts over the keypad (data/BillSplit.kt): a line each with its category and amount.
+ * A tap chooses the one the keypad types into, and the ✕ on the chosen line takes it off. "rest" marks
+ * the part that takes what the others leave, in red while they come to more than the bill; past three
+ * parts the others scroll under it, so it is always in sight.
  */
 @Composable
-internal fun SplitPage(type: Int, amountCents: Long, currency: String, parts: List<PartEntry>, onChange: (List<PartEntry>) -> Unit, onDone: () -> Unit) {
+internal fun SplitStrip(split: BillSplit, onChoose: (Int) -> Unit, onRemove: (Int) -> Unit) {
     val s = snap()
     val f = fmt()
-    val settings = prefs()
-    var chosen by remember { mutableIntStateOf(parts.lastIndex.coerceAtLeast(0)) }
-    var picking by remember { mutableStateOf<Int?>(null) }
-    val at = chosen.coerceIn(0, (parts.size - 1).coerceAtLeast(0))
-    val left = SplitForm.left(amountCents, parts)
-    fun change(index: Int, part: PartEntry) = onChange(parts.mapIndexed { i, p -> if (i == index) part else p })
+    val format = prefs().moneyFormat
+    val pinned = split.rest?.takeIf { split.parts.size > 3 }
+    val listed = split.parts.indices.filter { it != pinned }
+    val scroll = rememberScrollState()
+    val line = 42.dp
+    val lineSize = with(LocalDensity.current) { line.toPx() }
+    LaunchedEffect(split.chosen, split.parts.size) {
+        val at = listed.indexOf(split.chosen)
+        if (at >= 0) scroll.animateScrollTo(((at - 1) * lineSize).toInt().coerceAtLeast(0))
+    }
 
-    OverPage("Split", onDone) {
-        Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+    @Composable
+    fun Line(index: Int) {
+        val part = split.parts[index]
+        val on = index == split.chosen
+        val name = s.categoryLabel(part.categoryId)
+        val cents = split.cents[index]
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .height(line)
+                .clip(RoundedCornerShape(12.dp))
+                .background(if (on) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent)
+                .selectable(on, role = Role.RadioButton) { onChoose(index) }
+                .padding(start = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Panel {
-                ListRow("Amount", f.money(amountCents, currency), chevron = false)
-                if (left != 0L) {
-                    Divider()
-                    ListRow("Left", f.money(left, currency), chevron = false, valueColor = f.expenseColor)
-                }
-            }
-            Panel {
-                parts.forEachIndexed { index, part ->
-                    if (index > 0) Divider()
-                    val category = s.categoryById[part.categoryId]
-                    Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Row(
-                            Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).clickable { picking = index }.padding(4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Bubble(category?.icon ?: "⭐", 40.dp)
-                            if (category != null) {
-                                Text(category.name, Modifier.padding(start = 10.dp), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            } else {
-                                Muted("Category", Modifier.padding(start = 10.dp))
-                            }
-                        }
-                        AmountCell(part.amount, index == at, "Part ${index + 1} amount") { chosen = index }
-                        IconButton({
-                            onChange(parts.filterIndexed { i, _ -> i != index })
-                            if (chosen >= index && chosen > 0) chosen--
-                        }) { Icon(Icons.Filled.Close, "Remove part", Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
-                    }
-                }
-                if (parts.isNotEmpty()) Divider()
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .clickable {
-                            onChange(parts + PartEntry(null))
-                            chosen = parts.size
-                            picking = parts.size
-                        }
-                        .padding(horizontal = 18.dp, vertical = 16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(Icons.Filled.Add, null, tint = MaterialTheme.colorScheme.primary)
-                    Text("Add part", Modifier.padding(start = 10.dp), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodyLarge)
-                }
-            }
-        }
-        if (parts.isNotEmpty()) {
-            Surface(color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp)) {
-                Column(Modifier.navigationBarsPadding().padding(horizontal = 17.dp, vertical = 14.dp)) {
-                    Keypad(
-                        amount = parts[at].amount,
-                        decimal = settings.moneyFormat.decimalChar,
-                        dateLabel = "Rest",
-                        onAmount = { change(at, parts[at].copy(amount = it)) },
-                        onDate = { onChange(SplitForm.rest(amountCents, parts, at)) },
-                        onSave = onDone,
-                    )
+            Glyph(s.categoryById[part.categoryId]?.icon ?: "⭐", 24.dp)
+            Text(name, Modifier.padding(start = 12.dp).weight(1f), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (index == split.rest && split.parts.size > 1) Muted("rest", Modifier.padding(horizontal = 10.dp))
+            Text(
+                if (index == split.rest) {
+                    (if (cents < 0) "-" else "") + Calculator.display(Calculator.format(Money.fromCents(abs(cents))), format.groupChar, format.decimalChar)
+                } else {
+                    Calculator.display(part.amount, format.groupChar, format.decimalChar)
+                },
+                color = if (cents < 0) f.expenseColor else Color.Unspecified,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = if (on) FontWeight.Bold else null,
+                maxLines = 1,
+            )
+            Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+                if (on && split.parts.size > 1) {
+                    IconButton({ onRemove(index) }) { Icon(Icons.Filled.Close, "Remove $name", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
                 }
             }
         }
     }
-    picking?.let { index ->
-        CategoryPicker(type, parts.getOrNull(index)?.categoryId, onDismiss = { picking = null }) {
-            if (index in parts.indices) change(index, parts[index].copy(categoryId = it.id))
-            picking = null
-        }
-    }
-}
-
-/** A category for a part: the bill page's grid of top-level ones, then a subcategory where it has any. */
-@Composable
-private fun CategoryPicker(type: Int, selected: Long?, onDismiss: () -> Unit, onPick: (Category) -> Unit) {
-    val s = snap()
-    var parent by remember { mutableStateOf<Category?>(null) }
-    OverPage("Category", onDismiss) {
-        CategoryGrid(
-            categories = s.categories.filter { it.type == type && it.parentId == null && it.active },
-            selected = setOfNotNull(s.topCategory(selected)?.id),
-            showEdit = false,
-            onEdit = {},
-        ) { category ->
-            if (s.categories.any { it.parentId == category.id && it.active }) parent = category else onPick(category)
-        }
-    }
-    parent?.let { top ->
-        val options = listOf(top) + s.categories.filter { it.parentId == top.id && it.active }
-        OptionDialog(top.name, options, s.categoryById[selected], { it.name }, { parent = null }) {
-            parent = null
-            onPick(it)
-        }
+    Column(Modifier.fillMaxWidth().padding(top = 6.dp)) {
+        pinned?.let { Line(it) }
+        Column(Modifier.heightIn(max = line * if (pinned == null) 3f else 2.5f).verticalScroll(scroll)) { listed.forEach { Line(it) } }
     }
 }
 

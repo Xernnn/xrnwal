@@ -103,7 +103,6 @@ try {
     await page.type('86.40')
     await page.click('.split-chip')
     await page.click(`.category[data-category="${doc.categories.find(c => c.name === 'Household').id}"]`)
-    await page.click('.part-amount[data-focus="ed-part-1"]')
     await page.type('20')
     await settle()
     await both(`06-split-typing${tag}`)

@@ -1,0 +1,67 @@
+{
+  "rule": [
+    "A bill being split on the editor (data/BillSplit.kt, web/lib/splits.js): its total, its parts, which part is the rest, and which one the keypad types into (chosen; null is the total).",
+    "The rest part always holds the total less the others, so the parts add up; while they come to more it is below 0 and the bill can't be saved.",
+    "start [categoryId, text]: one part with all of it, the rest, the total chosen. With no amount yet there is no rest and the part is chosen: the total is then the sum of the parts.",
+    "stored [[categoryId, cents]...]: a saved bill's parts; the largest (the first of equals) is the rest, the total chosen.",
+    "pick id: the part of that category is chosen; there being none, a new one of 0 is added at the end and chosen.",
+    "type text: into what is chosen. Typed into the rest, it keeps what is typed and the next part in the row (the first after the last) becomes the rest; into the only part, it is the total. A total typed while there is no rest makes the first part the rest.",
+    "remove i: that part goes and the rest takes its amount; the rest itself going, the first one left becomes the rest. Whoever was chosen stays chosen; the one removed being chosen, the total is.",
+    "After each step: total in cents, parts as [categoryId, cents], rest and chosen by place, ok when it can be saved."
+  ],
+  "cases": [
+    { "name": "groceries and a cleaner", "steps": [
+      { "do": ["start", 1, "84.2"], "total": 8420, "parts": [[1, 8420]], "rest": 0, "chosen": null, "ok": true },
+      { "do": ["pick", 5], "total": 8420, "parts": [[1, 8420], [5, 0]], "rest": 0, "chosen": 1, "ok": true },
+      { "do": ["type", "2"], "total": 8420, "parts": [[1, 8220], [5, 200]], "rest": 0, "chosen": 1, "ok": true },
+      { "do": ["type", "22"], "total": 8420, "parts": [[1, 6220], [5, 2200]], "rest": 0, "chosen": 1, "ok": true },
+      { "do": ["type", "22+3.5"], "total": 8420, "parts": [[1, 5870], [5, 2550]], "rest": 0, "chosen": 1, "ok": true } ] },
+    { "name": "a category that has a part is chosen, not added", "steps": [
+      { "do": ["start", 1, "50"], "total": 5000, "parts": [[1, 5000]], "rest": 0, "chosen": null, "ok": true },
+      { "do": ["pick", 1], "total": 5000, "parts": [[1, 5000]], "rest": 0, "chosen": 0, "ok": true },
+      { "do": ["type", "60"], "total": 6000, "parts": [[1, 6000]], "rest": 0, "chosen": 0, "ok": true },
+      { "do": ["pick", 2], "total": 6000, "parts": [[1, 6000], [2, 0]], "rest": 0, "chosen": 1, "ok": true },
+      { "do": ["pick", 1], "total": 6000, "parts": [[1, 6000], [2, 0]], "rest": 0, "chosen": 0, "ok": true } ] },
+    { "name": "typing into the rest passes it on", "steps": [
+      { "do": ["start", 1, "100"], "total": 10000, "parts": [[1, 10000]], "rest": 0, "chosen": null, "ok": true },
+      { "do": ["pick", 2], "total": 10000, "parts": [[1, 10000], [2, 0]], "rest": 0, "chosen": 1, "ok": true },
+      { "do": ["type", "30"], "total": 10000, "parts": [[1, 7000], [2, 3000]], "rest": 0, "chosen": 1, "ok": true },
+      { "do": ["pick", 3], "total": 10000, "parts": [[1, 7000], [2, 3000], [3, 0]], "rest": 0, "chosen": 2, "ok": true },
+      { "do": ["choose", 0], "total": 10000, "parts": [[1, 7000], [2, 3000], [3, 0]], "rest": 0, "chosen": 0, "ok": true },
+      { "do": ["type", "60"], "total": 10000, "parts": [[1, 6000], [2, 4000], [3, 0]], "rest": 1, "chosen": 0, "ok": true },
+      { "do": ["choose", 1], "total": 10000, "parts": [[1, 6000], [2, 4000], [3, 0]], "rest": 1, "chosen": 1, "ok": true },
+      { "do": ["type", "10"], "total": 10000, "parts": [[1, 6000], [2, 1000], [3, 3000]], "rest": 2, "chosen": 1, "ok": true },
+      { "do": ["choose", 2], "total": 10000, "parts": [[1, 6000], [2, 1000], [3, 3000]], "rest": 2, "chosen": 2, "ok": true },
+      { "do": ["type", "5"], "total": 10000, "parts": [[1, 8500], [2, 1000], [3, 500]], "rest": 0, "chosen": 2, "ok": true } ] },
+    { "name": "the total changed, the rest follows", "steps": [
+      { "do": ["stored", [[1, 2000], [2, 5000], [3, 1000]]], "total": 8000, "parts": [[1, 2000], [2, 5000], [3, 1000]], "rest": 1, "chosen": null, "ok": true },
+      { "do": ["type", "90"], "total": 9000, "parts": [[1, 2000], [2, 6000], [3, 1000]], "rest": 1, "chosen": null, "ok": true },
+      { "do": ["type", "25"], "total": 2500, "parts": [[1, 2000], [2, -500], [3, 1000]], "rest": 1, "chosen": null, "ok": false } ] },
+    { "name": "parts of more than the bill can't be saved", "steps": [
+      { "do": ["start", 1, "10"], "total": 1000, "parts": [[1, 1000]], "rest": 0, "chosen": null, "ok": true },
+      { "do": ["pick", 2], "total": 1000, "parts": [[1, 1000], [2, 0]], "rest": 0, "chosen": 1, "ok": true },
+      { "do": ["type", "12"], "total": 1000, "parts": [[1, -200], [2, 1200]], "rest": 0, "chosen": 1, "ok": false },
+      { "do": ["type", "1"], "total": 1000, "parts": [[1, 900], [2, 100]], "rest": 0, "chosen": 1, "ok": true } ] },
+    { "name": "split before any amount: the total is the sum", "steps": [
+      { "do": ["start", 1, "0"], "total": 0, "parts": [[1, 0]], "rest": null, "chosen": 0, "ok": true },
+      { "do": ["type", "12"], "total": 1200, "parts": [[1, 1200]], "rest": null, "chosen": 0, "ok": true },
+      { "do": ["pick", 2], "total": 1200, "parts": [[1, 1200], [2, 0]], "rest": null, "chosen": 1, "ok": true },
+      { "do": ["type", "8.5"], "total": 2050, "parts": [[1, 1200], [2, 850]], "rest": null, "chosen": 1, "ok": true },
+      { "do": ["choose", null], "total": 2050, "parts": [[1, 1200], [2, 850]], "rest": null, "chosen": null, "ok": true },
+      { "do": ["type", "30"], "total": 3000, "parts": [[1, 2150], [2, 850]], "rest": 0, "chosen": null, "ok": true } ] },
+    { "name": "a part removed goes back to the rest", "steps": [
+      { "do": ["stored", [[1, 5000], [2, 3000], [3, 2000]]], "total": 10000, "parts": [[1, 5000], [2, 3000], [3, 2000]], "rest": 0, "chosen": null, "ok": true },
+      { "do": ["choose", 2], "total": 10000, "parts": [[1, 5000], [2, 3000], [3, 2000]], "rest": 0, "chosen": 2, "ok": true },
+      { "do": ["remove", 1], "total": 10000, "parts": [[1, 8000], [3, 2000]], "rest": 0, "chosen": 1, "ok": true },
+      { "do": ["remove", 1], "total": 10000, "parts": [[1, 10000]], "rest": 0, "chosen": null, "ok": true } ] },
+    { "name": "the rest itself removed", "steps": [
+      { "do": ["stored", [[1, 5000], [2, 3000], [3, 2000]]], "total": 10000, "parts": [[1, 5000], [2, 3000], [3, 2000]], "rest": 0, "chosen": null, "ok": true },
+      { "do": ["remove", 0], "total": 10000, "parts": [[2, 8000], [3, 2000]], "rest": 0, "chosen": null, "ok": true } ] },
+    { "name": "with no total typed, a part removed takes its amount off the bill", "steps": [
+      { "do": ["start", 1, "0"], "total": 0, "parts": [[1, 0]], "rest": null, "chosen": 0, "ok": true },
+      { "do": ["type", "12"], "total": 1200, "parts": [[1, 1200]], "rest": null, "chosen": 0, "ok": true },
+      { "do": ["pick", 2], "total": 1200, "parts": [[1, 1200], [2, 0]], "rest": null, "chosen": 1, "ok": true },
+      { "do": ["type", "8"], "total": 2000, "parts": [[1, 1200], [2, 800]], "rest": null, "chosen": 1, "ok": true },
+      { "do": ["remove", 0], "total": 800, "parts": [[2, 800]], "rest": null, "chosen": 0, "ok": true } ] }
+  ]
+}

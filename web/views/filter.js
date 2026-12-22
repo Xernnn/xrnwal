@@ -9,13 +9,13 @@
 // ledgers), Reset goes back to it, and so do its ledgers when the picks do (docs/default-ledger.md).
 
 import { anyLayer, datePicker, emptyNote, pageHead, periodPicker, popover } from '../components.js'
-import { AMOUNT_PRESETS, applyQuery, BILL_TYPES, categoryChoices, emptyQuery, isEmptyQuery, presetLabel, presetOf, queryOfArgs, readAmount, toggled, typedAmount } from '../lib/filter.js'
+import { AMOUNT_PRESETS, applyQuery, BILL_TYPES, categoryChoices, chosenCategories, emptyQuery, isEmptyQuery, presetLabel, presetOf, queryOfArgs, readAmount, toggled, typedAmount } from '../lib/filter.js'
 import { byDay, fitClass, hasBills } from '../lib/home.js'
 import { dateText, monthOf, periodRange } from '../lib/periods.js'
 import { ledgersOf, sameIds } from '../lib/picks.js'
-import { argb, totals } from '../lib/wallet.js'
+import { argb } from '../lib/wallet.js'
 import { coverBubble } from '../parts.js'
-import { accountBubble, dayBlock } from '../rows.js'
+import { accountBubble, dayBlock, totalsIn } from '../rows.js'
 import { selectable } from '../select.js'
 import { onPicksBack, render, S, shownLedger, today, uiOf } from '../state.js'
 import { glyph, h, icon } from '../ui.js'
@@ -333,7 +333,7 @@ function openChoices(pill, build) {
 /** Records, Expenses and Income over what the query keeps (SummaryCell). */
 function summary(results) {
   const w = S.wallet
-  const t = totals(results)
+  const t = totalsIn(results, chosenCategories(w, ui().query))
   const cell = (label, value) => h('div', { class: 'stat' }, h('span', { class: 'stat-label', text: label }), h('div', { class: 'stat-value', text: value }))
   const figures = [String(results.length), w.money(t.expense), w.money(t.income)]
   return h('div', { class: `panel filter-summary stats-row${fitClass(figures)}` }, cell('Records', figures[0]), cell('Expenses', figures[1]), cell('Income', figures[2]))
@@ -341,7 +341,8 @@ function summary(results) {
 
 function resultList(results) {
   if (!results.length) return [emptyNote('No bills')]
-  return lazyBlocks([...byDay(results)].map(([day, bills]) => () => dayBlock(day, bills)), ui())
+  const categories = chosenCategories(S.wallet, ui().query)
+  return lazyBlocks([...byDay(results)].map(([day, bills]) => () => dayBlock(day, bills, { categories })), ui())
 }
 
 // ---- coming and going ---------------------------------------------------------------------------------

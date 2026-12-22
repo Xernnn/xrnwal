@@ -1,45 +1,35 @@
 /* Split bills and people (docs/next.md part 3): a split bill's circle, the editor's parts and Share,
    the people in the account picker, and the people's rows and page. */
 
-/* ---- a split bill's circle: its category, the next part's small over the corner ---- */
-.split-bubble { position: relative; display: inline-grid; flex: none; }
-.split-mark { position: absolute; right: -5px; bottom: -5px; display: inline-grid; }
-.split-mark .bubble { box-shadow: 0 0 0 2px var(--surface); font-size: 0.85em; }
+/* ---- a split bill's circle, shared by two icons, and its parts under its row ---- */
+.split-bubble { display: inline-flex; flex-direction: column; align-items: center; justify-content: center; flex: none; }
+.split-icons { display: flex; gap: 1px; }
+.split-more { font-size: 10.5px; line-height: 11px; color: var(--muted); }
+.row-parts { grid-column: 2 / -1; display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: -6px; color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.row-part { display: inline-flex; align-items: center; gap: 5px; }
 
-/* ---- the editor's parts, over the grid ---- */
-.editor .parts { display: flex; flex-direction: column; gap: 6px; flex: none; margin: 0 0 12px; padding: 8px; border-radius: 18px; background: var(--surface); }
-.parts-list { display: flex; flex-direction: column; gap: 2px; }
-.part-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(96px, 150px) auto; align-items: center; gap: 8px; padding: 4px 4px 4px 6px; border-radius: 14px; transition: background 120ms; }
+/* ---- the editor's parts, under the amount ---- */
+.editor .parts { display: flex; flex-direction: column; flex: none; max-height: 126px; margin: -4px 0; overflow-y: auto; scrollbar-width: thin; }
+.part-row { display: flex; align-items: center; flex: none; height: 36px; border-radius: 12px; }
+.part-row:hover { background: var(--hover); }
+.part-row.pinned { position: sticky; top: 0; order: -1; z-index: 1; background: var(--surface); }
 .part-row.on { background: var(--variant); }
-.part-pick { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 2px; border: 0; border-radius: 999px; background: none; color: var(--text); text-align: left; font-weight: 600; }
-.part-row.on .part-pick .bubble { box-shadow: 0 0 0 2px var(--variant), 0 0 0 4px var(--accent); }
-.part-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.part-amount { height: 36px; padding: 6px 10px; text-align: right; font-weight: 650; font-variant-numeric: tabular-nums; }
-.part-row.on .part-amount { background: var(--sheet); }
+.part-pick { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; height: 100%; padding: 0 36px 0 10px; border: 0; border-radius: 12px; background: none; color: var(--text); text-align: left; }
+.part-row:has(.part-remove) .part-pick { padding-right: 4px; }
+.part-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.part-rest { color: var(--muted); font-size: 12.5px; }
+.part-amount { font-variant-numeric: tabular-nums; }
+.part-amount.expense { color: var(--expense); }
+.part-row.on .part-amount { font-weight: 700; }
 .part-remove { width: 32px; height: 32px; color: var(--muted); }
 .part-remove:hover { color: var(--text); }
-.parts-foot { display: flex; align-items: center; gap: 6px; min-height: 34px; padding: 0 2px 0 8px; }
-.parts-left { display: inline-flex; align-items: baseline; gap: 8px; font-weight: 650; font-variant-numeric: tabular-nums; }
-.parts-left[hidden] { display: none; }
-.parts-left.expense .parts-left-amount { color: var(--expense); }
-.parts-left.shake { animation: parts-shake 320ms ease-in-out; }
-@keyframes parts-shake { 25% { transform: translateX(-4px); } 75% { transform: translateX(4px); } }
-.parts-foot .text-button { display: inline-flex; align-items: center; gap: 4px; height: 32px; padding: 0 10px; }
-.parts-foot .chips-gap { flex: 1; }
+.editor .amount-pick { padding: 0; border: 0; background: none; color: var(--text); text-align: right; }
+.editor .amount-pick[aria-pressed=true] { box-shadow: inset 0 -2px 0 var(--accent); }
 /* Every part's tile is on; the chosen part's has the ring the arrows and pills follow. */
 .editor .category.on:not(.chosen) .bubble { box-shadow: 0 0 0 2.5px var(--sheet), 0 0 0 5px color-mix(in srgb, var(--accent) 45%, transparent); }
-.editor .category.chosen .category-name { color: var(--accent); font-weight: 650; }
-
-@media (max-width: 900px) {
-  .editor .parts { gap: 2px; margin-bottom: 8px; padding: 4px 6px; }
-  .part-row { padding: 2px 2px 2px 4px; }
-  .part-pick .bubble { width: 28px; height: 28px; }
-  .part-amount { height: 32px; }
-  .parts-foot { min-height: 30px; }
-}
+.editor .category.chosen .category-name { font-weight: 650; }
 
 /* ---- the chips ---- */
-.editor .split-chip .chip-text { font-weight: 650; }
 .editor .share-chip { flex: 0 1 auto; min-width: 40px; max-width: 180px; overflow: hidden; }
 
 /* ---- Share ---- */

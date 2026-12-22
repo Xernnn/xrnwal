@@ -47,6 +47,14 @@ export function matchesQuery(w, bill, terms) {
   return terms.some(t => hay.some(h => h.includes(t)))
 }
 
+/** The categories [q] is of, with their subcategories. */
+export function chosenCategories(w, q) {
+  const chosen = new Set(q.categories)
+  const cats = new Set(chosen)
+  for (const c of w.categories) if (c.parentId !== null && chosen.has(c.parentId)) cats.add(c.id)
+  return cats
+}
+
 /**
  * The bills [q] keeps, newest first (BillQuery.apply): every bill of every ledger in use, future ones
  * too, or of the ledgers chosen, archived or not (docs/archived.md). A category takes its subcategories with it; an account matches either side of a transfer; tags
@@ -55,9 +63,7 @@ export function matchesQuery(w, bill, terms) {
  */
 export function applyQuery(w, q) {
   const terms = searchTerms(q.text)
-  const chosen = new Set(q.categories)
-  const cats = new Set(chosen)
-  for (const c of w.categories) if (c.parentId !== null && chosen.has(c.parentId)) cats.add(c.id)
+  const cats = chosenCategories(w, q)
   const types = new Set(q.types)
   const ledgers = new Set(q.ledgers)
   const accounts = new Set(q.accounts)

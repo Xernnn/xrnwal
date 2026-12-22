@@ -11,26 +11,13 @@ data class ShareEntry(val personId: Long, val amount: String = "0")
 
 /**
  * The bill page's Split and Share (docs/next.md part 3), worked out apart from the page so saving can
- * be checked: what is left to place, what is stored, and why a bill can't be saved yet.
+ * be checked: what is stored, and why a bill can't be saved yet. [BillSplit] is the split as it is typed.
  */
 object SplitForm {
+    const val TOO_MUCH = "The parts come to more than the bill"
+
     /** A part's or share's amount in cents: a sum typed on the keypad counts as its answer, nothing as 0. */
     fun cents(text: String): Long = Calculator.cents(text) ?: 0
-
-    /** What of [amountCents] the [parts] don't place yet; the bill saves only once it is 0. */
-    fun left(amountCents: Long, parts: List<PartEntry>): Long = amountCents - parts.sumOf { cents(it.amount) }
-
-    /** The parts Split starts with: the bill's [categoryId] holding all of [amount], or the bill's own. */
-    fun start(categoryId: Long?, amount: String, stored: List<BillPart>): List<PartEntry> =
-        if (stored.isNotEmpty()) stored.map { PartEntry(it.categoryId, Calculator.format(Money.fromCents(it.amountCents))) }
-        else listOf(PartEntry(categoryId, amount))
-
-    /** [parts] with part [index] given what is left of [amountCents] besides the others. */
-    fun rest(amountCents: Long, parts: List<PartEntry>, index: Int): List<PartEntry> {
-        val others = parts.filterIndexed { i, _ -> i != index }.sumOf { cents(it.amount) }
-        val left = (amountCents - others).coerceAtLeast(0)
-        return parts.mapIndexed { i, p -> if (i == index) p.copy(amount = Calculator.format(Money.fromCents(left))) else p }
-    }
 
     /** What saving writes: the bill's category and its parts, or why it can't be saved yet. */
     sealed interface Split {
@@ -49,9 +36,9 @@ object SplitForm {
     fun split(type: Int, amountCents: Long, categoryId: Long?, entries: List<PartEntry>): Split {
         if (type == BillType.TRANSFER || entries.isEmpty()) return Split.Saved(categoryId, emptyList())
         val placed = entries.map { it.categoryId to cents(it.amount) }.filter { it.second != 0L }
-        if (placed.any { it.second < 0 }) return Split.Problem("A part can't be below 0")
+        if (placed.any { it.second < 0 }) return Split.Problem(TOO_MUCH)
         if (placed.any { it.first == null }) return Split.Problem("Choose a category for each part")
-        if (placed.sumOf { it.second } != amountCents) return Split.Problem("Place the rest of the amount")
+        if (placed.sumOf { it.second } != amountCents) return Split.Problem(TOO_MUCH)
         val merged = LinkedHashMap<Long, Long>()
         for ((id, cents) in placed) merged[id!!] = (merged[id] ?: 0) + cents
         if (merged.size <= 1) return Split.Saved(merged.keys.firstOrNull() ?: categoryId, emptyList())
@@ -98,17 +85,17 @@ object SplitForm {
         shares.map { ShareEntry(it.accountId, Calculator.format(Money.fromCents(it.amountCents))) }
 
     /** What the editor keeps when its type changes to [type]: [Switched]. */
-    data class Switched(val parts: List<PartEntry>, val shares: List<ShareEntry>, val keepsPayer: Boolean)
+    data class Switched(val split: BillSplit?, val shares: List<ShareEntry>, val keepsPayer: Boolean)
 
     /**
      * Turning to another type ends a split, whose parts are categories of the old type; only an expense
      * keeps shares; and a person who paid stays only on an expense or a transfer, so income paid by a
      * person goes back to your usual account. As the laptop page does.
      */
-    fun switched(type: Int, parts: List<PartEntry>, shares: List<ShareEntry>, paidByPerson: Boolean, changed: Boolean): Switched =
+    fun switched(type: Int, split: BillSplit?, shares: List<ShareEntry>, paidByPerson: Boolean, changed: Boolean): Switched =
         if (!changed) {
-            Switched(parts, shares, true)
+            Switched(split, shares, true)
         } else {
-            Switched(emptyList(), if (type == BillType.EXPENSE) shares else emptyList(), !(paidByPerson && type == BillType.INCOME))
+            Switched(null, if (type == BillType.EXPENSE) shares else emptyList(), !(paidByPerson && type == BillType.INCOME))
         }
 }
