@@ -16,7 +16,12 @@ let server
 before(async () => {
   server = await startServer()
 })
-after(() => server?.stop())
+// A test that fails leaves its page listening, which would keep this process alive for good.
+const pages = []
+after(async () => {
+  for (const p of pages) p.listener?.stop()
+  await server?.stop()
+})
 
 const until = async (check, what, ms = 5000) => {
   const end = Date.now() + ms
@@ -29,6 +34,7 @@ const until = async (check, what, ms = 5000) => {
 /** A page's copy and a listener keeping it up to date, as state.js does. */
 async function page({ wait = 25, api = makeApi({ base: server.base, auth: server.auth }), visible = () => true, delays } = {}) {
   const p = { copy: await api.state(), heard: [], rereads: 0, signedOut: 0 }
+  pages.push(p)
   p.listener = new Listener({
     api,
     wait,
