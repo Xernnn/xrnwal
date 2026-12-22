@@ -81,6 +81,8 @@ fun WelcomeScreen() {
                     if (index > 0) Divider()
                     StepRow(index + 1, step, step.done(s)) { step.open(nav) }
                 }
+                Divider()
+                ListRow("Guide") { nav.navigate("guide") }
             }
             SectionTitle("Already have records?")
             Panel {

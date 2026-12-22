@@ -135,7 +135,9 @@ fun RemindersScreen() {
     // Read again whenever the page comes back from a system page.
     var looked by remember { mutableIntStateOf(0) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { looked++ }
-    val issues = remember(looked, s.reminders) {
+    // The Guide's picture has made-up reminders, which nothing on this phone holds back.
+    val drawn = LocalFixedData.current != null
+    val issues = if (drawn) emptyList() else remember(looked, s.reminders) {
         RestartIssue.of(
             s.reminders.any { it.enabled },
             OemAutostart.enabled(context),

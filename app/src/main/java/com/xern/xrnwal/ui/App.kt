@@ -205,6 +205,8 @@ fun WalletRoot(activity: MainActivity) {
 private fun NavGraphBuilder.routes() {
     composable(START) { MainShell() }
     composable("welcome") { WelcomeScreen() }
+    composable("guide") { GuideScreen() }
+    composable("guide/{chapter}") { GuideChapterScreen(it.arguments?.getString("chapter").orEmpty()) }
     composable(
         "edit?id={id}&date={date}&type={type}&template={template}&draft={draft}&cents={cents}&code={code}&settle={settle}",
         listOf(

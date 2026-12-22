@@ -30,6 +30,7 @@ from xml.etree import ElementTree
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SOURCES = os.path.join(REPO, "app", "src", "main", "java")
+GUIDE = os.path.join(REPO, "app", "src", "main", "assets", "guide.json")
 DRAWABLES = os.path.join(REPO, "app", "src", "main", "res", "drawable")
 KOTLIN = os.path.join(SOURCES, "com", "xern", "xrnwal", "ui", "FluentArt.kt")
 TREE_URL = "https://api.github.com/repos/microsoft/fluentui-emoji/git/trees/main?recursive=1"
@@ -50,6 +51,7 @@ FOLDERS = {
     "🔍": "Magnifying glass tilted left", "🔒": "Locked", "🔤": "Input latin letters", "🖼": "Framed picture",
     "🗓": "Spiral calendar", "🛒": "Shopping cart", "🦊": "Fox", "🧧": "Red envelope", "🛋": "Couch and lamp",
     "🌙": "Crescent moon", "⛄": "Snowman without snow", "👕": "T-shirt", "🗺": "World map",
+    "🩹": "Adhesive bandage", "📆": "Tear-off calendar", "⏳": "Hourglass not done", "📱": "Mobile phone",
     "😄": "Grinning face with smiling eyes",
 }
 
@@ -71,6 +73,9 @@ def subjects():
                         s = m.group(1).replace("️", "")
                         if s and all(ord(c) > 0x2000 for c in s) and any(unicodedata.category(c) == "So" for c in s):
                             found.add(s)
+    # The Guide's chapters and steps name theirs in its text.
+    with open(GUIDE, encoding="utf-8") as f:
+        found.update(m.group(1).replace("️", "") for m in re.finditer(r'"icon": "([^"]+)"', f.read()))
     return sorted(found)
 
 
