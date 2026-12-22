@@ -48,8 +48,8 @@ async function page({ wait = 25, api = makeApi({ base: server.base, auth: server
       p.copy = { ...p.copy, doc: applyChanges(p.copy.doc, answer.changes), version: String(answer.version), tag: answer.tag }
     },
     reread: async () => {
-      p.rereads++
       p.copy = await api.state()
+      p.rereads++ // once it is here: a test waiting on this looks at the copy next
     },
     signedOut: () => p.signedOut++
   })
