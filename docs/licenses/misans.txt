@@ -1,6 +1,9 @@
 The font files in app/src/main/res/font/misans_*.ttf are MiSans by Xiaomi, unmodified, and so is
 web/fonts/MiSansLatinVF.woff2, MiSans Latin VF, which the laptop page uses.
 
+The phone app's numbers are xrn_hand.ttf beside them, a font of its own drawn for the xrn apps: MiSans's
+licence allows no changed copy, so the two are never merged.
+
 MiSans by Xiaomi, used under the MiSans font licence (free for commercial use when the software
 notes that it uses MiSans). The font files are not covered by this repository's licence.
 https://hyperos.mi.com/font/en/

@@ -22,14 +22,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
-import androidx.core.content.res.ResourcesCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
 import com.xern.xrnwal.R
@@ -215,19 +213,19 @@ fun WalletTheme(settings: Settings, content: @Composable () -> Unit) {
  * Vietnamese.
  */
 val MiSans = FontFamily(
-    Font(R.font.misans_regular, FontWeight.Normal),
-    Font(R.font.misans_medium, FontWeight.Medium),
-    Font(R.font.misans_demibold, FontWeight.SemiBold),
-    Font(R.font.misans_semibold, FontWeight.Bold),
-    Font(R.font.misans_bold, FontWeight.ExtraBold),
-    Font(R.font.misans_heavy, FontWeight.Black),
+    xrnFont(R.font.misans_regular, FontWeight.Normal, 330),
+    xrnFont(R.font.misans_medium, FontWeight.Medium, 380),
+    xrnFont(R.font.misans_demibold, FontWeight.SemiBold, 450),
+    xrnFont(R.font.misans_semibold, FontWeight.Bold, 520),
+    xrnFont(R.font.misans_bold, FontWeight.ExtraBold, 630),
+    xrnFont(R.font.misans_heavy, FontWeight.Black, 700),
 )
 
 /** MiSans for text drawn straight onto a canvas, which the theme can't reach. */
 @Composable
 fun rememberCanvasTypeface(): android.graphics.Typeface? {
     val context = LocalContext.current
-    return remember { ResourcesCompat.getFont(context, R.font.misans_regular) }
+    return remember { xrnTypeface(context, R.font.misans_regular, 330) }
 }
 
 /**
