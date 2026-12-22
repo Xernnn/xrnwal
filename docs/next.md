@@ -169,8 +169,8 @@ A bill can be shared out over several categories: one supermarket bill that is f
 
 - `billParts` holds the parts, one per category; they add up to the bill. The bill's own `categoryId` is its largest
   part, so anything that knows only one category still sees a sensible one.
-- Editor: a Split button beside the category opens the parts, each a category and an amount, with
-  what is left to place shown until it is 0.
+- Editor: a Split button puts the parts over the keypad, on the bill's own page; one part always
+  takes the rest of the total (since 2.3.0; before that a page of its own with "left to place").
 - Every sum by category uses the parts: Reports, Budget, Home, the widgets, the laptop page, and in
   xrnhub Today (`daybook.py`), Review (`review.py`) and `/api/v1/money/transactions` (`api.py`),
   which then lists each part with its category.
