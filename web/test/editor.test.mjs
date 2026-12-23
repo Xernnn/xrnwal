@@ -253,6 +253,18 @@ test('notes are recommended from the category, newest first, each once, and narr
   assert.deepEqual(noteSuggestions(s, 1, 'o'), ['Coles', 'Woolworths'])
 })
 
+test('typing a note finds the ones it is in with or without their accents', () => {
+  const notes = ['Phở bò', 'Đi chợ', 'Pho mai', 'Coles']
+  const s = walletOf({ categories: [groceries], bills: notes.map((note, i) => ({ id: i + 1, categoryId: 1, note, atMillis: at(day, 20 - i, 0) })) })
+  assert.deepEqual(noteSuggestions(s, 1, 'pho'), ['Phở bò', 'Pho mai'])
+  assert.deepEqual(noteSuggestions(s, 1, 'PHỞ'), ['Phở bò', 'Pho mai'])
+  assert.deepEqual(noteSuggestions(s, 1, 'di cho'), ['Đi chợ'])
+  // Letters and their accents typed as separate characters, as some keyboards do.
+  assert.deepEqual(noteSuggestions(s, 1, 'cho\u031B\u0323'), ['Đi chợ'])
+  // One that differs only in its capitals or accents is still worth a click.
+  assert.deepEqual(noteSuggestions(s, 1, 'coles'), ['Coles'])
+})
+
 // ---- a transfer swapped (DomainTest) ----
 
 test("swapping a transfer's accounts takes its currency and fixed amount across", () => {

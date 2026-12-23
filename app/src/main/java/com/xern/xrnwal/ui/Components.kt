@@ -966,7 +966,7 @@ fun WalletField(
 @Composable
 fun ConfirmDialog(
     title: String,
-    message: String,
+    message: String = "",
     confirm: String = "Delete",
     danger: Boolean = true,
     dismiss: String = "Cancel",
@@ -977,7 +977,7 @@ fun ConfirmDialog(
     AlertDialog(
         onDismissRequest = onOutside ?: onDismiss,
         title = { Text(title) },
-        text = { Text(message) },
+        text = if (message.isEmpty()) null else ({ Text(message) }),
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         confirmButton = {
             TextButton(onClick = onConfirm) {

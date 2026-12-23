@@ -36,6 +36,7 @@ import android.graphics.Matrix
 import android.media.ExifInterface
 import android.net.Uri
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -109,10 +110,12 @@ import androidx.compose.ui.unit.sp
 import com.xern.xrnwal.data.Account
 import com.xern.xrnwal.data.Bill
 import com.xern.xrnwal.data.BillCsv
+import com.xern.xrnwal.data.BillPage
 import com.xern.xrnwal.data.BillTemplate
 import com.xern.xrnwal.data.DraftState
 import com.xern.xrnwal.data.billOf
 import com.xern.xrnwal.data.newBillLedger
+import com.xern.xrnwal.data.noteSuggestions
 import com.xern.xrnwal.data.fill
 import com.xern.xrnwal.data.baseEstimate
 import com.xern.xrnwal.data.knownRate
@@ -293,6 +296,10 @@ fun BillEditScreen(id: Long, date: Long, initialType: Int, template: Long = 0, d
     }
 
     var dialog by remember { mutableStateOf<String?>(null) }
+    // The page as it opened, or as a template tapped since filled it, and whether that was a new bill from
+    // nothing: what leaving goes by (BillPage.changedFrom).
+    var opening by remember { mutableStateOf<BillPage?>(null) }
+    var blank by remember { mutableStateOf(opened == null && filled == null) }
 
     /** The split as it now is, the bill's amount with it. Down to one part, the bill is that category's again. */
     fun splitTo(next: BillSplit) {
@@ -336,6 +343,8 @@ fun BillEditScreen(id: Long, date: Long, initialType: Int, template: Long = 0, d
         inBudget = page.inBudget
         tagIds = page.tagIds
         basis = null
+        opening = null
+        blank = false
         scope.launch { tabs.scrollToPage(page.type) }
     }
 
@@ -347,18 +356,27 @@ fun BillEditScreen(id: Long, date: Long, initialType: Int, template: Long = 0, d
         use(wanted)
     }
 
-    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) {
-            scope.launch { photo = withContext(Dispatchers.IO) { savePhoto(context, uri) } ?: photo }
+    // A photo still being shrunk is one attached.
+    var attaching by remember { mutableStateOf(false) }
+    fun attach(read: suspend () -> String?) {
+        attaching = true
+        scope.launch {
+            try {
+                photo = withContext(Dispatchers.IO) { read() } ?: photo
+            } finally {
+                attaching = false
+            }
         }
+    }
+
+    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) attach { savePhoto(context, uri) }
     }
     // A receipt at the till: the camera's picture goes through the same shrink as one from the gallery.
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { taken ->
-        scope.launch {
-            photo = withContext(Dispatchers.IO) {
-                val shot = cameraShot(context)
-                (if (taken && shot.length() > 0) savePhoto(context, Uri.fromFile(shot)) else null).also { shot.delete() }
-            } ?: photo
+        attach {
+            val shot = cameraShot(context)
+            (if (taken && shot.length() > 0) savePhoto(context, Uri.fromFile(shot)) else null).also { shot.delete() }
         }
     }
     fun takePhoto() {
@@ -405,6 +423,22 @@ fun BillEditScreen(id: Long, date: Long, initialType: Int, template: Long = 0, d
         recurringId = existing?.recurringId,
         taxId = if (type == BillType.TRANSFER) null else taxId,
     ).let { it.copy(toAmountCents = s.fixedAmount(it, before = basis)) }
+
+    val entered = BillPage.of(
+        draft(tab, 0), amount, tagIds, split, shares, paidByPerson,
+        rate = typedRate?.takeIf { it.currency == currency && it.rate != existing?.rate }?.rate,
+    )
+    // A template leaves the photo as it was, so one attached before it still counts.
+    val first = opening ?: entered.copy(bill = entered.bill.copy(photo = existing?.photo)).also { opening = it }
+    val unsaved = !saving && (attaching || entered.changedFrom(first, blank))
+    // Where to go once what was entered is let go; asked while it isn't null.
+    var leaving by remember { mutableStateOf<(() -> Unit)?>(null) }
+
+    /** Goes [to] another page, or back: first asking, when the bill holds something not saved. */
+    fun leave(to: () -> Unit = { nav.leavePage() }) {
+        if (unsaved) leaving = to else to()
+    }
+    BackHandler(enabled = unsaved) { leave() }
 
     fun save() {
         if (saving) return
@@ -474,7 +508,7 @@ fun BillEditScreen(id: Long, date: Long, initialType: Int, template: Long = 0, d
             .imePadding(),
     ) {
         Row(Modifier.fillMaxWidth().height(60.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton({ nav.leavePage() }) { Icon(Icons.Filled.Close, "Close") }
+            IconButton({ leave() }) { Icon(Icons.Filled.Close, "Close") }
             Spacer(Modifier.weight(1f))
             // A bill opens straight into this page, so what its details page offered is here: the
             // stored bill again for today, or gone, each with Undo on the page underneath.
@@ -514,7 +548,7 @@ fun BillEditScreen(id: Long, date: Long, initialType: Int, template: Long = 0, d
         }
         UnderlineTabs(listOf("Expenses", "Income", "Transfer"), tab, onSelect = { scope.launch { tabs.animateScrollToPage(it) } })
         if (existing == null && split == null && s.templates.isNotEmpty()) {
-            TemplateRow(s.templates, onUse = ::use, onEdit = { sheet = it }, onArrange = { nav.navigate("templates") }, onDelete = { deleting = it })
+            TemplateRow(s.templates, onUse = ::use, onEdit = { sheet = it }, onArrange = { leave { nav.navigate("templates") } }, onDelete = { deleting = it })
         }
         HorizontalPager(tabs, Modifier.weight(1f).fillMaxWidth(), verticalAlignment = Alignment.Top) { page ->
             if (page == BillType.TRANSFER) {
@@ -547,7 +581,7 @@ fun BillEditScreen(id: Long, date: Long, initialType: Int, template: Long = 0, d
                     categories = s.categories.filter { it.type == page && it.parentId == null && it.active },
                     selected = ringed,
                     showEdit = page == BillType.INCOME,
-                    onEdit = { nav.navigate("categories") },
+                    onEdit = { leave { nav.navigate("categories") } },
                 ) { category ->
                     val subs = s.categories.any { it.parentId == category.id && it.active }
                     val now = split
@@ -661,15 +695,13 @@ fun BillEditScreen(id: Long, date: Long, initialType: Int, template: Long = 0, d
             }
         }
         if (settings.noteSuggestions && tab != BillType.TRANSFER) {
-            val notes = s.billsInUse.asSequence()
-                .filter { it.categoryId == categoryId && it.note.isNotEmpty() }
-                .map { it.note }.distinct().take(6).toList()
+            val notes = remember(s, categoryId, note) { s.noteSuggestions(categoryId, note) }
             if (notes.isNotEmpty()) {
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    notes.take(3).forEach { Pill(it, false, Modifier.weight(1f, fill = false)) { note = it } }
+                    notes.forEach { Pill(it, false, Modifier.weight(1f, fill = false)) { note = it } }
                 }
             }
         }
@@ -791,6 +823,16 @@ fun BillEditScreen(id: Long, date: Long, initialType: Int, template: Long = 0, d
 
     sheet?.let { shown -> TemplateSheet(shown, onDismiss = { sheet = null }) }
     deleting?.let { gone -> DeleteTemplateDialog(gone) { deleting = null } }
+    leaving?.let { go ->
+        ConfirmDialog(
+            if (existing != null) "Discard changes?" else "Discard this bill?",
+            confirm = "Discard",
+            onDismiss = { leaving = null },
+        ) {
+            leaving = null
+            go()
+        }
+    }
 
     when (dialog) {
         "source" -> OptionDialog("Photo", listOf("Camera", "Gallery"), null, { it }, { dialog = null }) {
@@ -813,7 +855,7 @@ fun BillEditScreen(id: Long, date: Long, initialType: Int, template: Long = 0, d
                 allowNone = target == "account",
                 onDismiss = { dialog = null },
                 selected = selectedId,
-                onCreate = { dialog = null; nav.navigate("account/edit") },
+                onCreate = { dialog = null; leave { nav.navigate("account/edit") } },
                 // People pay only as "Paid by" on an expense; a transfer with one is settling up.
                 people = when {
                     tab == BillType.EXPENSE -> s.people.filter { !it.archived || it.id == selectedId }
@@ -836,7 +878,7 @@ fun BillEditScreen(id: Long, date: Long, initialType: Int, template: Long = 0, d
             shares = shares.filter { SplitForm.cents(it.amount) != 0L }
             dialog = null
         }
-        "tags" -> TagDialog(s.tags, tagIds, onDismiss = { dialog = null }, onCreate = { dialog = null; nav.navigate("tags") }) {
+        "tags" -> TagDialog(s.tags, tagIds, onDismiss = { dialog = null }, onCreate = { dialog = null; leave { nav.navigate("tags") } }) {
             tagIds = it
             dialog = null
         }

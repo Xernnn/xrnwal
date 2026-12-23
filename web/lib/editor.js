@@ -5,6 +5,7 @@
 // photo's size and name (ui/BillEdit.kt's savePhoto, data/Repository.kt's PhotoFiles). Nothing here
 // touches the page, so the tests run it as it is.
 
+import { foldText } from './analysis.js'
 import { centsText, convert, scaled, sumCents, wholeUnits } from './money.js'
 import { TAG_COLORS } from './seed.js'
 import { billDay, billMinutes, TRANSFER } from './wallet.js'
@@ -217,15 +218,17 @@ export function fittingSize(largest, smallest, fits) {
 
 /**
  * The notes offered under the chips with Enable note recommendations on (BillEdit.kt): those of the
- * bills in [categoryId] of the ledgers in use, newest first, each once, three of them. Typing narrows them on this page:
- * then any of the category's notes holding what is typed, but not the very note typed.
+ * bills in [categoryId] of the ledgers in use, newest first, each once, three of them. Typing narrows them, as on the
+ * phone (data/NoteSuggestions.kt): then any of the category's notes holding what is typed, in any case and with or
+ * without accents, but not the very note typed.
  */
 export function noteSuggestions(w, categoryId, typed = '', count = 3) {
   const notes = []
   for (const b of w.billsInUse) if (b.categoryId === categoryId && b.note !== '' && !notes.includes(b.note)) notes.push(b.note)
-  const words = String(typed).trim().toLowerCase()
-  if (!words) return notes.slice(0, count)
-  return notes.filter(n => n.toLowerCase().includes(words) && n.trim() !== String(typed).trim()).slice(0, count)
+  const own = String(typed).normalize('NFC').trim()
+  if (!own) return notes.slice(0, count)
+  const words = foldText(own)
+  return notes.filter(n => foldText(n).includes(words) && n.normalize('NFC').trim() !== own).slice(0, count)
 }
 
 // ---- a transfer swapped (Snapshot.swapped) ----------------------------------------------------

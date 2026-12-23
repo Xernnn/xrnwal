@@ -60,20 +60,20 @@ export function rowKinds(w, extras) {
 
 // ---- shops ------------------------------------------------------------------------------------------
 
+/** [text] in plain lower-case letters, accents and đ folded away: "Số dư" as "so du" (domain/Notices.kt's NoticeReader.fold). */
+export const foldText = text => [...String(text ?? '').normalize('NFC')].map(c => {
+  if (c === 'đ' || c === 'Đ') return 'd'
+  if (c.codePointAt(0) < 0x80) return c.toLowerCase()
+  if (/\p{L}/u.test(c)) return c.normalize('NFD')[0].toLowerCase()
+  return c
+}).join('')
+
 /**
  * The same shop however it is written: lower case, letters and digits only, accents and đ folded
  * away (domain/Notices.kt's Shops.key and NoticeReader.fold; the bank notices' tidying is not needed
  * for a note, which the phone writes as the shop's own name).
  */
-export function shopKey(text) {
-  const folded = [...String(text ?? '').normalize('NFC')].map(c => {
-    if (c === 'đ' || c === 'Đ') return 'd'
-    if (c.codePointAt(0) < 0x80) return c.toLowerCase()
-    if (/\p{L}/u.test(c)) return c.normalize('NFD')[0].toLowerCase()
-    return c
-  }).join('')
-  return [...folded].filter(c => /[\p{L}\p{N}]/u.test(c)).join('')
-}
+export const shopKey = text => [...foldText(text)].filter(c => /[\p{L}\p{N}]/u.test(c)).join('')
 
 /** A bill's shop row: the shop its note names, else the note itself, else none. */
 function shopRow(note, shopsByKey) {

@@ -64,6 +64,10 @@ twice.
 
 - Close, Save as template, ledger picker. Editing a bill, also Add again today and Delete (each with
   Undo on the page underneath). Tabs: Expenses, Income, Transfer.
+- Leaving with something entered (Close, Back, or a page opened from this one) asks first: "Discard
+  this bill?", or "Discard changes?" for one already saved. A new bill counts what was typed or
+  attached; one opened filled in (from a template, a bank's notice, Settle, or a saved one) any change
+  to it. Saving, deleting and Not a bill don't ask, and a notice left this way stays waiting.
 - Templates (the reference's Bookmarks): Save as template keeps what the page holds but its date,
   photo, ledger and split (type, category, account or both accounts and the fee, amount, currency,
   note, tags, the budget switch). A sheet asks its name (starting as the note, else the category, else
