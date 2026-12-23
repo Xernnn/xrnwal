@@ -114,6 +114,10 @@ twice.
   width, down to 12 sp.
 - Keypad: digits, decimal, backspace, + - x /, date button ("Today"), save. While a sum is pending
   the save key shows =, which evaluates.
+- Save and next (our addition): hold the save key on a new bill to save it and stay, on an empty page
+  with its date and time, ledger, account and currency, on the same tab, for a receipt entered as a
+  bill per category. The page closes with ✓ or ✕ as ever. Not for a stored bill, a bank's notice or
+  Settle; while a sum is pending a hold evaluates it, as a tap does. The laptop page has Ctrl+Enter.
 - Date and time picker: the month, with the time on hour and minute wheels below it in the same
   card (as the reference), 24-hour or with AM/PM as the phone is set. Each step ticks. Future dates
   are selectable only through recurring items. The minutes step by quarters (00, 15, 30, 45; our
@@ -415,6 +419,7 @@ Every gesture also has a visible way to do the same thing.
 - Hold a bill: Edit, Add again today, Delete. A swipe is never a delete, because it would catch people
   turning pages. Deleting a bill offers Undo for a few seconds, not a confirmation.
 - Hold a savings deposit, or tap it: Delete, with Undo.
+- Hold the save key on a new bill: save, then the next bill. Without it, + and the last time beside Tags.
 - Hold backspace on the keypad: clear the amount.
 
 ### Widgets

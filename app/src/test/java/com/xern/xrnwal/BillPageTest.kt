@@ -4,8 +4,14 @@ import com.xern.xrnwal.data.Bill
 import com.xern.xrnwal.data.BillPage
 import com.xern.xrnwal.data.BillSplit
 import com.xern.xrnwal.data.BillType
+import com.xern.xrnwal.data.LastEntry
+import com.xern.xrnwal.data.NextBill
 import com.xern.xrnwal.data.ShareEntry
+import com.xern.xrnwal.data.sameTimeFor
+import java.time.LocalDateTime
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -88,5 +94,32 @@ class BillPageTest {
         assertFalse(page(new, "30", split = split.choose(0)).changedFrom(page(new, "30", split = split), blank = false))
         // A person paid it: nobody owes a share, and none is saved.
         assertFalse(page(new, shares = listOf(ShareEntry(101, "5")), paidByPerson = true).changedFrom(opened, blank = true))
+    }
+
+    // Save and next: a receipt entered as a bill per category.
+
+    private val noon = LocalDateTime.of(2026, 3, 14, 12, 41, 7)
+
+    @Test
+    fun theNextBillStartsOnWhatTheSavedOneSharesWithIt() {
+        val groceries = coffee.copy(ledgerId = 3, accountId = 9, currency = "USD", amountCents = 8_420, photo = "photos/a.jpg")
+        assertEquals(NextBill(1, BillType.EXPENSE, 3, 9, "USD", noon), NextBill.after(groceries, noon, before = null))
+        // Bound to no account, it stays so.
+        assertEquals(null, NextBill.after(groceries.copy(accountId = null), noon, before = null).accountId)
+    }
+
+    @Test
+    fun twoAlikeInARowAreStillTwoPages() {
+        val first = NextBill.after(coffee, noon, before = null)
+        val second = NextBill.after(coffee, noon, before = first)
+        assertNotEquals("the page would keep the first one's amount", first, second)
+        assertEquals(first.copy(round = 2), second)
+    }
+
+    /** The next page has the last bill's time already, so it isn't offered beside Tags as well. */
+    @Test
+    fun theNextBillIsNotOfferedTheTimeItHas() {
+        val next = NextBill.after(coffee, noon, before = null)
+        assertEquals(null, LastEntry(noon, 1_000).sameTimeFor(next.at, 2_000))
     }
 }

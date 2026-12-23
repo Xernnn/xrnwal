@@ -53,7 +53,7 @@ with a job), and the widgets from the made-up month in `ui/WidgetPreviews.kt`, w
   currency shows what it comes to in the base as it is typed ("≈ A$97.71" under ₫1.700.000).
   The time's minutes turn by quarters, and the other bills of the day are one tap away ("12:41 ·
   Coles"), for a receipt entered as a bill per category; for a few minutes after a bill is saved,
-  the next one also offers its time beside Tags.
+  the next one also offers its time beside Tags. Holding ✓ saves and stays, for the receipt's next bill.
 - **Guide:** in Mine, illustrated chapters from the first bill to the deepest settings, each step with
   the page it tells of one tap away, and a searchable list of everything the app can do.
 - **Bank notices:** the notification CommBank, Westpac, Revolut, Vietcombank, Google Wallet or another

@@ -23,6 +23,7 @@
     ] },
     { "id": "adding", "level": "Every day", "icon": "🧮", "title": "Sums, notes, tags and photos", "steps": [
       { "title": "Add up as you type", "text": "Type 12.50 + 3 and the ✓ key turns into =. It works out the sum, then saves.", "pic": "sum", "try": { "phone": "add", "web": "add" } },
+      { "title": "Several bills from one receipt", "text": { "phone": "Hold ✓ to save and go straight to the next bill, with the same time and account.", "web": "Ctrl+Enter saves and opens the next bill, on the same day." }, "pic": "typed", "try": { "phone": "add", "web": "add" } },
       { "title": "Notes come back", "text": "Type a note and the ones you used before for that category are offered. Search finds bills by their notes.", "pic": "typed", "try": { "phone": "add", "web": "add" } },
       { "title": "Tags", "text": "A tag groups bills across categories, such as a trip or a move. A bill can have several.", "pic": "tags", "try": { "phone": "tags", "web": "tags" } },
       { "title": "Keep the receipt", "text": { "phone": "The camera beside the note attaches a photo. Tap it later to see it large.", "web": "The camera beside the note attaches a photo. You can also paste one or drop it on the page." }, "pic": "typed", "try": { "phone": "add", "web": "add" } }
