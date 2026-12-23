@@ -99,6 +99,7 @@ with a job), and the widgets from the made-up month in `ui/WidgetPreviews.kt`, w
   the Today ring red too. Both take
   the tile's olive, pale in light mode and deep in dark, have a + for a new bill, turn to the new
   day at midnight, and are drawn again at their new size when stretched.
+- **Control centre:** a New bill tile, which asks for the app's lock first when one is set.
 - **Lock:** a PIN of 4 to 8 digits, a pattern or biometrics. After five wrong tries it waits 30
   seconds, twice as long after each further miss. While a lock is set, widgets show dots instead of
   amounts and empty charts, and Recents keeps no picture of the app.

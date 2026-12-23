@@ -6,4 +6,5 @@
     <string name="widget_today_about">Today\'s spending against what the day may spend</string>
     <string name="widget_month_about">The month\'s spending against its budget, and the day it has reached</string>
     <string name="widget_add">Add a bill</string>
+    <string name="tile_new_bill">New bill</string>
 </resources>

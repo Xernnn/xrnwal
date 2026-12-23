@@ -422,6 +422,11 @@ Every gesture also has a visible way to do the same thing.
 - Hold the save key on a new bill: save, then the next bill. Without it, + and the last time beside Tags.
 - Hold backspace on the keypad: clear the amount.
 
+### New bill tile
+
+A tile for the control centre, "New bill", opening the add page as a widget's + does. A lock set on the
+app is asked for first, and a locked phone is unlocked before that. The tile shows nothing of the wallet.
+
 ### Widgets
 
 Two in the picker, each in the tile's olive: pale (Sage) while the phone is in light mode and deep

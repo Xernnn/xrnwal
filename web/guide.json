@@ -108,6 +108,7 @@
     ] },
     { "id": "widgets", "level": "Deep", "icon": "📱", "title": "Widgets and shortcuts", "only": "phone", "steps": [
       { "title": "On the home screen", "text": "Hold an empty spot of the phone's home screen, choose Widgets, then xrnwal. Today shows what today may still cost, Month how the budget is going.", "icon": "📱" },
+      { "title": "In the control centre", "text": "Pull the control centre down, choose Edit and add New bill. A tap on it opens the add page.", "icon": "➕" },
       { "title": "Hold the app's icon", "text": "Your first four templates are there. One tap opens the add page filled in.", "pic": "templatespage", "try": { "phone": "templates" } }
     ] },
     { "id": "lock", "level": "Deep", "icon": "🔒", "title": "Lock the app", "only": "phone", "steps": [
