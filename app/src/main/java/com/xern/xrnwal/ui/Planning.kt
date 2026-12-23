@@ -278,28 +278,47 @@ fun SavingsScreen() {
     }
 }
 
+/** A plan made, of the kind [typeName], or plan [id] changed. */
 @Composable
-fun SavingsEditScreen(typeName: String) {
-    val type = SavingsType.valueOf(typeName)
+fun SavingsEditScreen(typeName: String?, id: Long = 0) {
     val s = snap()
+    // Brought back by Android before the wallet has loaded, as the bill page.
+    if (s.ledgers.isEmpty()) return
+    val existing = remember { s.plans.firstOrNull { it.id == id } }
+    if (existing == null && typeName == null) {
+        Page("Savings Plan") { EmptyNote("This plan no longer exists") }
+        return
+    }
+    val type = existing?.planType ?: SavingsType.valueOf(typeName!!)
+    // Its deposits are counted in its currency and receive account: those stay once there is one.
+    val fixed = existing != null && s.deposits.any { it.planId == id }
     val settings = prefs()
     val f = fmt()
     val nav = LocalNav.current
     val repo = LocalRepo.current
     val context = LocalContext.current
-    var name by remember { mutableStateOf("") }
-    var icon by remember { mutableStateOf("🐷") }
-    var amount by remember { mutableStateOf("") }
-    var currency by remember { mutableStateOf(settings.baseCurrency) }
-    var start by remember { mutableStateOf(LocalDate.now()) }
-    var kind by remember { mutableStateOf(RepeatKind.WEEKLY) }
-    var repetitions by remember { mutableIntStateOf(52) }
-    var accountId by remember { mutableStateOf<Long?>(null) }
-    var fromAccountId by remember { mutableStateOf<Long?>(null) }
-    var note by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+    var name by remember { mutableStateOf(existing?.name.orEmpty()) }
+    var icon by remember { mutableStateOf(existing?.icon ?: "🐷") }
+    var amount by remember { mutableStateOf(existing?.let { Calculator.format(Money.fromCents(it.editorCents)) }.orEmpty()) }
+    var currency by remember { mutableStateOf(existing?.currency ?: settings.baseCurrency) }
+    var start by remember { mutableStateOf(existing?.start ?: LocalDate.now()) }
+    var kind by remember { mutableStateOf(existing?.rule?.kind ?: RepeatKind.WEEKLY) }
+    var repetitions by remember { mutableIntStateOf(existing?.repetitions ?: 52) }
+    var accountId by remember { mutableStateOf(existing?.accountId) }
+    var fromAccountId by remember { mutableStateOf(existing?.fromAccountId) }
+    var note by remember { mutableStateOf(existing?.note.orEmpty()) }
+    var saving by remember { mutableStateOf(false) }
+    // A sync may bring its first deposit while this is open.
+    if (fixed) {
+        s.plans.firstOrNull { it.id == id }?.let {
+            currency = it.currency
+            accountId = it.accountId
+        }
+    }
     var dialog by remember { mutableStateOf<String?>(null) }
     val cents = f.parse(amount.ifBlank { "0" }, currency) ?: 0
-    val rule = RepeatRule(
+    val rule = existing?.takeIf { it.rule.kind == kind && it.start == start }?.rule ?: RepeatRule(
         kind,
         when (kind) {
             RepeatKind.WEEKLY -> start.dayOfWeek.value
@@ -312,7 +331,7 @@ fun SavingsEditScreen(typeName: String) {
         else -> cents
     }
 
-    Page("${type.label} plan") {
+    Page(if (existing != null) "Edit plan" else "${type.label} plan") {
         ScrollBody {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.clickable { dialog = "icon" }) { Bubble(icon) }
@@ -320,7 +339,7 @@ fun SavingsEditScreen(typeName: String) {
             }
             AmountField(if (type == SavingsType.INCREMENT) "Starting amount" else "Target amount", amount) { amount = it }
             Panel {
-                ListRow("Currency", currency) { dialog = "currency" }
+                ListRow("Currency", currency, onClick = if (fixed) null else ({ dialog = "currency" }))
                 if (type != SavingsType.FLEXIBLE) {
                     Divider()
                     ListRow("Start date", Dates.iso(start)) { dialog = "start" }
@@ -338,12 +357,13 @@ fun SavingsEditScreen(typeName: String) {
                     }
                 }
                 Divider()
-                ListRow("Receive account", s.accountById[accountId]?.name?.trim() ?: "None") { dialog = "account" }
+                ListRow("Receive account", s.accountName(accountId) ?: "None", onClick = if (fixed) null else ({ dialog = "account" }))
                 Divider()
-                ListRow("Pay from", s.accountById[fromAccountId]?.name?.trim() ?: "None") { dialog = "from" }
+                ListRow("Pay from", s.accountName(fromAccountId) ?: "None") { dialog = "from" }
             }
             WalletField(note, { note = it }, Modifier.fillMaxWidth(), "Notes", singleLine = false)
             PrimaryButton("Save", Modifier.fillMaxWidth()) {
+                if (saving) return@PrimaryButton
                 if (name.isBlank() || cents <= 0) {
                     Toast.makeText(context, "Please enter a name and an amount", Toast.LENGTH_SHORT).show()
                     return@PrimaryButton
@@ -352,25 +372,30 @@ fun SavingsEditScreen(typeName: String) {
                     Toast.makeText(context, "Choose two different accounts", Toast.LENGTH_SHORT).show()
                     return@PrimaryButton
                 }
-                repo.save {
-                    put(
-                        SavingsPlan(
-                            type = type.name,
-                            name = name.trim(),
-                            icon = icon,
-                            targetCents = target,
-                            startCents = cents,
-                            currency = currency,
-                            startEpochDay = start.toEpochDay(),
-                            repeatKind = rule.kind.name,
-                            repeatValue = rule.value,
-                            repetitions = repetitions,
-                            accountId = accountId,
-                            note = note.trim(),
-                            fromAccountId = fromAccountId,
-                        ),
-                    )
+                val plan = SavingsPlan(
+                    type = type.name,
+                    name = name.trim(),
+                    icon = icon,
+                    targetCents = target,
+                    startCents = cents,
+                    currency = currency,
+                    startEpochDay = start.toEpochDay(),
+                    repeatKind = rule.kind.name,
+                    repeatValue = rule.value,
+                    repetitions = repetitions,
+                    accountId = accountId,
+                    note = note.trim(),
+                    fromAccountId = fromAccountId,
+                )
+                if (existing != null) {
+                    saving = true
+                    scope.launch {
+                        if (repo.editPlan(id, plan)) nav.leavePage() else Toast.makeText(context, "The plan has changed", Toast.LENGTH_SHORT).show()
+                        saving = false
+                    }
+                    return@PrimaryButton
                 }
+                repo.save { put(plan) }
                 nav.leavePage()
             }
         }
@@ -402,11 +427,11 @@ fun SavingsEditScreen(typeName: String) {
             repetitions = it.toIntOrNull()?.coerceIn(1, 520) ?: repetitions
             dialog = null
         }
-        "account" -> AccountDialog(s.accounts.filter { !it.archived }, allowNone = true, onDismiss = { dialog = null }) {
+        "account" -> AccountDialog(s.accounts.filter { !it.archived }, allowNone = true, selected = accountId, onDismiss = { dialog = null }) {
             accountId = it
             dialog = null
         }
-        "from" -> AccountDialog(s.accounts.filter { !it.archived }, allowNone = true, onDismiss = { dialog = null }) {
+        "from" -> AccountDialog(s.accounts.filter { !it.archived }, allowNone = true, selected = fromAccountId, onDismiss = { dialog = null }) {
             fromAccountId = it
             dialog = null
         }
@@ -458,7 +483,10 @@ fun SavingsDetailScreen(id: Long) {
 
     Page(
         plan.name,
-        actions = { IconButton({ confirm = true }) { Icon(Icons.Filled.Delete, "Delete plan", tint = Color(0xFFFF3B30)) } },
+        actions = {
+            IconButton({ nav.navigate("savings/edit/$id") }) { Icon(Icons.Filled.Edit, "Edit") }
+            IconButton({ confirm = true }) { Icon(Icons.Filled.Delete, "Delete plan", tint = Color(0xFFFF3B30)) }
+        },
     ) {
         ScrollBody {
             Panel {

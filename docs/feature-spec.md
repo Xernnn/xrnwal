@@ -273,6 +273,9 @@ alone.
   Weekly 52 from 10 gives 13780. Schedule screen lists each date and deposit.
 - Flexible: target only.
 - My Plans list.
+- The pencil on a plan's page changes it: name, icon, amount, dates, both accounts and notes, not its
+  kind. Once it has deposits its currency and receive account stay, as they are counted in them, and
+  each deposit keeps the account it came out of. The laptop page has the same rules (`plan.save`).
 
 ### Recurring Transactions
 

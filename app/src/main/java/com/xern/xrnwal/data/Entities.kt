@@ -323,6 +323,9 @@ data class SavingsPlan(
 ) {
     val planType: SavingsType get() = SavingsType.valueOf(type)
 
+    /** The amount its editor asks for: an Increment plan's first deposit, the others' target. */
+    val editorCents: Long get() = if (planType == SavingsType.INCREMENT) startCents else targetCents
+
     /** A deposit into an account has to come out of another, or it makes that money from nothing. */
     val needsPayingAccount: Boolean get() = accountId != null && fromAccountId == null
 

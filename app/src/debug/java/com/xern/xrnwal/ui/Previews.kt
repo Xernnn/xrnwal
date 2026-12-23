@@ -294,6 +294,20 @@ private val planSnapshot = sampleSnapshot.copy(
 @Composable
 fun SavingsPlanPreview() = Frame(snapshot = planSnapshot) { SavingsDetailScreen(1) }
 
+/** A plan with steps, one deposit past the first two. */
+@Preview(name = "Savings plan schedule", widthDp = 393, heightDp = 900)
+@Composable
+fun SavingsSchedulePreview() = Frame(snapshot = stepsSnapshot) { SavingsDetailScreen(1) }
+
+/** Changing a plan that has deposits: its currency and receive account stay. */
+@Preview(name = "Edit plan", widthDp = 393, heightDp = 900)
+@Composable
+fun SavingsEditPreview() = Frame(snapshot = stepsSnapshot) { SavingsEditScreen(null, 1) }
+
+private val stepsSnapshot = planSnapshot.copy(
+    plans = listOf(samplePlan.copy(type = SavingsType.FIXED.name, startCents = 300_000, repeatKind = "MONTHLY", repeatValue = 1, repetitions = 2)),
+)
+
 @Preview(name = "Paying account", widthDp = 393, heightDp = 700)
 @Composable
 fun PayingAccountPreview() = Frame(snapshot = planSnapshot) { AccountDetailScreen(EVERYDAY) }

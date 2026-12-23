@@ -7,6 +7,7 @@ import com.xern.xrnwal.data.Snapshot
 import com.xern.xrnwal.data.SyncRows
 import com.xern.xrnwal.data.SyncTables
 import com.xern.xrnwal.data.canRestore
+import com.xern.xrnwal.data.edited
 import com.xern.xrnwal.data.ofPlan
 import com.xern.xrnwal.domain.SavingsType
 import java.io.File
@@ -81,5 +82,49 @@ class SavingsPlansTest {
         assertEquals(listOf(Triple("deposits", "7", "-")), taken())
         put("deposits", second)
         assertEquals(listOf(Triple("deposits", "7", "*")), taken())
+    }
+
+    // The cases web/test/planning.test.mjs has for the laptop page's plan.save.
+
+    private val rent = plan.copy(type = SavingsType.INCREMENT.name, startCents = 1_000, targetCents = 1_378_000, repeatKind = "MONTHLY", repeatValue = 31, repetitions = 52)
+
+    @Test
+    fun aPlanChangedKeepsItsIdItsKindAndWhatItsDepositsAreCountedIn() {
+        val entered = SavingsPlan(name = "Laptop", icon = "💻", targetCents = 250_000, startCents = 250_000, currency = "USD", startEpochDay = 20_800, accountId = 3, fromAccountId = everyday, note = "New")
+        assertEquals(entered.copy(id = rent.id, type = rent.type, currency = "AUD", accountId = saver), rent.edited(entered, hasDeposits = true))
+        val free = rent.edited(entered, hasDeposits = false)!!
+        assertEquals("USD", free.currency)
+        assertEquals(3L, free.accountId)
+    }
+
+    @Test
+    fun aPlansTwoAccountsStayTwo() {
+        assertEquals(null, plan.edited(plan.copy(fromAccountId = saver), hasDeposits = true))
+        // Moved to another receive account on the page, but its deposits keep it where it was.
+        assertEquals(null, plan.edited(plan.copy(accountId = 3, fromAccountId = saver), hasDeposits = true))
+        assertEquals(plan.copy(accountId = null, fromAccountId = null), plan.edited(plan.copy(accountId = null, fromAccountId = null), hasDeposits = false))
+    }
+
+    @Test
+    fun aRepeatStaysAsItWasWhileItsStartAndPeriodDo() {
+        // On the 31st, begun on a 30th: the editor would work out the 30th.
+        assertEquals(31, rent.edited(rent.copy(name = "House", repeatValue = 30), hasDeposits = true)!!.repeatValue)
+        assertEquals(1, rent.edited(rent.copy(startEpochDay = rent.startEpochDay + 1, repeatValue = 1), hasDeposits = true)!!.repeatValue)
+        assertEquals(5, rent.edited(rent.copy(repeatKind = "WEEKLY", repeatValue = 5), hasDeposits = true)!!.repeatValue)
+    }
+
+    @Test
+    fun theEditorAsksForAnIncrementPlansFirstDepositAndTheOthersTarget() {
+        assertEquals(1_000L, rent.editorCents)
+        assertEquals(300_000L, plan.editorCents)
+    }
+
+    @Test
+    fun theSyncSendsOnlyWhatChangedInAPlanAndNoneOfItsDeposits() {
+        put("plans", plan)
+        put("deposits", first)
+        taken()
+        put("plans", plan.edited(plan.copy(id = 0, name = "Trip", targetCents = 400_000, startCents = 400_000), hasDeposits = true)!!)
+        assertEquals(listOf(Triple("plans", plan.id.toString(), ",name,startCents,targetCents")), taken().map { (t, k, f) -> Triple(t, k, "," + f.split(',').filter(String::isNotEmpty).sorted().joinToString(",")) })
     }
 }
