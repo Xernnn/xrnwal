@@ -113,6 +113,7 @@ import com.xern.xrnwal.data.BillTemplate
 import com.xern.xrnwal.data.DraftState
 import com.xern.xrnwal.data.billOf
 import com.xern.xrnwal.data.newBillLedger
+import com.xern.xrnwal.data.noteSuggestions
 import com.xern.xrnwal.data.fill
 import com.xern.xrnwal.data.baseEstimate
 import com.xern.xrnwal.data.knownRate
@@ -661,15 +662,13 @@ fun BillEditScreen(id: Long, date: Long, initialType: Int, template: Long = 0, d
             }
         }
         if (settings.noteSuggestions && tab != BillType.TRANSFER) {
-            val notes = s.billsInUse.asSequence()
-                .filter { it.categoryId == categoryId && it.note.isNotEmpty() }
-                .map { it.note }.distinct().take(6).toList()
+            val notes = remember(s, categoryId, note) { s.noteSuggestions(categoryId, note) }
             if (notes.isNotEmpty()) {
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    notes.take(3).forEach { Pill(it, false, Modifier.weight(1f, fill = false)) { note = it } }
+                    notes.forEach { Pill(it, false, Modifier.weight(1f, fill = false)) { note = it } }
                 }
             }
         }
