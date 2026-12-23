@@ -17,8 +17,8 @@ android {
         applicationId = "com.xern.xrnwal"
         minSdk = 26
         targetSdk = 37
-        versionCode = 36
-        versionName = "2.4.0"
+        versionCode = 37
+        versionName = "2.5.0"
     }
 
     buildTypes {
