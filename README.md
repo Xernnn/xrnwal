@@ -74,7 +74,8 @@ with a job), and the widgets from the made-up month in `ui/WidgetPreviews.kt`, w
   twelve months of income, expenses and net, of the five largest categories and of net assets;
   categories ranked as a pie and rows, each row opening its bills; and the ten largest bills.
 - **Accounts:** each balance in its own currency, converted for net assets, a line of net assets
-  at the end of each of the last twelve months, and amounts hidden when you'd rather not show them.
+  at the end of each of the last twelve months, and an eye that hides the amounts, here and on
+  Home, Calendar and Reports.
   On an account's page a transfer reads as money in or out of that account, in its currency, the
   fee on the paying side. Balance Correction (or editing Current balance) records the real
   balance as a correction in the account's history, and the balance counts from it; deleting it

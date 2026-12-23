@@ -152,7 +152,10 @@ internal fun filterRoute(categoryId: Long, start: LocalDate, end: LocalDate, typ
     "filter?category=$categoryId&start=${start.toEpochDay()}&end=${end.toEpochDay()}&type=$type"
 
 @Composable
-fun ReportsScreen() {
+fun ReportsScreen() = UnderTheEye { ReportsContent() }
+
+@Composable
+private fun ReportsContent() {
     val s = snap()
     val settings = prefs()
     val ui = LocalAppUi.current
@@ -433,6 +436,7 @@ private fun pointTitle(point: Stats.Point, monthly: Boolean): String =
  */
 @Composable
 private fun LineChart(points: List<Stats.Point>, averageCents: Long?, monthly: Boolean, fit: Boolean, modifier: Modifier = Modifier) {
+    val f = fmt()
     val font = rememberCanvasTypeface()
     val label = MaterialTheme.colorScheme.onSurfaceVariant
     val maxUnits = max((points.maxOfOrNull { it.cents } ?: 0L) / 100.0, 1.0)
@@ -453,7 +457,7 @@ private fun LineChart(points: List<Stats.Point>, averageCents: Long?, monthly: B
             (0..rows).forEach { row ->
                 val y = chart - chart * row / rows + 4.dp.toPx()
                 val value = step * row
-                val text = if (value >= 1000) "${(value / 1000).toBigDecimal().stripTrailingZeros().toPlainString()}k" else value.toLong().toString()
+                val text = if (f.hidden) "" else if (value >= 1000) "${(value / 1000).toBigDecimal().stripTrailingZeros().toPlainString()}k" else value.toLong().toString()
                 drawContext.canvas.nativeCanvas.drawText(text, size.width - 6.dp.toPx(), y + 4.dp.toPx(), paint)
             }
         }

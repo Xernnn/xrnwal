@@ -113,7 +113,7 @@
     ] },
     { "id": "lock", "level": "Deep", "icon": "🔒", "title": "Lock the app", "only": "phone", "steps": [
       { "title": "PIN, pattern or fingerprint", "text": "Set one under Password Protection. Set two, so you can still get in if you forget one.", "icon": "🔒", "try": { "phone": "password" } },
-      { "title": "Hide the amounts", "text": "The eye on Accounts covers the figures while someone is beside you. With a lock set, widgets show dots.", "pic": "hidden", "try": { "phone": "tab:2" } }
+      { "title": "Hide the amounts", "text": "The eye on Accounts covers the figures while someone is beside you, there and on Home, Calendar and Reports. With a lock set, widgets show dots.", "pic": "hidden", "try": { "phone": "tab:2" } }
     ] },
     { "id": "sync", "level": "Deep", "icon": "🔄", "title": "Sync and earlier copies", "steps": [
       { "title": "Phone and laptop", "text": "Both show the same wallet through your own server. A change on one is on the other in a second or two.", "icon": "🔄", "try": { "phone": "sync", "web": "sync" } },

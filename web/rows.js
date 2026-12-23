@@ -11,7 +11,7 @@ import { billOf as rowBill } from './lib/wallet.js'
 import { browserOffset, dayHeader, localDay, localMinutes, timeText } from './lib/periods.js'
 import { argb, billCount, billDay, billMinutes, byCategoryOf, EXPENSE, INCOME, PERSON, TRANSFER, totals } from './lib/wallet.js'
 import { isPicked, pick } from './select.js'
-import { arrows, openEditor, recorded, S, shownLedger, today, write } from './state.js'
+import { amounts, arrows, openEditor, recorded, S, shownLedger, today, write } from './state.js'
 import { bubble, glyph, h, icon, toast } from './ui.js'
 
 const LOGOS = [
@@ -43,7 +43,7 @@ export function totalsIn(bills, categories) {
 
 /** A day's totals, as its header shows them: ↑ $12 ↓ $40. */
 export function dayTotals(bills, categories = null) {
-  const w = S.wallet
+  const w = amounts()
   const t = totalsIn(bills, categories)
   const a = arrows(w.settings)
   return [
@@ -117,7 +117,7 @@ export function billLines(w, bill) {
 
 /** One bill. On [account]'s page a transfer reads as what it did to that account; in a list of [categories], a split bill as its part in them. */
 export function billRow(bill, { account = null, categories = null } = {}) {
-  const w = S.wallet
+  const w = amounts()
   const s = w.settings
   const parts = partsBySize(w, bill)
   let middle

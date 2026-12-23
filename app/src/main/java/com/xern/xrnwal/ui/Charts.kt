@@ -139,12 +139,12 @@ internal fun scaleTop(maximum: Long): Long {
 }
 
 /** The scale's two lines, at half and full, figures to their left; returns where the plot starts. */
-private fun DrawScope.scaleLines(top: Long, right: Float, y: (Long) -> Float, grid: Color, paint: Paint): Float {
+private fun DrawScope.scaleLines(f: Fmt, top: Long, right: Float, y: (Long) -> Float, grid: Color, paint: Paint): Float {
     val gutter = 26.dp.toPx()
     drawLine(grid, Offset(gutter, y(0)), Offset(right, y(0)), 1.dp.toPx())
     listOf(top / 2, top).forEach { level ->
         drawLine(grid, Offset(gutter, y(level)), Offset(right, y(level)), 1.dp.toPx())
-        text(compact(level), gutter - 5.dp.toPx(), y(level) + 4.dp.toPx(), paint)
+        text(f.onChart(level), gutter - 5.dp.toPx(), y(level) + 4.dp.toPx(), paint)
     }
     return gutter
 }
@@ -190,6 +190,7 @@ fun PaceCard(period: Period, bills: List<Bill>, rules: PeriodRules, today: Local
 
 @Composable
 private fun PaceChart(now: List<Long>, then: List<Long>, steps: Int, budget: Long?, at: Int, nowLabel: String, thenLabel: String, onPick: (Int) -> Unit) {
+    val f = fmt()
     val font = rememberCanvasTypeface()
     val accent = MaterialTheme.colorScheme.primary
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
@@ -217,7 +218,7 @@ private fun PaceChart(now: List<Long>, then: List<Long>, steps: Int, budget: Lon
         val bottom = size.height - 4.dp.toPx()
         val chartTop = 8.dp.toPx()
         fun y(cents: Long) = bottom - (bottom - chartTop) * (cents.toFloat() / top)
-        val left = scaleLines(top, width, ::y, grid, textPaint(muted, 10.sp.toPx(), font, Paint.Align.RIGHT))
+        val left = scaleLines(f, top, width, ::y, grid, textPaint(muted, 10.sp.toPx(), font, Paint.Align.RIGHT))
         fun x(step: Int) = left + (width - left) * step / (count - 1)
         val labels = mutableListOf<Pair<String, Float>>()
         if (budget != null) {
@@ -428,6 +429,7 @@ private fun StripHeat(
 /** The average per weekday as seven bars, the highest in full colour, each with its figure on top. */
 @Composable
 private fun WeekdayBars(weekdays: List<DayOfWeek>, averages: Map<DayOfWeek, Long>, letters: Boolean) {
+    val f = fmt()
     val font = rememberCanvasTypeface()
     val accent = MaterialTheme.colorScheme.primary
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
@@ -445,7 +447,7 @@ private fun WeekdayBars(weekdays: List<DayOfWeek>, averages: Map<DayOfWeek, Long
             val barWidth = min(width * 0.5f, 22.dp.toPx())
             val end = base - tallest * value / highest
             bar(if (value == highest) accent else accent.copy(alpha = 0.45f), centre - barWidth / 2, barWidth, base, min(end, base - 1.dp.toPx()))
-            text(compact(value), centre, end - 4.dp.toPx(), figure)
+            text(f.onChart(value), centre, end - 4.dp.toPx(), figure)
             if (letters) text(day.getDisplayName(TextStyle.NARROW, Locale.ENGLISH), centre, size.height - 3.dp.toPx(), letter)
         }
     }
@@ -553,6 +555,7 @@ fun MixCard(slices: List<Insights.Slice>, months: List<YearMonth>, focus: YearMo
 
 @Composable
 private fun MixChart(slices: List<Insights.Slice>, months: List<YearMonth>, chosen: Int, onPick: (Int) -> Unit) {
+    val f = fmt()
     val font = rememberCanvasTypeface()
     val ink = MaterialTheme.colorScheme.onSurface
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
@@ -578,7 +581,7 @@ private fun MixChart(slices: List<Insights.Slice>, months: List<YearMonth>, chos
         val chartTop = 8.dp.toPx()
         val bottom = size.height - 20.dp.toPx()
         fun height(cents: Long) = (bottom - chartTop) * cents.toFloat() / top
-        val gutter = scaleLines(top, size.width - right.toPx(), { bottom - height(it) }, grid, textPaint(muted, 10.sp.toPx(), font, Paint.Align.RIGHT))
+        val gutter = scaleLines(f, top, size.width - right.toPx(), { bottom - height(it) }, grid, textPaint(muted, 10.sp.toPx(), font, Paint.Align.RIGHT))
         val slot = (size.width - right.toPx() - gutter) / months.size
         val barWidth = min(slot * 0.6f, 18.dp.toPx())
         val gap = 2.dp.toPx()
@@ -666,6 +669,7 @@ fun NetWorthCard(points: List<com.xern.xrnwal.data.NetPoint>, today: LocalDate, 
 
 @Composable
 private fun NetWorthChart(values: List<Long>, labels: List<String>, at: Int, onPick: (Int) -> Unit) {
+    val f = fmt()
     val font = rememberCanvasTypeface()
     val accent = MaterialTheme.colorScheme.primary
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
@@ -698,7 +702,7 @@ private fun NetWorthChart(values: List<Long>, labels: List<String>, at: Int, onP
         var level = bottomValue
         while (level <= topValue) {
             drawLine(if (level == 0L) ink.copy(alpha = 0.35f) else grid, Offset(left, y(level)), Offset(right, y(level)), 1.dp.toPx())
-            text(compact(level), left - 5.dp.toPx(), y(level) + 4.dp.toPx(), figures)
+            text(f.onChart(level), left - 5.dp.toPx(), y(level) + 4.dp.toPx(), figures)
             level += step
         }
         val path = Path()

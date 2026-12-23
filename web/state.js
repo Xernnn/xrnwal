@@ -81,6 +81,25 @@ export const hidden = () => local('hideAmounts', false) === true
 /** [text], or **** while the eye hides amounts. */
 export const shown = text => (hidden() ? '****' : text)
 
+/** The pages the eye on Accounts covers too, with every amount on them: Home, Calendar and Reports, a category's page included. */
+const EYE_PAGES = new Set(['', 'calendar', 'reports'])
+
+/** Whether the page open is one the eye covers, and it hides amounts. */
+export const covered = () => hidden() && EYE_PAGES.has(location.hash.replace(/^#\/?/, '').split(/[/?]/)[0])
+
+let cover = { wallet: null, seen: null }
+
+/** The wallet as a page writes amounts with it: its own words for them, or **** on a page the eye covers. */
+export function amounts() {
+  const w = S.wallet
+  if (!w || !covered()) return w
+  if (cover.wallet !== w) {
+    const stars = () => '****'
+    cover = { wallet: w, seen: Object.assign(Object.create(w), { money: stars, signed: stars, plain: stars, signedPlain: stars }) }
+  }
+  return cover.seen
+}
+
 /** Light, Dark, or the system's (null), on this laptop. */
 export const themeChoice = () => local('theme', null)
 

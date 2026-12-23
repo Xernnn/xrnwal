@@ -61,7 +61,10 @@ import com.xern.xrnwal.data.upcoming
 import com.xern.xrnwal.data.whenFrom
 
 @Composable
-fun HomeScreen() {
+fun HomeScreen() = UnderTheEye { HomeContent() }
+
+@Composable
+private fun HomeContent() {
     val s = snap()
     val settings = prefs()
     val ui = LocalAppUi.current
@@ -474,7 +477,10 @@ fun RemainingLine(cents: Long, accent: String? = null) {
 }
 
 @Composable
-fun CalendarScreen() {
+fun CalendarScreen() = UnderTheEye { CalendarContent() }
+
+@Composable
+private fun CalendarContent() {
     val s = snap()
     val settings = prefs()
     val nav = LocalNav.current

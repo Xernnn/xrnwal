@@ -189,7 +189,11 @@ Our additions, between them (none is in the reference):
 ## Accounts
 
 - Net Assets card: Net Assets, Assets, Debts. Eye hides amounts (shows ****, Net Assets word
-  "Prosperous").
+  "Prosperous"), and with them every amount on Home, Calendar and Reports (our addition): totals,
+  bills, the budget card, bills to confirm, and the figures on the charts, whose shapes and percentages
+  stay. The Filter, an account's page, Budget and the bill page show theirs, as pages opened to read or
+  change one. Widgets go by the app lock alone. Kept on each device, never synced. The laptop page's eye
+  covers the same pages there, a category's own page in Reports included.
 - Net Assets over time (our addition, after the reference's asset trend): a line of net assets at the
   end of each accounting month, from the first with a bill, correction or deposit, at most twelve,
   the last point being now (the figure above). Each month counts what was dated in or before it:
