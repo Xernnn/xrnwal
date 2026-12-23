@@ -264,6 +264,10 @@ like a transfer, at today's rate where a currency differs; one into an account a
 it comes out of first, which the plan's page can change for later deposits. A deposit made before
 deposits came out of an account (1.1.2 and earlier) is kept as it was, adding to the receive account
 alone.
+- Hold a deposit, or tap it, for Delete, with Undo: both accounts go back to what they were without it,
+  and Undo puts it back as it was. On a Fixed or Increment plan the steps ticked are its deposits, oldest
+  first, so the menu says when that step's deposit was made and how much it was; the steps after it move
+  up one. Deposits past the last step are listed under the schedule.
 - Fixed: start, end (derived), period, repetitions, amount per repetition = target / repetitions.
 - Increment: starting amount, each deposit adds the starting amount; target = start x n(n+1)/2.
   Weekly 52 from 10 gives 13780. Schedule screen lists each date and deposit.
@@ -407,6 +411,7 @@ Every gesture also has a visible way to do the same thing.
   about 90 ms: the reference cross-fades in about 70 ms, and a quarter-second slide read as waiting.
 - Hold a bill: Edit, Add again today, Delete. A swipe is never a delete, because it would catch people
   turning pages. Deleting a bill offers Undo for a few seconds, not a confirmation.
+- Hold a savings deposit, or tap it: Delete, with Undo.
 - Hold backspace on the keypad: clear the amount.
 
 ### Widgets

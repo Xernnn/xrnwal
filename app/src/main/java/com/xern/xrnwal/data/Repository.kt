@@ -643,6 +643,16 @@ class Repository(
         }
     }
 
+    /** Takes one deposit back: what it moved goes back to the accounts, which are worked out from the deposits. */
+    suspend fun deleteDeposit(id: Long) = withContext(Dispatchers.IO) { dao.deleteDeposit(id) }
+
+    /** Undo after a delete: the deposit as it was, under its own id ([canRestore]). */
+    suspend fun restoreDeposit(deposit: SavingsDeposit) = withContext(Dispatchers.IO) {
+        db.withTransaction {
+            if (canRestore(deposit, dao.plansNow(), dao.depositsNow())) dao.put(deposit)
+        }
+    }
+
     fun deleteTag(tag: Tag) = launchIo {
         db.withTransaction {
             dao.deleteTagLinks(tag.id)

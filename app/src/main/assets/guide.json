@@ -48,7 +48,8 @@
     ] },
     { "id": "savings", "level": "Plan", "icon": "🐷", "title": "Savings plans", "steps": [
       { "title": "Save for something", "text": "Pick a target, then a way to get there: the same amount each time, a little more each time, or whenever you like.", "pic": "savings", "try": { "phone": "savings", "web": "savings" } },
-      { "title": "A deposit moves real money", "text": "Each deposit goes out of the account you pay from and into the one you save in, so both balances stay right.", "pic": "plan", "try": { "phone": "savings", "web": "savings" } }
+      { "title": "A deposit moves real money", "text": "Each deposit goes out of the account you pay from and into the one you save in, so both balances stay right.", "pic": "plan", "try": { "phone": "savings", "web": "savings" } },
+      { "title": "Take a deposit back", "text": { "phone": "Hold a deposit and choose Delete. Undo stays on the screen for a few seconds after.", "web": "Click the bin beside a deposit. Undo stays on the page for a few seconds after." }, "pic": "plan", "try": { "phone": "savings", "web": "savings" } }
     ] },
     { "id": "subscriptions", "level": "Plan", "icon": "🎫", "title": "Subscriptions", "steps": [
       { "title": "Found in your bills", "text": "The app notices what you pay again and again. Say which are subscriptions, and it adds up what they cost.", "pic": "subscriptions", "try": { "phone": "subscriptions", "web": "subscriptions" } },

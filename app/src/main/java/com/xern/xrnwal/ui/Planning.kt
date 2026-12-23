@@ -2,7 +2,9 @@ package com.xern.xrnwal.ui
 
 import android.widget.Toast
 import androidx.compose.foundation.background
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
@@ -17,6 +19,8 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -32,6 +36,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.xern.xrnwal.data.Account
@@ -40,10 +45,12 @@ import com.xern.xrnwal.data.BillType
 import com.xern.xrnwal.data.Budget
 import com.xern.xrnwal.data.Category
 import com.xern.xrnwal.data.Recurring
+import com.xern.xrnwal.data.SavingsDeposit
 import com.xern.xrnwal.data.SavingsPlan
 import com.xern.xrnwal.data.Seed
 import com.xern.xrnwal.data.Stats
 import com.xern.xrnwal.data.newBillLedger
+import com.xern.xrnwal.data.ofPlan
 import com.xern.xrnwal.domain.Calculator
 import com.xern.xrnwal.domain.Currencies
 import com.xern.xrnwal.domain.Dates
@@ -54,9 +61,11 @@ import com.xern.xrnwal.domain.RepeatRule
 import com.xern.xrnwal.domain.Savings
 import com.xern.xrnwal.domain.SavingsType
 import java.time.DayOfWeek
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
+import java.time.ZoneId
 import java.time.format.TextStyle
 import java.util.Locale
 import kotlinx.coroutines.launch
@@ -429,7 +438,7 @@ fun SavingsDetailScreen(id: Long) {
         Page("Savings Plan") { EmptyNote("This plan no longer exists") }
         return
     }
-    val deposits = s.deposits.filter { it.planId == id }
+    val deposits = remember(s.deposits, id) { s.deposits.ofPlan(id) }
     val saved = deposits.sumOf { it.amountCents }
     val fraction = if (plan.targetCents > 0) saved.toFloat() / plan.targetCents else 0f
 
@@ -470,40 +479,40 @@ fun SavingsDetailScreen(id: Long) {
             }
             if (plan.planType == SavingsType.FLEXIBLE) {
                 PrimaryButton("Add deposit", Modifier.fillMaxWidth()) { add = true }
-                deposits.forEach { deposit ->
-                    Panel {
-                        ListRow(
-                            Dates.full(java.time.LocalDateTime.ofInstant(java.time.Instant.ofEpochMilli(deposit.atMillis), java.time.ZoneId.systemDefault())),
-                            f.money(deposit.amountCents, plan.currency),
-                            chevron = false,
-                        )
-                    }
-                }
+                deposits.asReversed().forEach { key(it.id) { DepositRow(it, plan.currency) } }
             } else {
                 SectionTitle("Schedule")
                 Panel {
                     plan.rule.occurrences(plan.start, plan.repetitions).forEachIndexed { index, date ->
-                        val done = index < deposits.size
+                        val made = deposits.getOrNull(index)
+                        val done = made != null
                         if (index > 0) Divider()
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .clickable(enabled = index == deposits.size) { deposit(amountAt(index)) }
-                                .padding(horizontal = 16.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text("${index + 1}", Modifier.width(36.dp))
-                            Text(Dates.iso(date), Modifier.weight(1f))
-                            Text(f.money(amountAt(index), plan.currency))
-                            Icon(
-                                Icons.Filled.Check,
-                                if (done) "Deposited" else null,
-                                Modifier.padding(start = 8.dp).size(20.dp),
-                                tint = if (done) MaterialTheme.colorScheme.primary else Color.Transparent,
-                            )
+                        val step: @Composable (Modifier) -> Unit = { press ->
+                            Row(
+                                press.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text("${index + 1}", Modifier.width(36.dp))
+                                Text(Dates.iso(date), Modifier.weight(1f))
+                                Text(f.money(amountAt(index), plan.currency))
+                                Icon(
+                                    Icons.Filled.Check,
+                                    if (done) "Deposited" else null,
+                                    Modifier.padding(start = 8.dp).size(20.dp),
+                                    tint = if (done) MaterialTheme.colorScheme.primary else Color.Transparent,
+                                )
+                            }
+                        }
+                        // The step has the plan's day and amount: the menu says which deposit goes.
+                        if (made != null) {
+                            DepositHold(made, detail = "${depositTime(made)}  ${f.money(made.amountCents, plan.currency)}", content = step)
+                        } else {
+                            step(Modifier.clickable(enabled = index == deposits.size) { deposit(amountAt(index)) })
                         }
                     }
                 }
+                // Ones past the last step, which the laptop page can make, as can fewer repetitions.
+                deposits.drop(plan.repetitions.coerceAtLeast(0)).asReversed().forEach { key(it.id) { DepositRow(it, plan.currency) } }
             }
         }
     }
@@ -541,6 +550,46 @@ fun SavingsDetailScreen(id: Long) {
             confirm = false
             repo.deletePlan(plan)
             nav.leavePage()
+        }
+    }
+}
+
+private fun depositTime(deposit: SavingsDeposit): String = Dates.full(LocalDateTime.ofInstant(Instant.ofEpochMilli(deposit.atMillis), ZoneId.systemDefault()))
+
+/** A deposit by itself: when it was made and how much. */
+@Composable
+private fun DepositRow(deposit: SavingsDeposit, currency: String) {
+    val f = fmt()
+    Panel {
+        DepositHold(deposit) { hold ->
+            Row(hold.fillMaxWidth().padding(horizontal = 18.dp, vertical = 17.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(depositTime(deposit), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                Text(f.money(deposit.amountCents, currency), style = MaterialTheme.typography.bodyLarge)
+            }
+        }
+    }
+}
+
+/** A deposit held, or tapped, for its menu, as a bill is held for its own. [detail] says which one it is where [content] doesn't. */
+@Composable
+@OptIn(ExperimentalFoundationApi::class)
+private fun DepositHold(deposit: SavingsDeposit, detail: String? = null, content: @Composable (Modifier) -> Unit) {
+    val undo = LocalBillUndo.current
+    val tick = rememberTick()
+    var menu by remember { mutableStateOf(false) }
+    Box {
+        content(Modifier.combinedClickable(onLongClick = { tick(); menu = true }) { menu = true })
+        DropdownMenu(menu, { menu = false }, offset = DpOffset(16.dp, 0.dp)) {
+            DropdownMenuItem(
+                {
+                    Column {
+                        Text("Delete", color = Color(0xFFE5342B))
+                        if (detail != null) Muted(detail)
+                    }
+                },
+                { menu = false; undo.delete(deposit) },
+                leadingIcon = { Icon(Icons.Filled.Delete, null, tint = Color(0xFFE5342B)) },
+            )
         }
     }
 }
