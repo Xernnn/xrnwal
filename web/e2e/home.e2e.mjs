@@ -575,3 +575,65 @@ test('a ledger picked on Home is for the moment: another section, or the page hi
   await page.waitFor('document.querySelector(".report-bar .ledger-name")?.textContent === "Daily" && !document.querySelector(".filter-chips")', 'Reports back on Daily')
   assert.deepEqual(page.errors, [])
 })
+
+/** Every amount on the page, in its text or read out: a currency's mark, cents, or a chart's "1.2k" or bare figure. */
+const AMOUNTS = `(() => {
+  const main = document.querySelector('.main')
+  const said = [...main.querySelectorAll('[aria-label], [aria-valuetext], [title]')].flatMap(e => ['aria-label', 'aria-valuetext', 'title'].map(a => e.getAttribute(a) ?? ''))
+  const walk = document.createTreeWalker(main, NodeFilter.SHOW_TEXT)
+  const words = []
+  while (walk.nextNode()) words.push(walk.currentNode.data)
+  return [...said, ...words].filter(t => /[$₫€]\\s?\\d|\\d[.,]\\d\\d(?!\\d|%)|\\d[km]$/.test(t))
+    .concat([...main.querySelectorAll('.chart-figure')].map(e => e.textContent).filter(Boolean))
+})()`
+
+test("the eye on Accounts covers every amount on Home, the Calendar and Reports, from a page's first frame", async () => {
+  await phoneWrites(walletWith({ showBaseSymbol: true }), '#/accounts')
+  await page.waitFor('document.querySelector(".ticket")', 'Accounts')
+  const category = wallet().ranking(wallet().bills.filter(b => billDay(b) <= today), 0, true)[0].category.id
+  const pages = [
+    ['#/', 'document.querySelector(".summary .stat-value") && document.querySelector(".home-list .bill-row")'],
+    ['#/calendar', 'document.querySelector(".cal-totals .stat-value")'],
+    ['#/reports', 'document.querySelector("[data-card=pace] .chart-grid") && document.querySelector(".trend-svg")'],
+    [`#/reports/category/0/${category}/top`, 'document.querySelector(".category-summary")']
+  ]
+  // Open, each has amounts for the check to find.
+  for (const [to, ready] of pages) {
+    await go(to, ready, to)
+    assert.notDeepEqual(await page.eval(AMOUNTS), [], `${to} open`)
+  }
+  await go('#/accounts', 'document.querySelector(".ticket")', 'Accounts')
+  await page.click('.topbar .icon-button[aria-label="Hide amounts"]')
+  // Looked at after every change to the page, before it is painted.
+  await page.eval(`window.seen = []; new MutationObserver(() => { if (document.querySelector('.main') && !location.hash.startsWith('#/accounts') && !location.hash.startsWith('#/filter')) window.seen.push(...${AMOUNTS}) }).observe(document.body, { childList: true, subtree: true, characterData: true })`)
+  for (const [to, ready] of pages) {
+    await go(to, ready, to)
+    await settle()
+    assert.deepEqual(await page.eval(AMOUNTS), [], `${to} covered`)
+    assert.ok((await page.eval('document.querySelector(".main").textContent')).includes('****'), to)
+  }
+  // A chart's point and Home's search too.
+  await go('#/reports', pages[2][1], 'Reports')
+  await page.eval('document.querySelector("[data-card=pace] [tabindex]").focus()')
+  await page.press('ArrowLeft')
+  assert.deepEqual(await page.eval(AMOUNTS), [])
+  await go('#/', pages[0][1], 'Home')
+  await page.click('.home-search .search-input')
+  await page.type('a')
+  await page.waitFor('document.querySelector(".found")', 'what was found')
+  assert.deepEqual(await page.eval(AMOUNTS), [])
+  assert.deepEqual(await page.eval('window.seen'), [], 'shown for a moment')
+  // The Filter isn't one of them, and shows its amounts.
+  await go('#/filter', 'document.querySelector(".filter-summary .stat-value")', 'the Filter')
+  assert.notDeepEqual(await page.eval(AMOUNTS), [])
+  // Loaded anew, hidden still; opened again, all back.
+  await go('#/', pages[0][1], 'Home')
+  await page.eval('location.reload()')
+  await page.waitFor(pages[0][1], 'Home loaded anew')
+  assert.deepEqual(await page.eval(AMOUNTS), [])
+  await go('#/accounts', 'document.querySelector(".ticket")', 'Accounts')
+  await page.click('.topbar .icon-button[aria-label="Show amounts"]')
+  await go('#/', pages[0][1], 'Home')
+  assert.deepEqual((await text('.summary .stat-value')), homeFigures(wallet(), { kind: 'month', ym: monthOf(today, wallet().rules) }))
+  assert.deepEqual(page.errors, [])
+})

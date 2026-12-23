@@ -166,6 +166,7 @@ interface AppDao {
     @Query("DELETE FROM Budget WHERE categoryId = :categoryId") suspend fun deleteCategoryBudget(categoryId: Long)
     @Query("DELETE FROM ChecklistItem WHERE checklistId = :id") suspend fun deleteItemsOf(id: Long)
     @Query("DELETE FROM SavingsDeposit WHERE planId = :id") suspend fun deleteDepositsOf(id: Long)
+    @Query("DELETE FROM SavingsDeposit WHERE id = :id") suspend fun deleteDeposit(id: Long)
     @Query("DELETE FROM BalanceAdjustment WHERE accountId = :id") suspend fun deleteAdjustmentsOf(id: Long)
     @Query("UPDATE Bill SET accountId = NULL WHERE accountId = :id") suspend fun detachAccount(id: Long)
     @Query("UPDATE Bill SET toAccountId = NULL WHERE toAccountId = :id") suspend fun detachToAccount(id: Long)

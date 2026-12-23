@@ -23,6 +23,7 @@
     ] },
     { "id": "adding", "level": "Every day", "icon": "🧮", "title": "Sums, notes, tags and photos", "steps": [
       { "title": "Add up as you type", "text": "Type 12.50 + 3 and the ✓ key turns into =. It works out the sum, then saves.", "pic": "sum", "try": { "phone": "add", "web": "add" } },
+      { "title": "Several bills from one receipt", "text": { "phone": "Hold ✓ to save and go straight to the next bill, with the same time and account.", "web": "Ctrl+Enter saves and opens the next bill, on the same day." }, "pic": "typed", "try": { "phone": "add", "web": "add" } },
       { "title": "Notes come back", "text": "Type a note and the ones you used before for that category are offered. Search finds bills by their notes.", "pic": "typed", "try": { "phone": "add", "web": "add" } },
       { "title": "Tags", "text": "A tag groups bills across categories, such as a trip or a move. A bill can have several.", "pic": "tags", "try": { "phone": "tags", "web": "tags" } },
       { "title": "Keep the receipt", "text": { "phone": "The camera beside the note attaches a photo. Tap it later to see it large.", "web": "The camera beside the note attaches a photo. You can also paste one or drop it on the page." }, "pic": "typed", "try": { "phone": "add", "web": "add" } }
@@ -48,7 +49,9 @@
     ] },
     { "id": "savings", "level": "Plan", "icon": "🐷", "title": "Savings plans", "steps": [
       { "title": "Save for something", "text": "Pick a target, then a way to get there: the same amount each time, a little more each time, or whenever you like.", "pic": "savings", "try": { "phone": "savings", "web": "savings" } },
-      { "title": "A deposit moves real money", "text": "Each deposit goes out of the account you pay from and into the one you save in, so both balances stay right.", "pic": "plan", "try": { "phone": "savings", "web": "savings" } }
+      { "title": "A deposit moves real money", "text": "Each deposit goes out of the account you pay from and into the one you save in, so both balances stay right.", "pic": "plan", "try": { "phone": "savings", "web": "savings" } },
+      { "title": "Change a plan", "text": "The pencil on a plan's page changes its name, amount, dates and accounts. Its deposits stay as they are.", "pic": "plan", "try": { "phone": "savings", "web": "savings" } },
+      { "title": "Take a deposit back", "text": { "phone": "Hold a deposit and choose Delete. Undo stays on the screen for a few seconds after.", "web": "Click the bin beside a deposit. Undo stays on the page for a few seconds after." }, "pic": "plan", "try": { "phone": "savings", "web": "savings" } }
     ] },
     { "id": "subscriptions", "level": "Plan", "icon": "🎫", "title": "Subscriptions", "steps": [
       { "title": "Found in your bills", "text": "The app notices what you pay again and again. Say which are subscriptions, and it adds up what they cost.", "pic": "subscriptions", "try": { "phone": "subscriptions", "web": "subscriptions" } },
@@ -105,11 +108,12 @@
     ] },
     { "id": "widgets", "level": "Deep", "icon": "📱", "title": "Widgets and shortcuts", "only": "phone", "steps": [
       { "title": "On the home screen", "text": "Hold an empty spot of the phone's home screen, choose Widgets, then xrnwal. Today shows what today may still cost, Month how the budget is going.", "icon": "📱" },
+      { "title": "In the control centre", "text": "Pull the control centre down, choose Edit and add New bill. A tap on it opens the add page.", "icon": "➕" },
       { "title": "Hold the app's icon", "text": "Your first four templates are there. One tap opens the add page filled in.", "pic": "templatespage", "try": { "phone": "templates" } }
     ] },
     { "id": "lock", "level": "Deep", "icon": "🔒", "title": "Lock the app", "only": "phone", "steps": [
       { "title": "PIN, pattern or fingerprint", "text": "Set one under Password Protection. Set two, so you can still get in if you forget one.", "icon": "🔒", "try": { "phone": "password" } },
-      { "title": "Hide the amounts", "text": "The eye on Accounts covers the figures while someone is beside you. With a lock set, widgets show dots.", "pic": "hidden", "try": { "phone": "tab:2" } }
+      { "title": "Hide the amounts", "text": "The eye on Accounts covers the figures while someone is beside you, there and on Home, Calendar and Reports. With a lock set, widgets show dots.", "pic": "hidden", "try": { "phone": "tab:2" } }
     ] },
     { "id": "sync", "level": "Deep", "icon": "🔄", "title": "Sync and earlier copies", "steps": [
       { "title": "Phone and laptop", "text": "Both show the same wallet through your own server. A change on one is on the other in a second or two.", "icon": "🔄", "try": { "phone": "sync", "web": "sync" } },

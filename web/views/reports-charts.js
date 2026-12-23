@@ -6,6 +6,7 @@
 
 import { MONTH_NAMES, WEEKDAY_NAMES, weekday, ymd } from '../lib/periods.js'
 import { axisFigure, compact, fitLabel, fitLabels, scaleSpan, scaleTop, shade, tick } from '../lib/insights.js'
+import { covered } from '../state.js'
 import { h } from '../ui.js'
 
 const NS = 'http://www.w3.org/2000/svg'
@@ -23,6 +24,8 @@ export function svg(tag, attrs = {}, ...children) {
 }
 
 const text = (value, x, y, cls, anchor = 'middle') => svg('text', { x, y, class: cls, 'text-anchor': anchor, text: value })
+/** An amount on a chart, or nothing while the eye covers the page. */
+const figure = value => (covered() ? '' : value)
 const line = (x1, y1, x2, y2, cls) => svg('line', { x1, y1, x2, y2, class: cls })
 const dot = (x, y, r, cls) => svg('circle', { cx: x, cy: y, r, class: cls })
 const pathOf = pts => pts.map(([x, y], i) => `${i ? 'L' : 'M'}${Math.round(x * 100) / 100} ${Math.round(y * 100) / 100}`).join('')
@@ -202,7 +205,7 @@ export function trendChart(o) {
   const axis = svg('svg', { class: 'trend-axis', width: 44, height: TREND_HEIGHT, 'aria-hidden': 'true' })
   for (let row = 0; row <= scale.rows; row++) {
     const y = chart - (chart * row) / scale.rows + TREND_TOP
-    axis.append(text(axisFigure(scale.step * row), 38, y + 4, 'chart-figure', 'end'))
+    axis.append(text(figure(axisFigure(scale.step * row)), 38, y + 4, 'chart-figure', 'end'))
   }
   const plot = h('div', { class: 'trend-plot' })
   const tip = h('div', { class: 'chart-tip', hidden: true })
@@ -336,7 +339,7 @@ export function pieChart(shares, colours, o = {}) {
 function scaleLines(s, top, left, right, y, gutter = 26) {
   s.append(line(gutter, y(0), right, y(0), 'chart-grid'))
   for (const level of [Math.trunc(top / 2), top]) {
-    s.append(line(gutter, y(level), right, y(level), 'chart-grid'), text(tick(level), gutter - 5, y(level) + 4, 'chart-figure', 'end'))
+    s.append(line(gutter, y(level), right, y(level), 'chart-grid'), text(figure(tick(level)), gutter - 5, y(level) + 4, 'chart-figure', 'end'))
   }
   return gutter
 }
@@ -563,7 +566,7 @@ export function weekdayBars(values, first, letters) {
       const end = base - (tallest * value) / highest
       s.append(svg('g', {}, svg('title', { text: WEEKDAY_NAMES[wd - 1] }),
         bar(centre - w / 2, w, base, Math.min(end, base - 1), value === highest ? 'weekday-bar top' : 'weekday-bar'),
-        text(compact(value), centre, end - 4, 'chart-figure ink'),
+        text(figure(compact(value)), centre, end - 4, 'chart-figure ink'),
         letters ? text(WEEKDAY_NAMES[wd - 1][0], centre, height - 3, 'chart-label') : null))
     }
     host.replaceChildren(s)
@@ -767,7 +770,7 @@ export function netChart(o) {
     geometry = { left, right, x, y, top, bottom }
     const s = svg('svg', { width, height, 'aria-hidden': 'true', class: 'net-svg' })
     for (let level = span.bottom; level <= span.top; level += span.step) {
-      s.append(line(left, y(level), right, y(level), level === 0 ? 'chart-zero' : 'chart-grid'), text(tick(level), left - 5, y(level) + 4, 'chart-figure', 'end'))
+      s.append(line(left, y(level), right, y(level), level === 0 ? 'chart-zero' : 'chart-grid'), text(figure(tick(level)), left - 5, y(level) + 4, 'chart-figure', 'end'))
     }
     s.append(svg('path', { d: pathOf(values.map((v, i) => [x(i), y(v)])), class: 'net-line' }))
     const room = Math.max(Math.floor((right - left) / 30), 2)

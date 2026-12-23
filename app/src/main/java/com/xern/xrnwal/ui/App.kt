@@ -251,6 +251,7 @@ private fun NavGraphBuilder.routes() {
     composable("budget") { BudgetScreen() }
     composable("savings") { SavingsScreen() }
     composable("savings/new/{type}") { SavingsEditScreen(it.arguments!!.getString("type")!!) }
+    idRoute("savings/edit") { SavingsEditScreen(null, it) }
     idRoute("savings/plan") { SavingsDetailScreen(it) }
     composable("recurring") { RecurringScreen() }
     editRoute("recurring/edit") { RecurringEditScreen(it) }

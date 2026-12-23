@@ -97,6 +97,7 @@ import com.xern.xrnwal.data.DraftState
 import com.xern.xrnwal.data.Recorded
 import com.xern.xrnwal.data.BillType
 import com.xern.xrnwal.data.Repository
+import com.xern.xrnwal.data.SavingsDeposit
 import com.xern.xrnwal.data.Snapshot
 import com.xern.xrnwal.data.lotOfBill
 import com.xern.xrnwal.data.newBillLedger
@@ -689,6 +690,14 @@ class BillUndo(private val repo: Repository, private val scope: CoroutineScope, 
         val shares = s.sharesOf(bill.id)
         repo.deleteBill(bill.id)
         offer("Bill deleted") { repo.saveBill(bill, tagIds, parts, shares) }
+    }
+
+    /** Takes [deposit] back from its savings plan. */
+    fun delete(deposit: SavingsDeposit) {
+        scope.launch {
+            repo.deleteDeposit(deposit.id)
+            offer("Deposit deleted") { repo.restoreDeposit(deposit) }
+        }
     }
 
     /** The bill again for today, split and shared as it was. */

@@ -11,6 +11,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -114,22 +115,43 @@ fun snap(): Snapshot = LocalFixedData.current?.snapshot ?: LocalRepo.current.sna
 @Composable
 fun prefs(): Settings = LocalFixedData.current?.settings ?: LocalRepo.current.store.settings.collectAsStateWithLifecycle().value
 
+/** What stands for an amount while the eye on Accounts hides them. */
+const val HIDDEN_AMOUNT = "****"
+
+/** Whether [fmt] hides the amounts it writes, which it does on the pages [UnderTheEye]. */
+private val LocalAmountsHidden = compositionLocalOf { false }
+
+/**
+ * A page the eye on Accounts covers too: Home, Calendar and Reports, with every amount on them. The
+ * setting is read with the page, so its first frame has them hidden already.
+ */
+@Composable
+fun UnderTheEye(content: @Composable () -> Unit) =
+    CompositionLocalProvider(LocalAmountsHidden provides prefs().hideAmounts, content = content)
+
 @Composable
 fun fmt(): Fmt {
     val settings = prefs()
-    return remember(settings) { Fmt(settings) }
+    val hidden = LocalAmountsHidden.current
+    return remember(settings, hidden) { Fmt(settings, hidden) }
 }
 
-class Fmt(private val settings: Settings) {
+/** Writes amounts as the settings say, or, while [hidden], none of them: [HIDDEN_AMOUNT], and nothing on a chart. */
+class Fmt(private val settings: Settings, val hidden: Boolean = false) {
     val format = settings.moneyFormat
     val base = settings.baseCurrency
 
     fun symbol(code: String): String =
         if (code == base && !settings.showBaseSymbol) "" else Currencies.symbol(code)
 
-    fun money(cents: Long, code: String = base): String = format.money(cents, symbol(code))
-    fun signed(cents: Long, code: String = base): String = format.signed(cents, symbol(code))
-    fun plain(cents: Long): String = (if (cents < 0) "-" else "") + format.digits(cents)
+    private inline fun shown(text: () -> String) = if (hidden) HIDDEN_AMOUNT else text()
+
+    fun money(cents: Long, code: String = base): String = shown { format.money(cents, symbol(code)) }
+    fun signed(cents: Long, code: String = base): String = shown { format.signed(cents, symbol(code)) }
+    fun plain(cents: Long): String = shown { (if (cents < 0) "-" else "") + format.digits(cents) }
+
+    /** A figure on a chart: its scale's lines and its bars. */
+    fun onChart(cents: Long): String = if (hidden) "" else compact(cents)
 
     /** An amount typed in [code], read the way this number format writes one. See [Money.parse]. */
     fun parse(text: String, code: String = base): Long? = Money.parse(text, format.decimalChar, Money.wholeUnits(code))

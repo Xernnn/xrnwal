@@ -643,6 +643,30 @@ class Repository(
         }
     }
 
+    /**
+     * Changes plan [id] to what its editor holds ([edited]), against the wallet as it is now: a sync may
+     * have brought its first deposit, or taken the plan away, while the editor was open. False, with
+     * nothing written, when the plan is gone or its two accounts would be one.
+     */
+    suspend fun editPlan(id: Long, entered: SavingsPlan): Boolean = withContext(Dispatchers.IO) {
+        db.withTransaction {
+            val plan = dao.plansNow().firstOrNull { it.id == id } ?: return@withTransaction false
+            val next = plan.edited(entered, hasDeposits = dao.depositsNow().any { it.planId == id }) ?: return@withTransaction false
+            dao.put(next)
+            true
+        }
+    }
+
+    /** Takes one deposit back: what it moved goes back to the accounts, which are worked out from the deposits. */
+    suspend fun deleteDeposit(id: Long) = withContext(Dispatchers.IO) { dao.deleteDeposit(id) }
+
+    /** Undo after a delete: the deposit as it was, under its own id ([canRestore]). */
+    suspend fun restoreDeposit(deposit: SavingsDeposit) = withContext(Dispatchers.IO) {
+        db.withTransaction {
+            if (canRestore(deposit, dao.plansNow(), dao.depositsNow())) dao.put(deposit)
+        }
+    }
+
     fun deleteTag(tag: Tag) = launchIo {
         db.withTransaction {
             dao.deleteTagLinks(tag.id)

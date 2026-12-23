@@ -2,7 +2,9 @@ package com.xern.xrnwal.ui
 
 import android.widget.Toast
 import androidx.compose.foundation.background
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
@@ -17,6 +19,8 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -32,6 +36,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.xern.xrnwal.data.Account
@@ -40,10 +45,12 @@ import com.xern.xrnwal.data.BillType
 import com.xern.xrnwal.data.Budget
 import com.xern.xrnwal.data.Category
 import com.xern.xrnwal.data.Recurring
+import com.xern.xrnwal.data.SavingsDeposit
 import com.xern.xrnwal.data.SavingsPlan
 import com.xern.xrnwal.data.Seed
 import com.xern.xrnwal.data.Stats
 import com.xern.xrnwal.data.newBillLedger
+import com.xern.xrnwal.data.ofPlan
 import com.xern.xrnwal.domain.Calculator
 import com.xern.xrnwal.domain.Currencies
 import com.xern.xrnwal.domain.Dates
@@ -54,9 +61,11 @@ import com.xern.xrnwal.domain.RepeatRule
 import com.xern.xrnwal.domain.Savings
 import com.xern.xrnwal.domain.SavingsType
 import java.time.DayOfWeek
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
+import java.time.ZoneId
 import java.time.format.TextStyle
 import java.util.Locale
 import kotlinx.coroutines.launch
@@ -269,28 +278,47 @@ fun SavingsScreen() {
     }
 }
 
+/** A plan made, of the kind [typeName], or plan [id] changed. */
 @Composable
-fun SavingsEditScreen(typeName: String) {
-    val type = SavingsType.valueOf(typeName)
+fun SavingsEditScreen(typeName: String?, id: Long = 0) {
     val s = snap()
+    // Brought back by Android before the wallet has loaded, as the bill page.
+    if (s.ledgers.isEmpty()) return
+    val existing = remember { s.plans.firstOrNull { it.id == id } }
+    if (existing == null && typeName == null) {
+        Page("Savings Plan") { EmptyNote("This plan no longer exists") }
+        return
+    }
+    val type = existing?.planType ?: SavingsType.valueOf(typeName!!)
+    // Its deposits are counted in its currency and receive account: those stay once there is one.
+    val fixed = existing != null && s.deposits.any { it.planId == id }
     val settings = prefs()
     val f = fmt()
     val nav = LocalNav.current
     val repo = LocalRepo.current
     val context = LocalContext.current
-    var name by remember { mutableStateOf("") }
-    var icon by remember { mutableStateOf("🐷") }
-    var amount by remember { mutableStateOf("") }
-    var currency by remember { mutableStateOf(settings.baseCurrency) }
-    var start by remember { mutableStateOf(LocalDate.now()) }
-    var kind by remember { mutableStateOf(RepeatKind.WEEKLY) }
-    var repetitions by remember { mutableIntStateOf(52) }
-    var accountId by remember { mutableStateOf<Long?>(null) }
-    var fromAccountId by remember { mutableStateOf<Long?>(null) }
-    var note by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+    var name by remember { mutableStateOf(existing?.name.orEmpty()) }
+    var icon by remember { mutableStateOf(existing?.icon ?: "🐷") }
+    var amount by remember { mutableStateOf(existing?.let { Calculator.format(Money.fromCents(it.editorCents)) }.orEmpty()) }
+    var currency by remember { mutableStateOf(existing?.currency ?: settings.baseCurrency) }
+    var start by remember { mutableStateOf(existing?.start ?: LocalDate.now()) }
+    var kind by remember { mutableStateOf(existing?.rule?.kind ?: RepeatKind.WEEKLY) }
+    var repetitions by remember { mutableIntStateOf(existing?.repetitions ?: 52) }
+    var accountId by remember { mutableStateOf(existing?.accountId) }
+    var fromAccountId by remember { mutableStateOf(existing?.fromAccountId) }
+    var note by remember { mutableStateOf(existing?.note.orEmpty()) }
+    var saving by remember { mutableStateOf(false) }
+    // A sync may bring its first deposit while this is open.
+    if (fixed) {
+        s.plans.firstOrNull { it.id == id }?.let {
+            currency = it.currency
+            accountId = it.accountId
+        }
+    }
     var dialog by remember { mutableStateOf<String?>(null) }
     val cents = f.parse(amount.ifBlank { "0" }, currency) ?: 0
-    val rule = RepeatRule(
+    val rule = existing?.takeIf { it.rule.kind == kind && it.start == start }?.rule ?: RepeatRule(
         kind,
         when (kind) {
             RepeatKind.WEEKLY -> start.dayOfWeek.value
@@ -303,7 +331,7 @@ fun SavingsEditScreen(typeName: String) {
         else -> cents
     }
 
-    Page("${type.label} plan") {
+    Page(if (existing != null) "Edit plan" else "${type.label} plan") {
         ScrollBody {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.clickable { dialog = "icon" }) { Bubble(icon) }
@@ -311,7 +339,7 @@ fun SavingsEditScreen(typeName: String) {
             }
             AmountField(if (type == SavingsType.INCREMENT) "Starting amount" else "Target amount", amount) { amount = it }
             Panel {
-                ListRow("Currency", currency) { dialog = "currency" }
+                ListRow("Currency", currency, onClick = if (fixed) null else ({ dialog = "currency" }))
                 if (type != SavingsType.FLEXIBLE) {
                     Divider()
                     ListRow("Start date", Dates.iso(start)) { dialog = "start" }
@@ -329,12 +357,13 @@ fun SavingsEditScreen(typeName: String) {
                     }
                 }
                 Divider()
-                ListRow("Receive account", s.accountById[accountId]?.name?.trim() ?: "None") { dialog = "account" }
+                ListRow("Receive account", s.accountName(accountId) ?: "None", onClick = if (fixed) null else ({ dialog = "account" }))
                 Divider()
-                ListRow("Pay from", s.accountById[fromAccountId]?.name?.trim() ?: "None") { dialog = "from" }
+                ListRow("Pay from", s.accountName(fromAccountId) ?: "None") { dialog = "from" }
             }
             WalletField(note, { note = it }, Modifier.fillMaxWidth(), "Notes", singleLine = false)
             PrimaryButton("Save", Modifier.fillMaxWidth()) {
+                if (saving) return@PrimaryButton
                 if (name.isBlank() || cents <= 0) {
                     Toast.makeText(context, "Please enter a name and an amount", Toast.LENGTH_SHORT).show()
                     return@PrimaryButton
@@ -343,25 +372,30 @@ fun SavingsEditScreen(typeName: String) {
                     Toast.makeText(context, "Choose two different accounts", Toast.LENGTH_SHORT).show()
                     return@PrimaryButton
                 }
-                repo.save {
-                    put(
-                        SavingsPlan(
-                            type = type.name,
-                            name = name.trim(),
-                            icon = icon,
-                            targetCents = target,
-                            startCents = cents,
-                            currency = currency,
-                            startEpochDay = start.toEpochDay(),
-                            repeatKind = rule.kind.name,
-                            repeatValue = rule.value,
-                            repetitions = repetitions,
-                            accountId = accountId,
-                            note = note.trim(),
-                            fromAccountId = fromAccountId,
-                        ),
-                    )
+                val plan = SavingsPlan(
+                    type = type.name,
+                    name = name.trim(),
+                    icon = icon,
+                    targetCents = target,
+                    startCents = cents,
+                    currency = currency,
+                    startEpochDay = start.toEpochDay(),
+                    repeatKind = rule.kind.name,
+                    repeatValue = rule.value,
+                    repetitions = repetitions,
+                    accountId = accountId,
+                    note = note.trim(),
+                    fromAccountId = fromAccountId,
+                )
+                if (existing != null) {
+                    saving = true
+                    scope.launch {
+                        if (repo.editPlan(id, plan)) nav.leavePage() else Toast.makeText(context, "The plan has changed", Toast.LENGTH_SHORT).show()
+                        saving = false
+                    }
+                    return@PrimaryButton
                 }
+                repo.save { put(plan) }
                 nav.leavePage()
             }
         }
@@ -393,11 +427,11 @@ fun SavingsEditScreen(typeName: String) {
             repetitions = it.toIntOrNull()?.coerceIn(1, 520) ?: repetitions
             dialog = null
         }
-        "account" -> AccountDialog(s.accounts.filter { !it.archived }, allowNone = true, onDismiss = { dialog = null }) {
+        "account" -> AccountDialog(s.accounts.filter { !it.archived }, allowNone = true, selected = accountId, onDismiss = { dialog = null }) {
             accountId = it
             dialog = null
         }
-        "from" -> AccountDialog(s.accounts.filter { !it.archived }, allowNone = true, onDismiss = { dialog = null }) {
+        "from" -> AccountDialog(s.accounts.filter { !it.archived }, allowNone = true, selected = fromAccountId, onDismiss = { dialog = null }) {
             fromAccountId = it
             dialog = null
         }
@@ -429,7 +463,7 @@ fun SavingsDetailScreen(id: Long) {
         Page("Savings Plan") { EmptyNote("This plan no longer exists") }
         return
     }
-    val deposits = s.deposits.filter { it.planId == id }
+    val deposits = remember(s.deposits, id) { s.deposits.ofPlan(id) }
     val saved = deposits.sumOf { it.amountCents }
     val fraction = if (plan.targetCents > 0) saved.toFloat() / plan.targetCents else 0f
 
@@ -449,7 +483,10 @@ fun SavingsDetailScreen(id: Long) {
 
     Page(
         plan.name,
-        actions = { IconButton({ confirm = true }) { Icon(Icons.Filled.Delete, "Delete plan", tint = Color(0xFFFF3B30)) } },
+        actions = {
+            IconButton({ nav.navigate("savings/edit/$id") }) { Icon(Icons.Filled.Edit, "Edit") }
+            IconButton({ confirm = true }) { Icon(Icons.Filled.Delete, "Delete plan", tint = Color(0xFFFF3B30)) }
+        },
     ) {
         ScrollBody {
             Panel {
@@ -470,40 +507,40 @@ fun SavingsDetailScreen(id: Long) {
             }
             if (plan.planType == SavingsType.FLEXIBLE) {
                 PrimaryButton("Add deposit", Modifier.fillMaxWidth()) { add = true }
-                deposits.forEach { deposit ->
-                    Panel {
-                        ListRow(
-                            Dates.full(java.time.LocalDateTime.ofInstant(java.time.Instant.ofEpochMilli(deposit.atMillis), java.time.ZoneId.systemDefault())),
-                            f.money(deposit.amountCents, plan.currency),
-                            chevron = false,
-                        )
-                    }
-                }
+                deposits.asReversed().forEach { key(it.id) { DepositRow(it, plan.currency) } }
             } else {
                 SectionTitle("Schedule")
                 Panel {
                     plan.rule.occurrences(plan.start, plan.repetitions).forEachIndexed { index, date ->
-                        val done = index < deposits.size
+                        val made = deposits.getOrNull(index)
+                        val done = made != null
                         if (index > 0) Divider()
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .clickable(enabled = index == deposits.size) { deposit(amountAt(index)) }
-                                .padding(horizontal = 16.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text("${index + 1}", Modifier.width(36.dp))
-                            Text(Dates.iso(date), Modifier.weight(1f))
-                            Text(f.money(amountAt(index), plan.currency))
-                            Icon(
-                                Icons.Filled.Check,
-                                if (done) "Deposited" else null,
-                                Modifier.padding(start = 8.dp).size(20.dp),
-                                tint = if (done) MaterialTheme.colorScheme.primary else Color.Transparent,
-                            )
+                        val step: @Composable (Modifier) -> Unit = { press ->
+                            Row(
+                                press.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text("${index + 1}", Modifier.width(36.dp))
+                                Text(Dates.iso(date), Modifier.weight(1f))
+                                Text(f.money(amountAt(index), plan.currency))
+                                Icon(
+                                    Icons.Filled.Check,
+                                    if (done) "Deposited" else null,
+                                    Modifier.padding(start = 8.dp).size(20.dp),
+                                    tint = if (done) MaterialTheme.colorScheme.primary else Color.Transparent,
+                                )
+                            }
+                        }
+                        // The step has the plan's day and amount: the menu says which deposit goes.
+                        if (made != null) {
+                            DepositHold(made, detail = "${depositTime(made)}  ${f.money(made.amountCents, plan.currency)}", content = step)
+                        } else {
+                            step(Modifier.clickable(enabled = index == deposits.size) { deposit(amountAt(index)) })
                         }
                     }
                 }
+                // Ones past the last step, which the laptop page can make, as can fewer repetitions.
+                deposits.drop(plan.repetitions.coerceAtLeast(0)).asReversed().forEach { key(it.id) { DepositRow(it, plan.currency) } }
             }
         }
     }
@@ -541,6 +578,46 @@ fun SavingsDetailScreen(id: Long) {
             confirm = false
             repo.deletePlan(plan)
             nav.leavePage()
+        }
+    }
+}
+
+private fun depositTime(deposit: SavingsDeposit): String = Dates.full(LocalDateTime.ofInstant(Instant.ofEpochMilli(deposit.atMillis), ZoneId.systemDefault()))
+
+/** A deposit by itself: when it was made and how much. */
+@Composable
+private fun DepositRow(deposit: SavingsDeposit, currency: String) {
+    val f = fmt()
+    Panel {
+        DepositHold(deposit) { hold ->
+            Row(hold.fillMaxWidth().padding(horizontal = 18.dp, vertical = 17.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(depositTime(deposit), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                Text(f.money(deposit.amountCents, currency), style = MaterialTheme.typography.bodyLarge)
+            }
+        }
+    }
+}
+
+/** A deposit held, or tapped, for its menu, as a bill is held for its own. [detail] says which one it is where [content] doesn't. */
+@Composable
+@OptIn(ExperimentalFoundationApi::class)
+private fun DepositHold(deposit: SavingsDeposit, detail: String? = null, content: @Composable (Modifier) -> Unit) {
+    val undo = LocalBillUndo.current
+    val tick = rememberTick()
+    var menu by remember { mutableStateOf(false) }
+    Box {
+        content(Modifier.combinedClickable(onLongClick = { tick(); menu = true }) { menu = true })
+        DropdownMenu(menu, { menu = false }, offset = DpOffset(16.dp, 0.dp)) {
+            DropdownMenuItem(
+                {
+                    Column {
+                        Text("Delete", color = Color(0xFFE5342B))
+                        if (detail != null) Muted(detail)
+                    }
+                },
+                { menu = false; undo.delete(deposit) },
+                leadingIcon = { Icon(Icons.Filled.Delete, null, tint = Color(0xFFE5342B)) },
+            )
         }
     }
 }

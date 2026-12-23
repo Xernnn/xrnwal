@@ -53,7 +53,7 @@ with a job), and the widgets from the made-up month in `ui/WidgetPreviews.kt`, w
   currency shows what it comes to in the base as it is typed ("≈ A$97.71" under ₫1.700.000).
   The time's minutes turn by quarters, and the other bills of the day are one tap away ("12:41 ·
   Coles"), for a receipt entered as a bill per category; for a few minutes after a bill is saved,
-  the next one also offers its time beside Tags.
+  the next one also offers its time beside Tags. Holding ✓ saves and stays, for the receipt's next bill.
 - **Guide:** in Mine, illustrated chapters from the first bill to the deepest settings, each step with
   the page it tells of one tap away, and a searchable list of everything the app can do.
 - **Bank notices:** the notification CommBank, Westpac, Revolut, Vietcombank, Google Wallet or another
@@ -74,7 +74,8 @@ with a job), and the widgets from the made-up month in `ui/WidgetPreviews.kt`, w
   twelve months of income, expenses and net, of the five largest categories and of net assets;
   categories ranked as a pie and rows, each row opening its bills; and the ten largest bills.
 - **Accounts:** each balance in its own currency, converted for net assets, a line of net assets
-  at the end of each of the last twelve months, and amounts hidden when you'd rather not show them.
+  at the end of each of the last twelve months, and an eye that hides the amounts, here and on
+  Home, Calendar and Reports.
   On an account's page a transfer reads as money in or out of that account, in its currency, the
   fee on the paying side. Balance Correction (or editing Current balance) records the real
   balance as a correction in the account's history, and the balance counts from it; deleting it
@@ -84,7 +85,8 @@ with a job), and the widgets from the made-up month in `ui/WidgetPreviews.kt`, w
 - **Planning:** a monthly budget, with Rollover carrying a month's rest (or overspend) into the
   next, and budgets per category, recurring bills that record themselves
   (and ask what to do about dates already past), and savings plans that are fixed, growing or open,
-  each deposit moving money from the account it is paid from into the plan's.
+  each deposit moving money from the account it is paid from into the plan's. A plan can be changed
+  once begun, and a deposit deleted, with Undo.
 - **Currencies:** a base currency, others with their rates, and a converter. Rates come each day from
   your own sync server, unless you type one; each currency has its line over time. A bill takes the
   rate of its own day and keeps it, so history doesn't move when rates change.
@@ -98,6 +100,7 @@ with a job), and the widgets from the made-up month in `ui/WidgetPreviews.kt`, w
   the Today ring red too. Both take
   the tile's olive, pale in light mode and deep in dark, have a + for a new bill, turn to the new
   day at midnight, and are drawn again at their new size when stretched.
+- **Control centre:** a New bill tile, which asks for the app's lock first when one is set.
 - **Lock:** a PIN of 4 to 8 digits, a pattern or biometrics. After five wrong tries it waits 30
   seconds, twice as long after each further miss. While a lock is set, widgets show dots instead of
   amounts and empty charts, and Recents keeps no picture of the app.

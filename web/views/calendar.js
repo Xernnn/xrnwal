@@ -13,7 +13,7 @@ import { dateText, dayHeader, inRange, MONTH_NAMES, monthOf, monthRange, spanTex
 import { ledgerPicker } from '../parts.js'
 import { dayBlock } from '../rows.js'
 import { selectable } from '../select.js'
-import { arrows, go, openEditor, render, S, shownLedger, today, uiOf } from '../state.js'
+import { amounts, arrows, go, openEditor, render, S, shownLedger, today, uiOf } from '../state.js'
 import { h, icon } from '../ui.js'
 import { routeName } from './home.js'
 
@@ -64,7 +64,7 @@ function monthGrid(page, t) {
 
 /** One day: its date (the accent's on today), what went out in the expense colour and what came in in the income's. */
 function dayCell(day, page, t) {
-  const w = S.wallet
+  const w = amounts()
   const u = ui()
   const info = page.days.get(day)
   const on = day === u.day
@@ -113,7 +113,7 @@ function dayMenu(at, day) {
 // ---- the month's figures and the day picked -------------------------------------------------------------
 
 function side(page, ledgerId, t) {
-  const w = S.wallet
+  const w = amounts()
   const u = ui()
   const a = arrows(w.settings)
   const stat = (label, value, arrow = null, cls = '') => h('div', { class: 'stat' },

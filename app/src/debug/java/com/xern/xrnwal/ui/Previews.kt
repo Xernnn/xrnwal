@@ -294,6 +294,34 @@ private val planSnapshot = sampleSnapshot.copy(
 @Composable
 fun SavingsPlanPreview() = Frame(snapshot = planSnapshot) { SavingsDetailScreen(1) }
 
+/** A plan with steps, one deposit past the first two. */
+@Preview(name = "Savings plan schedule", widthDp = 393, heightDp = 900)
+@Composable
+fun SavingsSchedulePreview() = Frame(snapshot = stepsSnapshot) { SavingsDetailScreen(1) }
+
+/** Changing a plan that has deposits: its currency and receive account stay. */
+@Preview(name = "Edit plan", widthDp = 393, heightDp = 900)
+@Composable
+fun SavingsEditPreview() = Frame(snapshot = stepsSnapshot) { SavingsEditScreen(null, 1) }
+
+private val stepsSnapshot = planSnapshot.copy(
+    plans = listOf(samplePlan.copy(type = SavingsType.FIXED.name, startCents = 300_000, repeatKind = "MONTHLY", repeatValue = 1, repetitions = 2)),
+)
+
+private val eyeShut = sampleSettings.copy(hideAmounts = true)
+
+@Preview(name = "Home, amounts hidden", widthDp = 393, heightDp = 1100)
+@Composable
+fun HomeHiddenPreview() = Frame(settings = eyeShut) { HomeScreen() }
+
+@Preview(name = "Calendar, amounts hidden", widthDp = 393, heightDp = 1100)
+@Composable
+fun CalendarHiddenPreview() = Frame(settings = eyeShut) { CalendarScreen() }
+
+@Preview(name = "Reports, amounts hidden", widthDp = 393, heightDp = 3000)
+@Composable
+fun ReportsHiddenPreview() = Frame(settings = eyeShut, period = thisMonth) { ReportsScreen() }
+
 @Preview(name = "Paying account", widthDp = 393, heightDp = 700)
 @Composable
 fun PayingAccountPreview() = Frame(snapshot = planSnapshot) { AccountDetailScreen(EVERYDAY) }

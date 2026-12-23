@@ -15,7 +15,7 @@ import { argb, EXPENSE, INCOME, TRANSFER } from '../lib/wallet.js'
 import { budgetBlock, ledgerPicker } from '../parts.js'
 import { billIcon, dayBlock, foundLine } from '../rows.js'
 import { selectable } from '../select.js'
-import { arrows, go, onPicksBack, openEditor, render, S, shownLedger, today, uiOf } from '../state.js'
+import { amounts, arrows, go, onPicksBack, openEditor, render, S, shownLedger, today, uiOf } from '../state.js'
 import { bubble, glyph, h, icon } from '../ui.js'
 
 // state.js's shownLedger may have made Home's state first, holding only the ledger: what it lacks is filled in.
@@ -190,7 +190,7 @@ export function lazyBlocks(makers, state, step = STEP) {
 
 /** One money figure with its arrow, as a day's header shows it. */
 function arrowFigure(cents, type) {
-  const w = S.wallet
+  const w = amounts()
   const a = arrows(w.settings)
   return h('span', { class: 'day-total' }, h('span', { class: `arrow ${type === EXPENSE ? 'expense-arrow' : 'income-arrow'}`, text: type === EXPENSE ? a.expense : a.income }), ' ' + w.money(cents))
 }
@@ -206,7 +206,7 @@ function upcomingCard(up) {
 
 /** A bill a rule will record, as a bill row with its date and time (BillRow with showDate). */
 function upcomingRow(u) {
-  const w = S.wallet
+  const w = amounts()
   const s = w.settings
   const bill = upcomingBill(w, u)
   let middle
@@ -236,7 +236,7 @@ function upcomingRow(u) {
 // ---- the cards ----------------------------------------------------------------------------------------
 
 function summaryCard(page, t) {
-  const w = S.wallet
+  const w = amounts()
   const u = ui()
   const a = arrows(w.settings)
   const figures = [
@@ -266,7 +266,7 @@ function summaryCard(page, t) {
 
 /** "🏠 Rent in 3 days  $1.650" under the budget (NextExpenseRow); it opens its rule. */
 function nextExpenseRow(next, t) {
-  const w = S.wallet
+  const w = amounts()
   return h('a', { class: 'next-expense', href: `#/recurring/${next.rule.id}`, 'data-rule': String(next.rule.id) },
     glyph(w.categoryById.get(next.rule.categoryId)?.icon ?? '⭐', 26),
     h('span', { class: 'next-name', text: upcomingName(w, next) }),

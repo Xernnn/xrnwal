@@ -16,7 +16,7 @@ import { dayHeader, MONTH_NAMES, monthLabel, monthOf, periodLabel, periodOf, per
 import { ALL_LEDGERS, argb, billCount, billDay, billMinutes, EXPENSE, INCOME, totals } from '../lib/wallet.js'
 import { coverBubble, ledgerPicker } from '../parts.js'
 import { accountBubble, billDays, billRow } from '../rows.js'
-import { arrows, dark, go, hidden, local, onPicksBack, openEditor, render, S, setLocal, today, uiOf } from '../state.js'
+import { amounts, arrows, dark, go, hidden, local, onPicksBack, openEditor, render, S, setLocal, today, uiOf } from '../state.js'
 import { bubble, h, icon } from '../ui.js'
 import { flowChart, heatChart, mixChart, netChart, paceChart, pieChart, svg, trendChart, weekdayBars } from './reports-charts.js'
 
@@ -95,7 +95,7 @@ const wide = () => !!wideQuery?.matches
 
 function reportsView(args) {
   if (args[0] === 'category') return categoryView(args)
-  const w = S.wallet
+  const w = amounts()
   const t = today()
   const u = ui()
   liveReportFilter(u, w)
@@ -140,7 +140,7 @@ function reportsView(args) {
 }
 
 function switcherFor(bills = null) {
-  const w = S.wallet
+  const w = amounts()
   const has = bills && (p => {
     const r = periodRange(p, w.rules)
     return bills.some(b => {
@@ -171,7 +171,7 @@ function topBar(bills) {
 
 /** The filter's choices as lit chips, each with its own ×; a lone ledger is the ledger chip's. Reset goes back to the default ledger. */
 function filterChips() {
-  const w = S.wallet
+  const w = amounts()
   const f = ui().filter
   const chip = (lead, name, drop) => h('span', { class: 'filter-chip on' },
     h('button', { class: 'filter-chip-name', type: 'button', on: { click: () => filterSheet() } }, lead, h('span', { text: name })),
@@ -192,7 +192,7 @@ function filterChips() {
  * "Archived": picked, they count (docs/archived.md).
  */
 function filterSheet() {
-  const w = S.wallet
+  const w = amounts()
   let draft = { ...ui().filter }
   const s = sheet({ title: 'Filter', size: 'medium', className: 'filter-sheet' })
   const chips = (key, options) => h('div', { class: 'filter-options' }, options.map(([id, name, lead]) => {
@@ -258,7 +258,7 @@ function fitToggle(fit) {
 }
 
 function trendCard(bills, inPeriod, period, range) {
-  const w = S.wallet
+  const w = amounts()
   const t = today()
   const u = ui()
   const type = u.trendType
@@ -290,7 +290,7 @@ function trendCard(bills, inPeriod, period, range) {
 }
 
 function paceCard(bills, period, active) {
-  const w = S.wallet
+  const w = amounts()
   const t = today()
   // A month's budget with what rollover carried into it, as Home's card has it: not for a filtered few.
   const budget = !active && period.kind === 'month' ? w.overall(period.ym, t)?.budgetCents ?? null : null
@@ -323,7 +323,7 @@ function paceCard(bills, period, active) {
 }
 
 function dailyCard(bills, range) {
-  const w = S.wallet
+  const w = amounts()
   const t = today()
   const byDay = daily(bills, range)
   if (!byDay.size) return null
@@ -348,7 +348,7 @@ function dailyCard(bills, range) {
 }
 
 function rankingCard(inPeriod, type, total) {
-  const w = S.wallet
+  const w = amounts()
   const u = ui()
   const ranks = w.ranking(inPeriod, type, u.topLevel)
   const palette = rankColours()
@@ -386,7 +386,7 @@ function rankingCard(inPeriod, type, total) {
 const monthYear = ym => `${MONTH_NAMES[ym % 12]} ${yearOf(ym)}`
 
 function flowCard(bills, months, focus) {
-  const w = S.wallet
+  const w = amounts()
   const list = monthFlows(bills, months, w.rules)
   if (list.every(f => f.income === 0 && f.expense === 0)) return null
   const income = figure('', 'Income', 'mark-income')
@@ -410,7 +410,7 @@ function flowCard(bills, months, focus) {
 }
 
 function mixCard(bills, months, focus) {
-  const w = S.wallet
+  const w = amounts()
   const slices = mix(w, bills, months, w.rules)
   if (!slices.length) return null
   const palette = rankColours()
@@ -430,7 +430,7 @@ function mixCard(bills, months, focus) {
 }
 
 function netCard(months, focus) {
-  const w = S.wallet
+  const w = amounts()
   const t = today()
   const points = netWorth(w, t, { through: months[months.length - 1] })
   if (points.length < 2) return null
@@ -484,7 +484,7 @@ function topCard(inPeriod) {
 
 /** #/reports/category/<type>/<id|none>/<top|all>: the bills one ranking row counts, by day. */
 function categoryView(args) {
-  const w = S.wallet
+  const w = amounts()
   const t = today()
   const u = ui()
   liveReportFilter(u, w)

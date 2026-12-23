@@ -122,6 +122,7 @@ import com.xern.xrnwal.data.knownRate
 import com.xern.xrnwal.data.TypedRate
 import com.xern.xrnwal.data.timesOn
 import com.xern.xrnwal.data.LastEntry
+import com.xern.xrnwal.data.NextBill
 import com.xern.xrnwal.data.sameTimeFor
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -199,8 +200,34 @@ fun Snapshot.billStart(base: String, remembered: Long? = null): BillStart {
     return BillStart(account?.id, account?.currency ?: base)
 }
 
+/** The bill page; after Save and next, an empty one in its place ([NextBill]). */
 @Composable
 fun BillEditScreen(id: Long, date: Long, initialType: Int, template: Long = 0, draftId: Long = 0, cents: Long = 0, code: String? = null, settle: Long = 0, sample: BillSplit? = null) {
+    var next by remember { mutableStateOf<NextBill?>(null) }
+    key(next) {
+        val carried = next
+        if (carried == null) {
+            BillPageContent(id, date, initialType, template, draftId, cents, code, settle, sample, carried = null) { next = it }
+        } else {
+            BillPageContent(0, NO_DATE, carried.type, carried = carried) { next = it }
+        }
+    }
+}
+
+@Composable
+private fun BillPageContent(
+    id: Long,
+    date: Long,
+    initialType: Int,
+    template: Long = 0,
+    draftId: Long = 0,
+    cents: Long = 0,
+    code: String? = null,
+    settle: Long = 0,
+    sample: BillSplit? = null,
+    carried: NextBill?,
+    onNext: (NextBill) -> Unit,
+) {
     val s = snap()
     // Android may have stopped the app behind this page and bring it back before the wallet has loaded.
     // Filled now, it would be a new, empty bill.
@@ -240,9 +267,9 @@ fun BillEditScreen(id: Long, date: Long, initialType: Int, template: Long = 0, d
     var categoryId by remember { mutableStateOf(opened?.categoryId ?: filled?.categoryId) }
     // A new bill starts in the ledger Home shows, or the default one while it shows All ledgers
     // (docs/default-ledger.md); never in an archived ledger. One already in one shows it, and can be moved out.
-    var ledgerId by remember { mutableLongStateOf(opened?.ledgerId ?: s.newBillLedger(ui.ledgerPick)) }
+    var ledgerId by remember { mutableLongStateOf(opened?.ledgerId ?: carried?.ledgerId ?: s.newBillLedger(ui.ledgerPick)) }
     val usable = s.accounts.filter { !it.archived }
-    val start = remember { s.billStart(settings.baseCurrency, settings.lastAccountId) }
+    val start = remember { carried?.let { BillStart(it.accountId, it.currency) } ?: s.billStart(settings.baseCurrency, settings.lastAccountId) }
     var accountId by remember { mutableStateOf(if (opened != null) opened.accountId else filled?.accountId ?: start.accountId) }
     var toAccountId by remember { mutableStateOf(opened?.toAccountId ?: filled?.toAccountId) }
     var note by remember { mutableStateOf(opened?.note ?: filled?.note.orEmpty()) }
@@ -253,6 +280,7 @@ fun BillEditScreen(id: Long, date: Long, initialType: Int, template: Long = 0, d
     var at by remember {
         mutableStateOf(
             opened?.dateTime
+                ?: carried?.at
                 ?: if (date != NO_DATE) LocalDate.ofEpochDay(date).atTime(LocalTime.now()) else LocalDateTime.now(),
         )
     }
@@ -440,7 +468,8 @@ fun BillEditScreen(id: Long, date: Long, initialType: Int, template: Long = 0, d
     }
     BackHandler(enabled = unsaved) { leave() }
 
-    fun save() {
+    /** Records the bill and closes the page, or, with [next], leaves an empty one for the receipt's next bill. */
+    fun save(next: Boolean = false) {
         if (saving) return
         val cents = Calculator.cents(amount)
         if (cents == null && Calculator.evaluate(amount) != null) {
@@ -496,7 +525,12 @@ fun BillEditScreen(id: Long, date: Long, initialType: Int, template: Long = 0, d
                 repo.store.update { it.recorded(bill, new = existing == null) }
             }
             if (existing == null) ui.lastEntry = LastEntry(at, System.currentTimeMillis())
-            nav.leavePage()
+            if (next) {
+                toast("Saved")
+                onNext(NextBill.after(bill, at, carried))
+            } else {
+                nav.leavePage()
+            }
         }
     }
 
@@ -815,7 +849,9 @@ fun BillEditScreen(id: Long, date: Long, initialType: Int, template: Long = 0, d
                         split?.let { splitTo(it.type(text)) } ?: run { amount = text }
                     },
                     onDate = { dialog = "date" },
-                    onSave = ::save,
+                    onSave = { save() },
+                    // For a new bill of one's own; one from a notice or Settle is a single payment.
+                    onSaveNext = if (opened == null) ({ save(next = true) }) else null,
                 )
             }
         }
@@ -1179,6 +1215,7 @@ private fun ChipIcon(
 }
 
 @Composable
+@OptIn(ExperimentalFoundationApi::class)
 internal fun Keypad(
     amount: String,
     decimal: Char,
@@ -1186,6 +1223,8 @@ internal fun Keypad(
     onAmount: (String) -> Unit,
     onDate: () -> Unit,
     onSave: () -> Unit,
+    /** Holding the save key, where there can be a next bill. */
+    onSaveNext: (() -> Unit)? = null,
     /** The amount was only just chosen: a digit starts it again, an operator adds to it. */
     fresh: Boolean = false,
 ) {
@@ -1206,6 +1245,10 @@ internal fun Keypad(
         onAmount(Calculator.press(if (fresh && (key in '0'..'9' || key == '.')) "0" else amount, key))
     }
     val pending = Calculator.hasPendingSum(amount)
+    fun sum() {
+        tick()
+        Calculator.evaluate(amount)?.let { onAmount(Calculator.format(it)) }
+    }
     // The reference's keys, measured on the phone: 117 px tall and 15 px apart at its 2.5 px per dp
     // (display size set to density 400), so 46.8 dp and 6 dp.
     val height: Dp = 46.8.dp
@@ -1250,13 +1293,11 @@ internal fun Keypad(
                     .height(height)
                     .clip(RoundedCornerShape(10.dp))
                     .background(MaterialTheme.colorScheme.primary)
-                    .clickable {
-                        tick()
-                        if (pending) {
-                            Calculator.evaluate(amount)?.let { onAmount(Calculator.format(it)) }
-                        } else {
-                            onSave()
-                        }
+                    .combinedClickable(
+                        onLongClickLabel = if (onSaveNext != null && !pending) "Save and next" else null,
+                        onLongClick = onSaveNext?.let { next -> { if (pending) sum() else { tick(); next() } } },
+                    ) {
+                        if (pending) sum() else { tick(); onSave() }
                     }
                     .semantics { contentDescription = if (pending) "Equals" else "Save" },
                 contentAlignment = Alignment.Center,

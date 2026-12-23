@@ -114,6 +114,10 @@ twice.
   width, down to 12 sp.
 - Keypad: digits, decimal, backspace, + - x /, date button ("Today"), save. While a sum is pending
   the save key shows =, which evaluates.
+- Save and next (our addition): hold the save key on a new bill to save it and stay, on an empty page
+  with its date and time, ledger, account and currency, on the same tab, for a receipt entered as a
+  bill per category. The page closes with ✓ or ✕ as ever. Not for a stored bill, a bank's notice or
+  Settle; while a sum is pending a hold evaluates it, as a tap does. The laptop page has Ctrl+Enter.
 - Date and time picker: the month, with the time on hour and minute wheels below it in the same
   card (as the reference), 24-hour or with AM/PM as the phone is set. Each step ticks. Future dates
   are selectable only through recurring items. The minutes step by quarters (00, 15, 30, 45; our
@@ -185,7 +189,11 @@ Our additions, between them (none is in the reference):
 ## Accounts
 
 - Net Assets card: Net Assets, Assets, Debts. Eye hides amounts (shows ****, Net Assets word
-  "Prosperous").
+  "Prosperous"), and with them every amount on Home, Calendar and Reports (our addition): totals,
+  bills, the budget card, bills to confirm, and the figures on the charts, whose shapes and percentages
+  stay. The Filter, an account's page, Budget and the bill page show theirs, as pages opened to read or
+  change one. Widgets go by the app lock alone. Kept on each device, never synced. The laptop page's eye
+  covers the same pages there, a category's own page in Reports included.
 - Net Assets over time (our addition, after the reference's asset trend): a line of net assets at the
   end of each accounting month, from the first with a bill, correction or deposit, at most twelve,
   the last point being now (the figure above). Each month counts what was dated in or before it:
@@ -264,11 +272,18 @@ like a transfer, at today's rate where a currency differs; one into an account a
 it comes out of first, which the plan's page can change for later deposits. A deposit made before
 deposits came out of an account (1.1.2 and earlier) is kept as it was, adding to the receive account
 alone.
+- Hold a deposit, or tap it, for Delete, with Undo: both accounts go back to what they were without it,
+  and Undo puts it back as it was. On a Fixed or Increment plan the steps ticked are its deposits, oldest
+  first, so the menu says when that step's deposit was made and how much it was; the steps after it move
+  up one. Deposits past the last step are listed under the schedule.
 - Fixed: start, end (derived), period, repetitions, amount per repetition = target / repetitions.
 - Increment: starting amount, each deposit adds the starting amount; target = start x n(n+1)/2.
   Weekly 52 from 10 gives 13780. Schedule screen lists each date and deposit.
 - Flexible: target only.
 - My Plans list.
+- The pencil on a plan's page changes it: name, icon, amount, dates, both accounts and notes, not its
+  kind. Once it has deposits its currency and receive account stay, as they are counted in them, and
+  each deposit keeps the account it came out of. The laptop page has the same rules (`plan.save`).
 
 ### Recurring Transactions
 
@@ -407,7 +422,14 @@ Every gesture also has a visible way to do the same thing.
   about 90 ms: the reference cross-fades in about 70 ms, and a quarter-second slide read as waiting.
 - Hold a bill: Edit, Add again today, Delete. A swipe is never a delete, because it would catch people
   turning pages. Deleting a bill offers Undo for a few seconds, not a confirmation.
+- Hold a savings deposit, or tap it: Delete, with Undo.
+- Hold the save key on a new bill: save, then the next bill. Without it, + and the last time beside Tags.
 - Hold backspace on the keypad: clear the amount.
+
+### New bill tile
+
+A tile for the control centre, "New bill", opening the add page as a widget's + does. A lock set on the
+app is asked for first, and a locked phone is unlocked before that. The tile shows nothing of the wallet.
 
 ### Widgets
 

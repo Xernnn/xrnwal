@@ -3,7 +3,7 @@
 
 import { popover } from './components.js'
 import { ALL_LEDGERS, budgetFace } from './lib/wallet.js'
-import { go, ledgerCover, S } from './state.js'
+import { amounts, go, ledgerCover, S } from './state.js'
 import { glyph, h, icon, ring } from './ui.js'
 import { LEDGER_COVER_COLORS } from './lib/seed.js'
 import { argb } from './lib/wallet.js'
@@ -57,7 +57,7 @@ export function budgetLine(name, value, cls = '', accent = null) {
  * holds a face and the block opens the Budget page.
  */
 export function budgetBlock(status, onHome, extra = null) {
-  const w = S.wallet
+  const w = amounts()
   const lines = [budgetLine('Budget', w.plain(status.setCents))]
   if (status.carriedCents !== 0) lines.push(budgetLine('Carried', w.signedPlain(status.carriedCents), status.carriedCents < 0 ? 'amber' : ''))
   if (status.remainingCents < 0) lines.push(budgetLine('Exceeded', w.plain(-status.remainingCents), 'amber'))
