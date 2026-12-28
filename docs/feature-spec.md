@@ -787,7 +787,8 @@ a phone (below).
   times and Same time as last, the currency and its ≈ base estimate, the keypad with + − × ÷, a
   transfer's accounts, swap (the currency moving with it) and fee, the ledger, Add again today and
   Delete with Undo. Enter saves, Ctrl+Enter saves and opens the next, Alt+1 to 3 switch the type,
-  Escape closes, `n` opens a new bill, and the number and operator keys type into the keypad.
+  Escape or a click beside it closes (a bill holding something not saved asks first, however it is
+  left: the window closing and Back too), `n` opens a new bill, and the number and operator keys type into the keypad.
   `#/bill/<id>` opens a bill over Home, which the laptop's search links to.
 - **Reports:** week, month, year or any span, over every ledger or one, filtered by tags, ledgers and
   accounts; the trend line with its average (fitted or scrolled), each type's category ranking with

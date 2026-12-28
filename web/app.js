@@ -5,7 +5,7 @@
 // (views/), routed by the address's #/name/args; this file is the frame around them.
 
 import { anyLayer, closeLayers, layerKey, typingIn } from './components.js'
-import { closeEditor, editorDirty, openEditor } from './editor.js'
+import { closeEditor, editorDirty, leaveFor, openEditor } from './editor.js'
 import { LockedOut, SignedOut } from './lib/api.js'
 import { removesRow } from './lib/changes.js'
 import { PROBLEMS } from './lib/doc.js'
@@ -154,9 +154,13 @@ function billAsked() {
   return Number(m[1])
 }
 
+/** The address of the page drawn, to go back to while the editor asks about its bill. */
+let drawnAt = location.href
+
 function render() {
   if (!S.wallet) return
   const asked = billAsked()
+  drawnAt = location.href
   const r = route()
   // Another section: Home's, Reports' and the Filter's ledger picks go back to the default ledger.
   if (pickTimer.enter(sectionOf(r.name, r.args))) picksBack()
@@ -238,6 +242,14 @@ addEventListener('beforeunload', ev => {
 })
 
 addEventListener('hashchange', () => {
+  if (editorDirty()) {
+    // Back, or a page opened from outside, under a bill not saved: the address goes back to the page
+    // still showing, and the editor asks before it moves on.
+    const to = location.hash
+    history.pushState(null, '', drawnAt)
+    leaveFor(to)
+    return
+  }
   closeEditor()
   closeLayers()
   render()
