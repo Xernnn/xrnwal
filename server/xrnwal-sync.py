@@ -742,16 +742,30 @@ def nested_within(value, limit):
 
 
 def write_json(path, doc):
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    tmp = path + ".tmp"
     # json.dumps, not json.dump: dump writes through the encoder written in Python, several times
     # slower than dumps' for a big copy, and every change now writes the copy.
-    text = json.dumps(doc, ensure_ascii=False, separators=(",", ":"))
-    with open(tmp, "w", encoding="utf-8") as f:
-        f.write(text)
+    write_bytes(path, json.dumps(doc, ensure_ascii=False, separators=(",", ":")).encode())
+
+
+def write_bytes(path, raw):
+    """[raw] as the file [path], whole or not at all, through a new file that takes its place."""
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "wb") as f:
+        f.write(raw)
         f.flush()
         os.fsync(f.fileno())
     os.replace(tmp, path)
+
+
+def write_state(user, doc, body):
+    """The user's copy, [doc], as state.json, with [body] its data already written as JSON: a big
+    wallet is turned into text once for its hash and its file. Its head is known from here on, so
+    the devices listening are answered without reading it all back. Under `lock`."""
+    meta = {k: v for k, v in doc.items() if k != "data"}
+    text = json.dumps(meta, ensure_ascii=False, separators=(",", ":")).encode()
+    write_bytes(user_dir(user, "state.json"), text[:-1] + b',"data":' + body + b"}")
+    heads[user] = (state_stamp(user), head_of(doc))
 
 
 def filed_number(name):
@@ -784,7 +798,13 @@ def keep_old(user, cur):
     if not cur.get("version"):
         return
     history = user_dir(user, "history")
-    write_json(history_path(history, cur), cur)
+    # The file as it is, when it is one written here (its version comes first): the same as [cur]
+    # written out again, for a fraction of the time.
+    with open(user_dir(user, "state.json"), "rb") as f:
+        raw = f.read()
+    if not raw.startswith(b'{"version":%d,' % cur["version"]):
+        raw = json.dumps(cur, ensure_ascii=False, separators=(",", ":")).encode()
+    write_bytes(history_path(history, cur), raw)
     # The oldest filed go, not the lowest numbers: once state.json is put back from an older copy
     # the numbers go backwards, and the copy just filed was the lowest, so it went at once.
     names = [n for n in os.listdir(history) if n.endswith(".json") and HISTORY_ID.fullmatch(n[:-5])]
@@ -795,7 +815,7 @@ def keep_old(user, cur):
     daily = user_dir(user, "daily")
     day = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     if not os.path.exists(os.path.join(daily, f"{day}.json")):
-        write_json(os.path.join(daily, f"{day}.json"), cur)
+        write_bytes(os.path.join(daily, f"{day}.json"), raw)
     days = sorted(n for n in os.listdir(daily) if re.fullmatch(r"\d{4}-\d{2}-\d{2}\.json", n))
     for n in days[:-KEEP_DAYS]:
         os.remove(os.path.join(daily, n))
@@ -1617,15 +1637,18 @@ def state_stamp(user):
         return None
 
 
+def head_of(doc):
+    return {"version": doc["version"], "tag": doc.get("tag", ""), "base": base_currency(doc.get("data"))}
+
+
 def head(user):
-    """The copy's version, tag and base currency, read again only once state.json has changed.
-    Under `lock`."""
+    """The copy's version, tag and base currency, read again only once state.json has been changed
+    by something other than write_state. Under `lock`."""
     stamp = state_stamp(user)
     hit = heads.get(user)
     if hit and stamp is not None and hit[0] == stamp:
         return hit[1]
-    doc = read_state(user)
-    found = {"version": doc["version"], "tag": doc.get("tag", ""), "base": base_currency(doc.get("data"))}
+    found = head_of(read_state(user))
     heads[user] = (state_stamp(user), found)
     return found
 
@@ -1674,8 +1697,8 @@ def apply_changes(user, base, tag, checked, device, copy_version=None):
         data, applied, gone, logged = merge(data, checked, Since(window), at, copy_version)
         doc = cur
         if logged:
-            keep_old(user, cur)
             body = json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode()
+            keep_old(user, cur)
             doc = {
                 "version": cur["version"] + 1,
                 "tag": secrets.token_hex(8),
@@ -1685,8 +1708,7 @@ def apply_changes(user, base, tag, checked, device, copy_version=None):
                 "sha256": hashlib.sha256(body).hexdigest(),
                 "data": data,
             }
-            write_json(user_dir(user, "state.json"), doc)
-            heads.pop(user, None)
+            write_state(user, doc, body)
             log.append({"v": doc["version"], "tag": doc["tag"], "prev": cur.get("tag", ""), "at": at,
                         "by": device, "changes": logged})
     if logged:
@@ -1702,7 +1724,6 @@ def log_whole_copy(user, cur, doc, device):
     after state.json is written. The first copy over none isn't: a device with nothing reads it."""
     log = change_log(user)
     log.align(cur)
-    heads.pop(user, None)
     if not cur["version"]:
         log.cut()
         return []
@@ -2513,6 +2534,7 @@ class Handler(BaseHTTPRequestHandler):
                 # away: refused, even with If-Match: *. It says so, and the phone keeps its own copy.
                 return self.send(409, "the copy here was made by a newer version of the app: update this one",
                                  headers=doc_headers(cur))
+            body = json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode()
             keep_old(user, cur)
             doc = {
                 "version": cur["version"] + 1,
@@ -2523,7 +2545,7 @@ class Handler(BaseHTTPRequestHandler):
                 "sha256": hashlib.sha256(raw).hexdigest(),
                 "data": data,
             }
-            write_json(user_dir(user, "state.json"), doc)
+            write_state(user, doc, body)
             # Turned into changes, so the devices listening hear of it too.
             logged = log_whole_copy(user, cur, doc, doc["by"])
         self.send(200, '{"ok":true}', "application/json", doc_headers(doc))

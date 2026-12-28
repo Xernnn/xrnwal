@@ -1294,6 +1294,40 @@ class ChangesTest(ServerCase):
         self.assertEqual({k: v for k, v in wallet().items() if k not in ("bills", "billTags")},
                          {k: v for k, v in doc.items() if k not in ("bills", "billTags")})
 
+    def test_a_change_reads_the_copy_once_and_the_devices_listening_read_none(self):
+        # The copy was read twice and written as text three times for a change of one word.
+        tag = self.start()
+        with open(os.path.join(self.data, "users", "owner", "state.json"), "rb") as f:
+            before = f.read()
+        with unittest.mock.patch.object(srv, "read_state", wraps=srv.read_state) as reads:
+            _, answer, _ = self.post([{"table": "bills", "id": 1, "set": {"note": "Changed"}}], 1, tag)
+            self.assertEqual("Changed", self.listen(1, tag=tag)[1]["changes"][0]["set"]["note"])
+            self.assertEqual(204, self.listen(2, tag=answer["tag"])[0])
+        self.assertEqual(1, reads.call_count)
+        # What is filed away is the copy as it was, to the byte, and the new one reads as JSON.
+        for kept in ("history/1.json", f"daily/{srv.utc_day(time.time())}.json"):
+            with open(os.path.join(self.data, "users", "owner", kept), "rb") as f:
+                self.assertEqual(before, f.read())
+        with open(os.path.join(self.data, "users", "owner", "state.json"), "rb") as f:
+            raw = f.read()
+        doc = json.loads(raw)
+        self.assertEqual(json.dumps(doc, ensure_ascii=False, separators=(",", ":")).encode(), raw)
+        self.assertEqual((2, answer["tag"], "Changed"), (doc["version"], doc["tag"], doc["data"]["bills"][0]["note"]))
+
+    def test_a_copy_put_back_by_hand_is_filed_away_and_heard_of(self):
+        tag = self.start()
+        self.post([{"table": "bills", "id": 1, "set": {"note": "Changed"}}], 1, tag)
+        path = os.path.join(self.data, "users", "owner", "state.json")
+        with open(path) as f:
+            doc = json.load(f)
+        doc.update(version=9, tag="byhand")
+        with open(path, "w") as f:
+            json.dump(doc, f, indent=1)
+        self.assertEqual('"9"', self.call("GET", "/changes?after=1")[2]["ETag"])
+        self.assertEqual(200, self.post([{"table": "bills", "id": 1, "set": {"note": "Again"}}], 9, "byhand")[0])
+        with open(os.path.join(self.data, "users", "owner", "history", "9.json")) as f:
+            self.assertEqual(doc, json.load(f))
+
     def test_the_copy_written_keeps_the_envelope_old_apps_read(self):
         # ETag, X-Tag, X-Follows and the hash work as for a whole copy, so an older phone follows it.
         tag = self.start()
