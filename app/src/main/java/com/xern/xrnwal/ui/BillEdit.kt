@@ -19,7 +19,6 @@ import androidx.compose.material.icons.outlined.CreditCardOff
 import androidx.compose.material.icons.outlined.AddBox
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.window.Dialog
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.Spring
@@ -1360,7 +1359,7 @@ fun AccountDialog(
     val f = fmt()
     // Edge to edge, padded here: a dialog window that fits itself to the system bars starts below the
     // status bar but lays its content out a whole screen tall, so the foot fell off the bottom.
-    Dialog(onDismiss, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    AppDialog(onDismiss, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(Modifier.fillMaxSize().statusBarsPadding()) {
                 Row(Modifier.fillMaxWidth().height(60.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {

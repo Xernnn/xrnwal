@@ -20,7 +20,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddBox
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -112,7 +111,7 @@ internal fun TemplateRow(
                         .combinedClickable(source, null, onLongClick = { tick(); menu = true }) { onUse(template) }
                         .padding(horizontal = 3.dp, vertical = 4.dp),
                 ) { TemplateFace(template) }
-                DropdownMenu(menu, { menu = false }) {
+                AppMenu(menu, { menu = false }) {
                     DropdownMenuItem({ Text("Edit") }, { menu = false; onEdit(template) })
                     DropdownMenuItem({ Text("Arrange") }, { menu = false; onArrange() })
                     DropdownMenuItem({ Text("Delete", color = Color(0xFFFF3B30)) }, { menu = false; onDelete(template) })

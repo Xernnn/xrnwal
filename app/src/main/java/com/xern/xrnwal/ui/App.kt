@@ -150,15 +150,17 @@ fun WalletRoot(activity: MainActivity) {
                 // The pages stay composed so navigation survives unlocking, and so a file shared while
                 // locked is waiting afterwards. Hiding them from accessibility keeps bills unreadable.
                 Box(if (lockShown) Modifier.fillMaxSize().clearAndSetSemantics {} else Modifier.fillMaxSize()) {
-                    NavHost(
-                        navController = nav,
-                        startDestination = START,
-                        modifier = Modifier.ignoreTouchesDuringSlides(nav),
-                        enterTransition = { fadeIn(pageIn) + scaleIn(pageIn, initialScale = 0.98f) },
-                        exitTransition = { fadeOut(pageOut) },
-                        popEnterTransition = { fadeIn(pageIn) },
-                        popExitTransition = { fadeOut(pageOut) + scaleOut(pageOut, targetScale = 0.98f) },
-                    ) { routes() }
+                    CompositionLocalProvider(LocalLockShown provides lockShown) {
+                        NavHost(
+                            navController = nav,
+                            startDestination = START,
+                            modifier = Modifier.ignoreTouchesDuringSlides(nav),
+                            enterTransition = { fadeIn(pageIn) + scaleIn(pageIn, initialScale = 0.98f) },
+                            exitTransition = { fadeOut(pageOut) },
+                            popEnterTransition = { fadeIn(pageIn) },
+                            popExitTransition = { fadeOut(pageOut) + scaleOut(pageOut, targetScale = 0.98f) },
+                        ) { routes() }
+                    }
                 }
                 UndoBar(undo, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 100.dp))
                 if (lockShown) LockScreen(activity, onUnlock = activity::unlock)

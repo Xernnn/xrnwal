@@ -12,7 +12,6 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -153,7 +152,7 @@ fun AccountDetailScreen(id: Long) {
         actions = {
             Box {
                 IconButton({ menu = true }) { Icon(Icons.Filled.MoreVert, "More") }
-                DropdownMenu(menu, { menu = false }) {
+                AppMenu(menu, { menu = false }) {
                     DropdownMenuItem({ Text("Edit") }, {
                         menu = false
                         nav.navigate("account/edit?id=$id")

@@ -43,7 +43,6 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.*
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Snackbar
@@ -85,7 +84,6 @@ import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.zIndex
 import androidx.navigation.NavHostController
 import com.xern.xrnwal.data.Account
@@ -809,7 +807,7 @@ private fun ActionBillRow(bill: Bill, snapshot: Snapshot, showAccount: Boolean?,
     val tags = snapshot.tagIdsOf(bill.id)
     Box {
         BillRow(bill, snapshot, showAccount = showAccount, account = account, categories = categories, onLongClick = { tick(); menu = true }) { onOpen(bill) }
-        DropdownMenu(menu, { menu = false }, offset = DpOffset(16.dp, 0.dp)) {
+        AppMenu(menu, { menu = false }, offset = DpOffset(16.dp, 0.dp)) {
             DropdownMenuItem(
                 { Text("Edit") },
                 { menu = false; nav.navigate("edit?id=${bill.id}") },
@@ -897,7 +895,7 @@ private fun BillAndAdjustmentDays(
 
 @Composable
 fun DialogCard(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
-    Dialog(onDismissRequest = onDismiss) {
+    AppDialog(onDismiss) {
         Surface(Modifier.fillMaxWidth(), shape = CardShape, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
             Column(Modifier.padding(20.dp), content = content)
         }
@@ -983,11 +981,10 @@ fun ConfirmDialog(
     onDismiss: () -> Unit,
     onConfirm: () -> Unit,
 ) {
-    AlertDialog(
-        onDismissRequest = onOutside ?: onDismiss,
+    AppAlert(
+        onDismiss = onOutside ?: onDismiss,
         title = { Text(title) },
         text = if (message.isEmpty()) null else ({ Text(message) }),
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         confirmButton = {
             TextButton(onClick = onConfirm) {
                 Text(confirm, color = if (danger) Color(0xFFFF3B30) else MaterialTheme.colorScheme.primary)

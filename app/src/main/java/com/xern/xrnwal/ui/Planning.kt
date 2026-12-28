@@ -19,7 +19,6 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -607,7 +606,7 @@ private fun DepositHold(deposit: SavingsDeposit, detail: String? = null, content
     var menu by remember { mutableStateOf(false) }
     Box {
         content(Modifier.combinedClickable(onLongClick = { tick(); menu = true }) { menu = true })
-        DropdownMenu(menu, { menu = false }, offset = DpOffset(16.dp, 0.dp)) {
+        AppMenu(menu, { menu = false }, offset = DpOffset(16.dp, 0.dp)) {
             DropdownMenuItem(
                 {
                     Column {
