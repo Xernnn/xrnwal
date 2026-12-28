@@ -219,7 +219,8 @@ export async function commit(api, current, edit, { at = Date.now(), tries = 4 } 
       // A number this page can't keep exactly: the copy is read whole, and shown read only.
       if (hasUnsafeNumber(sent.text)) return { ...(await api.state()), id, gone: answer.gone ?? [], others: answer.others ?? [] }
       const moved = String(answer.version) !== String(copy.version)
-      return {
+      const others = answer.others ?? []
+      const stored = {
         doc: applyAnswer(copy.doc, answer),
         text: null,
         version: String(answer.version),
@@ -227,8 +228,14 @@ export async function commit(api, current, edit, { at = Date.now(), tries = 4 } 
         updated: moved ? new Date().toISOString() : copy.updated,
         id,
         gone: answer.gone ?? [],
-        others: answer.others ?? []
+        others
       }
+      // This new bill had got here before, its answer lost: done again on it as it stands, which
+      // takes away a tag or a part it was sent with then and doesn't have now.
+      const sentBefore = [edit, ...(edit.edits ?? [])].some(e => e.kind === 'add' && others.some(c => c.new && c.table === 'bills' && c.id === e.id))
+      if (!sentBefore) return stored
+      const again = await commit(api, stored, edit, { at, tries })
+      return { ...again, gone: [...stored.gone, ...again.gone], others: [...others, ...again.others] }
     }
     if (sent.status === 409) return putCommit(api, copy, edit, tries)
     if (i + 1 >= tries) throw new ServerError(410, 'changed again and again')

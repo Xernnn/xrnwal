@@ -352,6 +352,30 @@ test('Ctrl+Enter saves and opens the next bill; Alt+1/2/3 switch the tabs; Shift
   await closed()
 })
 
+test('a bill whose answer is lost on the way back is saved once, however often Enter is pressed', async () => {
+  const count = stored().bills.length
+  await value(`(() => {
+    const read = Response.prototype.text
+    let lost = false
+    Response.prototype.text = async function () {
+      const text = await read.call(this)
+      if (lost || !this.url.endsWith('/changes')) return text
+      lost = true
+      throw new TypeError('Failed to fetch')
+    }
+  })()`)
+  await newBill()
+  await page.click('.category[data-category="1"]')
+  await page.type('18')
+  await page.press('Enter')
+  await until(() => stored().bills.length === count + 1, 'the bill on the server')
+  await page.waitFor('document.querySelector(".editor .key-ok")?.disabled === false', 'the editor, still open')
+  await page.press('Enter')
+  await closed()
+  assert.equal(stored().bills.length, count + 1)
+  assert.equal(lastBill().amountCents, 1800)
+})
+
 test('Same time as last, the times of the day and the typed time set the bill\'s time', async () => {
   // A bill at 6:05 in the morning, then the next one offers it.
   await newBill()

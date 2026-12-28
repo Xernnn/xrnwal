@@ -151,8 +151,9 @@ const pairsKey = list => JSON.stringify([...(list ?? [])].filter(([, cents]) => 
 const copyOf = doc => JSON.parse(JSON.stringify(doc))
 
 /**
- * [doc] with [edit] done to it, as the phone would save it: {kind: 'add', form, at}, {kind: 'update',
- * id, changed}, {kind: 'delete', id}, {kind: 'restore', row, tagIds, parts?, shares?} (Undo after a
+ * [doc] with [edit] done to it, as the phone would save it: {kind: 'add', form, at, id?} ([id] from
+ * freshId, the same each time one new bill is sent, so a try whose answer was lost doesn't leave a
+ * second one), {kind: 'update', id, changed}, {kind: 'delete', id}, {kind: 'restore', row, tagIds, parts?, shares?} (Undo after a
  * delete, with the bill's billParts and billShares rows as they were), {kind:
  * 'batch', edits} (each in turn, all or nothing), or a kind registered in lib/edits.js. The bills stay
  * in id order and the bill tags in bill then tag order, as the phone writes them; every other row and
@@ -174,6 +175,8 @@ function doEdit(out, edit, now) {
     for (const e of edit.edits) id = doEdit(out, e, now)
     return id
   }
+  // Sent before, and the answer lost: the bill that got here goes, for what the page says now.
+  if (edit.kind === 'add' && (out.bills ?? []).some(r => r.id === edit.id)) doEdit(out, { kind: 'delete', id: edit.id }, now)
   const wallet = new Wallet(out)
   const bills = rows(out, 'bills')
   rows(out, 'billTags')
@@ -201,7 +204,7 @@ function doEdit(out, edit, now) {
     const form = edit.form
     // Not moved: the moment the editor opened, as the phone's page keeps the time it opened at.
     const atMillis = form.when ? browserMillis(form.when.day, form.when.minutes) : edit.at ?? now
-    const id = addBill(out, wallet, { ...form, atMillis }, form.tagIds ?? [])
+    const id = addBill(out, wallet, { ...form, atMillis }, form.tagIds ?? [], { id: edit.id })
     if (form.parts?.length || form.shares?.length) putSplits(out, bills.find(r => r.id === id), { parts: form.parts ?? [], shares: form.shares ?? [] })
     return id
   }
