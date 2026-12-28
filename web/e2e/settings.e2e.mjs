@@ -314,6 +314,26 @@ test('the wallet goes back to an earlier copy, which the server keeps the replac
   assert.deepEqual(stored(), now)
 })
 
+test('an earlier copy that cannot be read says so and is asked for once, until it is chosen again', async () => {
+  await open('#/sync', 'document.querySelectorAll("[data-copy]").length > 2 && document.querySelector("[data-go-back]")')
+  const cut = offline => page.call('Network.emulateNetworkConditions', { offline, latency: 0, downloadThroughput: -1, uploadThroughput: -1 })
+  const last = await page.eval('[...document.querySelectorAll("[data-copy]")].at(-1).dataset.copy')
+  await page.eval(`window.asks = 0; new PerformanceObserver(l => { window.asks += l.getEntries().filter(e => e.name.includes('/versions/')).length }).observe({ type: 'resource' })`)
+  await page.call('Network.enable')
+  await cut(true)
+  try {
+    await page.eval(`document.querySelector('[data-copy="${last}"]').click()`)
+    await page.waitFor('document.querySelector(".copy-head + .muted")?.textContent === "Can\'t reach the server"', 'why it is not there')
+    await new Promise(r => setTimeout(r, 500))
+    assert.ok(await page.eval('window.asks') <= 1, `asked ${await page.eval('window.asks')} times`)
+  } finally {
+    await cut(false)
+  }
+  await page.eval(`document.querySelector('[data-copy="${last}"]').click()`)
+  await page.waitFor('document.querySelector(".compare")', 'the copy read')
+  assert.deepEqual(page.errors, [])
+})
+
 test('a reminder is made on a picked weekday, switched off, and deleted from its menu', async () => {
   await open('#/reminders/new', 'document.querySelector(".reminder-form")')
   await page.click('[data-focus=reminder-name]')
