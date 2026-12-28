@@ -11,6 +11,7 @@ import {
   accountOrPerson, buildGrid, changeOf, changeText, columnHolding, defaultSpec, extrasOf, firstBillDay, gridBills, gridFileName, gridRows, isMoney, measureOf, ROW_NAMES, rowKinds,
   sameSpec, shadeOf, specOf, specText, stepColumn
 } from '../lib/analysis.js'
+import { blackFrom } from '../lib/colour.js'
 import { duplicatePairs, keeperOf, pairKey, snapshotOf } from '../lib/bulk.js'
 import { writeBills, writeCsv } from '../lib/csv.js'
 import { dateText, isoDay } from '../lib/periods.js'
@@ -18,7 +19,7 @@ import { argb, billCount, billDay } from '../lib/wallet.js'
 import { coverBubble } from '../parts.js'
 import { accountBubble, billDays, billRow } from '../rows.js'
 import { selectable } from '../select.js'
-import { go, local, readOnlyNow, render, S, setLocal, today, uiOf, write } from '../state.js'
+import { ACCENTS, go, local, readOnlyNow, render, S, setLocal, today, uiOf, write } from '../state.js'
 import { glyph, h, icon, toast } from '../ui.js'
 import { download } from './data.js'
 import { filterPills, setQuery } from './filter.js'
@@ -290,6 +291,8 @@ function gridCard(g, grid, extras) {
   focus.c = Math.min(Math.max(focus.c, 0), n)
   g.focus = focus
   const open = g.cell
+  // How deep a shade takes black figures, which on a dark page the white ones no longer read on.
+  const black = blackFrom(ACCENTS[w.settings.accent] ?? ACCENTS[0])
 
   const readName = h('span', { class: 'an-read-name' })
   const readValue = h('span', { class: 'an-read-value' })
@@ -313,7 +316,7 @@ function gridCard(g, grid, extras) {
     const on = !!open && open.c === c && (r < rows ? open.r === grid.rows[r].key : open.r === null)
     const isFocus = focus.r === r && focus.c === c
     return h('td', {
-      class: `an-cell${total ? ' an-total' : ''}${shade ? ' shaded' : ''}${pct > 52 && shade ? ' strong' : ''}${on ? ' on' : ''}`,
+      class: `an-cell${total ? ' an-total' : ''}${shade ? ' shaded' : ''}${shade && pct >= black ? ' strong' : ''}${on ? ' on' : ''}`,
       role: 'gridcell',
       tabindex: isFocus ? '0' : '-1',
       'data-r': String(r),

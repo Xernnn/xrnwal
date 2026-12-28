@@ -761,7 +761,9 @@ The sync server serves a page at its address ending in `/xrnwal/`, shown in the 
 Wallet. It works on the copy the phone syncs, with the phone's own rules for every figure and every
 change, and follows the phone's look: its dark and light palettes (as the system has them, or as
 chosen on this laptop), the accent and the expense and income colours from the synced settings,
-MiSans and the phone's icons. Wide windows get a side bar and two columns; narrow ones a bar at the
+MiSans and the phone's icons. Where one of those colours, or a tag's, is the colour of words it is
+darkened (light) or lightened (dark) just until they read, 4.5 to 1 (`web/lib/colour.js`); rings,
+bars and icons keep it as picked. Wide windows get a side bar and two columns; narrow ones a bar at the
 foot and one column. Since 0.2.0 it has every page of the phone's but those that only make sense on
 a phone (below).
 

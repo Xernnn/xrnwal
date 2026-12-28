@@ -5,6 +5,7 @@
 import { commit, makeApi, problemText, ReadOnly, SignedOut, unreachable } from './lib/api.js'
 import { applyChanges } from './lib/changes.js'
 import { EditProblem, hasUnsafeNumber, PROBLEMS, readOnlyReason } from './lib/doc.js'
+import { words } from './lib/colour.js'
 import { Listener } from './lib/live.js'
 import { today as todayHere } from './lib/periods.js'
 import { PickTimer, shownLedger as shownFor } from './lib/picks.js'
@@ -118,11 +119,18 @@ export function theme(settings = S.wallet?.settings) {
   else delete root.dataset.theme
   if (!settings) return
   const style = root.style
-  style.setProperty('--accent', ACCENTS[settings.accent] ?? ACCENTS[0])
+  const accent = ACCENTS[settings.accent] ?? ACCENTS[0]
+  style.setProperty('--accent', accent)
+  style.setProperty('--accent-text', words(accent))
   style.setProperty('--expense', argb(settings.expenseColor))
   style.setProperty('--income', argb(settings.incomeColor))
   style.setProperty('--expense-arrow', argb(settings.expenseArrowColor))
   style.setProperty('--income-arrow', argb(settings.incomeArrowColor))
+  // The same as words, which have to read on the page (lib/colour.js).
+  style.setProperty('--expense-text', words(settings.expenseColor))
+  style.setProperty('--income-text', words(settings.incomeColor))
+  style.setProperty('--expense-arrow-text', words(settings.expenseArrowColor))
+  style.setProperty('--income-arrow-text', words(settings.incomeArrowColor))
 }
 
 // ---- the copy ---------------------------------------------------------------------------------

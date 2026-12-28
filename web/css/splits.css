@@ -19,7 +19,7 @@
 .part-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .part-rest { color: var(--muted); font-size: 12.5px; }
 .part-amount { font-variant-numeric: tabular-nums; }
-.part-amount.expense { color: var(--expense); }
+.part-amount.expense { color: var(--expense-text); }
 .part-row.on .part-amount { font-weight: 700; }
 .part-remove { width: 32px; height: 32px; color: var(--muted); }
 .part-remove:hover { color: var(--text); }
@@ -44,18 +44,18 @@
 .share-amount { height: 36px; padding: 6px 10px; text-align: right; font-variant-numeric: tabular-nums; }
 .share-row:not(.on) .share-amount { opacity: 0.6; }
 .share-yours { display: flex; align-items: baseline; justify-content: space-between; padding: 6px 10px 2px; font-weight: 650; font-variant-numeric: tabular-nums; }
-.share-yours-amount.expense { color: var(--expense); }
+.share-yours-amount.expense { color: var(--expense-text); }
 
 /* ---- the account picker's people ---- */
-.account-card-amount.income { color: var(--income); }
-.account-card-amount.expense { color: var(--expense); }
+.account-card-amount.income { color: var(--income-text); }
+.account-card-amount.expense { color: var(--expense-text); }
 
 /* ---- Accounts: the people's rows, and a person's page ---- */
-.person-row .account-balance.income { color: var(--income); }
-.person-row .account-balance.expense { color: var(--expense); }
+.person-row .account-balance.income { color: var(--income-text); }
+.person-row .account-balance.expense { color: var(--expense-text); }
 .person-owed { display: flex; flex-direction: column; gap: 2px; padding: 0 18px 14px; }
 .person-owed-amount { font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .person-actions { display: flex; padding: 0 18px 18px; }
 .person-actions .settle-button { flex: 1; height: 42px; }
-.person .day-total.income { color: var(--income); }
-.person .day-total.expense { color: var(--expense); }
+.person .day-total.income { color: var(--income-text); }
+.person .day-total.expense { color: var(--expense-text); }

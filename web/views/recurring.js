@@ -5,11 +5,12 @@
 // form rows, and the keys these pages answer (N makes a new one; Enter saves an editor).
 
 import { anyLayer, chooseDialog, confirmDialog, datePicker, emptyNote, menu, pageHead, segmented, sheet, toggle, typingIn } from '../components.js'
+import { chipStyle } from '../lib/colour.js'
 import { currencyName, flag } from '../lib/money.js'
 import { dateText, timeText, weekday, WEEKDAY_NAMES, ymd } from '../lib/periods.js'
 import { accountName, amountText, MAX_EVERY, MAX_TIMES, nowAt, parseAmount, pastDates, pastQuestion, recurringProblem, ruleCard, tagText } from '../lib/planning.js'
 import { longLabel, ofWheel, REPEAT_UNITS, ruleTags, UNIT_LABELS, wheelCount, wheelUnit } from '../lib/schedule.js'
-import { argb, CREDIT, EXPENSE, TRANSFER } from '../lib/wallet.js'
+import { CREDIT, EXPENSE, TRANSFER } from '../lib/wallet.js'
 import { ledgerPicker } from '../parts.js'
 import { accountBubble, billDays } from '../rows.js'
 import { go, render, S, shown, shownLedger, today, uiOf, write } from '../state.js'
@@ -188,7 +189,7 @@ export function tagDialog(selected) {
         'aria-checked': String(chosen.has(t.id)),
         'data-tag': String(t.id),
         on: { click: () => { if (chosen.has(t.id)) chosen.delete(t.id); else chosen.add(t.id); draw() } }
-      }, h('span', { class: 'tag-chip', text: t.name, style: { color: argb(t.color), background: argb(t.color, 0.22) } }), chosen.has(t.id) ? icon('check', 'icon small accent-text') : null)))
+      }, h('span', { class: 'tag-chip', text: t.name, style: chipStyle(t.color) }), chosen.has(t.id) ? icon('check', 'icon small accent-text') : null)))
       : h('div', { class: 'muted pl-empty-line', text: 'No tags yet' }))
     draw()
   })
@@ -196,7 +197,7 @@ export function tagDialog(selected) {
 
 /** Tag chips, as a row shows the tags picked. */
 export const tagChips = ids => ids.map(id => S.wallet.tagById.get(id)).filter(Boolean)
-  .map(t => h('span', { class: 'tag-chip', text: t.name, style: { color: argb(t.color), background: argb(t.color, 0.22) } }))
+  .map(t => h('span', { class: 'tag-chip', text: t.name, style: chipStyle(t.color) }))
 
 /**
  * One amount typed in the owner's number format (the phone's numeric InputDialog): [cents] to start

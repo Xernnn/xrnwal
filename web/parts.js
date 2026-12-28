@@ -49,7 +49,7 @@ export function ledgerPicker(selected, onPick, { all = true, label = 'Ledger', a
 
 export function budgetLine(name, value, cls = '', accent = null) {
   return h('div', { class: 'budget-line' }, h('span', { class: 'muted', text: name }),
-    h('span', { class: `budget-value ${cls}` }, accent ? h('span', { class: 'accent-text', text: `${accent} ` }) : null, value))
+    h('span', { class: `budget-value ${cls}` }, accent ? h('span', { class: 'accent-words', text: `${accent} ` }) : null, value))
 }
 
 /**

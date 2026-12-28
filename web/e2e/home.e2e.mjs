@@ -587,6 +587,24 @@ const AMOUNTS = `(() => {
     .concat([...main.querySelectorAll('.chart-figure')].map(e => e.textContent).filter(Boolean))
 })()`
 
+test('coloured words read on what they are on, in light and dark', async () => {
+  // Amounts were 2 to 1 and the budget's percentage 1.4 to 1 on white.
+  const pale = `(async () => {
+    const { contrast, mix } = await import('./lib/colour.js')
+    const g = document.createElement('canvas').getContext('2d', { willReadFrequently: true })
+    const rgba = c => { g.clearRect(0, 0, 1, 1); g.fillStyle = c; g.fillRect(0, 0, 1, 1); const d = [...g.getImageData(0, 0, 1, 1).data]; return [d.slice(0, 3), d[3] / 255] }
+    const ground = el => { const [c, a] = rgba(getComputedStyle(el).backgroundColor); return a === 1 || !el.parentElement ? c : mix(c, ground(el.parentElement), a) }
+    const words = [...document.querySelectorAll('.row-amount, .arrow, .accent-words, .tag-chip, .version')]
+    return { seen: [...new Set(words.map(el => el.classList[0]))].sort().join(), pale: words.map(el => [el.textContent, contrast(rgba(getComputedStyle(el).color)[0], ground(el)) * (getComputedStyle(el).opacity === '1' ? 1 : 0)]).filter(([, r]) => r < 4.45) }
+  })()`
+  await phoneWrites(walletWith({ budgetEnabled: true, showTagsOnCard: true }), '#/')
+  for (const dark of [false, true]) {
+    await page.scheme(dark)
+    await settle()
+    assert.deepEqual(await page.eval(pale), { seen: 'accent-words,arrow,row-amount,tag-chip,version', pale: [] }, dark ? 'dark' : 'light')
+  }
+})
+
 test("the eye on Accounts covers every amount on Home, the Calendar and Reports, from a page's first frame", async () => {
   await phoneWrites(walletWith({ showBaseSymbol: true }), '#/accounts')
   await page.waitFor('document.querySelector(".ticket")', 'Accounts')

@@ -14,6 +14,7 @@
 
 import { confirmDialog, datePicker, dropLayer, menu, popover, pushLayer, sheet, topLayer, typingIn } from './components.js'
 import { problemText, SignedOut } from './lib/api.js'
+import { chipStyle } from './lib/colour.js'
 import { amountOf, changes, formOf, PROBLEMS } from './lib/doc.js'
 import { baseEstimate, fill, fittingSize, minuteStops, newTagColour, noteSuggestions, photoFileName, photoSize, sameTemplate, sameTimeFor, stepMinute, swapped, templateOf, timesOn, typedMinutes } from './lib/editor.js'
 import { backspace, centsText, currencyName, display, evaluate, flag, hasPendingSum, keypadText, parseMoney, press, sumCents, wholeUnits } from './lib/money.js'
@@ -895,7 +896,7 @@ function tagPopover(anchor) {
           list.querySelector(`[data-tag="${t.id}"]`)?.focus()
           drawPart('chips')
         } } },
-      h('span', { class: 'tag-chip', text: t.name, style: { color: argb(t.color), background: argb(t.color, 0.18) } }),
+      h('span', { class: 'tag-chip', text: t.name, style: chipStyle(t.color) }),
       on ? icon('check', 'icon small accent-text tag-check') : null)
     }))
     if (!tags.length) list.append(h('div', { class: 'tag-none muted', text: S.wallet.tags.length ? 'No match' : 'No tags yet' }))
@@ -1247,7 +1248,7 @@ function chips() {
       on: { click: ev => sharePopover(ev.currentTarget) } }, icon('share', 'icon small'), sharers.length ? h('span', { class: 'chip-text', text: sharers.join(', ') }) : null) : null,
     h('button', { class: `icon-chip tags-chip${tags.length ? ' on' : ''}`, type: 'button', 'aria-haspopup': 'dialog', 'aria-label': tags.length ? `Tags: ${tags.map(t => t.name).join(', ')}` : 'Tags', title: 'Tags', 'data-focus': 'ed-tags',
       on: { click: ev => tagPopover(ev.currentTarget) } }, icon('tag', 'icon small'),
-    tags.map(t => h('span', { class: 'tag-chip', text: t.name, style: { color: argb(t.color), background: argb(t.color, 0.2) } }))),
+    tags.map(t => h('span', { class: 'tag-chip', text: t.name, style: chipStyle(t.color) }))),
     taxChip(form, () => drawPart('chips')), // its tax label (tax-chip.js)
     e.sameTime ? h('button', { class: `icon-chip same-time${taken ? ' on' : ''}`, type: 'button', 'aria-pressed': String(!!taken), 'aria-label': 'Same time as last', title: 'Same time as last', 'data-focus': 'ed-same',
       on: { click: () => {

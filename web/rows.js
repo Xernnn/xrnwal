@@ -5,6 +5,7 @@
 // Shift-clicks pick bills to change at once instead (select.js).
 
 import { menu } from './components.js'
+import { chipStyle } from './lib/colour.js'
 import { lotOfBill } from './lib/holdings.js'
 import { partIn } from './lib/splits.js'
 import { billOf as rowBill } from './lib/wallet.js'
@@ -134,7 +135,7 @@ export function billRow(bill, { account = null, categories = null } = {}) {
   }
   const tags = w.tagsOf(bill.id)
   if (s.showTagsOnCard && tags.length) {
-    middle.push(h('div', { class: 'tags' }, tags.map(t => h('span', { class: 'tag-chip', text: t.name, style: { color: argb(t.color), background: argb(t.color, 0.22) } }))))
+    middle.push(h('div', { class: 'tags' }, tags.map(t => h('span', { class: 'tag-chip', text: t.name, style: chipStyle(t.color) }))))
   }
   let amount
   if (account?.kind === PERSON) {

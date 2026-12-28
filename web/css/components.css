@@ -12,8 +12,8 @@
 .sheet-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 10px 16px 16px; }
 .sheet-foot[hidden] { display: none; }
 .dialog-text { margin: 0; color: var(--muted); }
-.danger-text { color: var(--danger) !important; }
-.text-button.danger-solid { background: var(--danger); color: #fff !important; font-weight: 600; padding: 11px 18px; border-radius: 14px; }
+.danger-text { color: var(--danger-text) !important; }
+.text-button.danger-solid { background: #D92D23; color: #fff !important; font-weight: 600; padding: 11px 18px; border-radius: 14px; }
 @keyframes fade-in { from { opacity: 0; } }
 @keyframes grow-in { from { opacity: 0; transform: scale(0.98); } }
 
@@ -72,7 +72,7 @@ button.list-row:hover, a.list-row:hover { background: var(--hover); }
 .field-input { width: 100%; min-width: 0; padding: 10px 12px; border: 1px solid var(--outline); border-radius: 12px; background: var(--surface); color: var(--text); }
 .field-input:focus { outline: none; border-color: var(--accent); }
 textarea.field-input { resize: vertical; min-height: 72px; }
-.field-problem { min-height: 18px; color: var(--expense); font-size: 12px; }
+.field-problem { min-height: 18px; color: var(--expense-text); font-size: 12px; }
 .field-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
 
 /* ---- swatches and icons ---- */
@@ -94,7 +94,7 @@ textarea.field-input { resize: vertical; min-height: 72px; }
 .dp-weekday { padding: 4px 0; text-align: center; color: var(--muted); font-size: 11px; }
 .dp-day { aspect-ratio: 1; padding: 0; border: 0; border-radius: 50%; background: none; font-variant-numeric: tabular-nums; }
 .dp-day:hover:not(:disabled) { background: var(--hover); }
-.dp-day.today { color: var(--accent); font-weight: 700; }
+.dp-day.today { color: var(--accent-text); font-weight: 700; }
 .dp-day.on { background: var(--accent); color: var(--on-accent); font-weight: 700; }
 .dp-day:disabled { opacity: 0.3; cursor: default; }
 .dp-today { align-self: center; }

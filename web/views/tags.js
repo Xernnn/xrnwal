@@ -2,14 +2,14 @@
 // bills it is on, dragged into another order, and the editor: a name and one of twelve colours.
 
 import { colourGrid, confirmDialog, emptyNote, listRow, pageHead, sheet, toggle } from '../components.js'
+import { chipStyle } from '../lib/colour.js'
 import { billCount, tagBills } from '../lib/manage.js'
 import { TAG_COLORS } from '../lib/seed.js'
-import { argb } from '../lib/wallet.js'
 import { S, write } from '../state.js'
 import { h, icon } from '../ui.js'
 import { grip, isNew, pageKeys, saveOrder, sortable, withMenu } from './manage-kit.js'
 
-export const tagChip = (name, color, cls = '') => h('span', { class: `tag-chip ${cls}`, text: name, style: { color: argb(color), background: argb(color, 0.22) } })
+export const tagChip = (name, color, cls = '') => h('span', { class: `tag-chip ${cls}`, text: name, style: chipStyle(color) })
 
 function tagMenu(t) {
   return [

@@ -43,8 +43,8 @@
 .an-read-name { color: var(--muted); }
 .an-read-value { font-size: 17px; font-weight: 700; }
 .an-read-change { color: var(--muted); font-size: 13px; white-space: pre; }
-.an-read-change.expense { color: var(--expense); }
-.an-read-change.income { color: var(--income); }
+.an-read-change.expense { color: var(--expense-text); }
+.an-read-change.income { color: var(--income-text); }
 .an-scroll { overflow-x: auto; padding-bottom: 4px; }
 .an-grid { border-collapse: separate; border-spacing: 3px; min-width: 100%; font-size: 13px; }
 .an-grid th { font-weight: 500; color: var(--muted); white-space: nowrap; }
@@ -64,9 +64,9 @@
 .an-cell.strong { color: var(--on-accent); }
 .an-value { display: block; }
 .an-change { display: block; font-size: 11px; color: var(--muted); }
-.an-change.expense { color: var(--expense); }
-.an-change.income { color: var(--income); }
-.an-cell.strong .an-change { color: var(--on-accent); opacity: 0.7; }
+.an-change.expense { color: var(--expense-text); }
+.an-change.income { color: var(--income-text); }
+.an-cell.shaded .an-change { color: inherit; }
 .an-total { font-weight: 650; }
 td.an-total { background: var(--variant); }
 th.an-total { color: var(--text); }
