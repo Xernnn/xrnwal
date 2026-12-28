@@ -244,6 +244,40 @@ test('hidden, a page asks nothing; shown again, it catches up', async () => {
   assert.deepEqual([...one.errors, ...two.errors], [])
 })
 
+test('with the server away the page says Offline, keeps what was typed, and catches up by itself', async () => {
+  const offline = p => p.eval('(() => { const el = document.querySelector(".side .offline"); return !!el && !el.hidden && el.textContent })()')
+  const cut = on => two.call('Network.emulateNetworkConditions', { offline: on, latency: 0, downloadThroughput: -1, uploadThroughput: -1 })
+  assert.equal(await offline(two), false)
+  await cut(true)
+  await two.waitFor('document.querySelector(".side .offline")?.hidden === false', 'Offline', SOON)
+  assert.equal(await offline(two), 'Offline')
+  // Still there on the next page, and a save is refused in words, with the bill as typed.
+  await two.eval('location.hash = "#/calendar"')
+  await two.waitFor('document.title === "Calendar · xrnwal"', 'the Calendar')
+  assert.equal(await offline(two), 'Offline')
+  await two.eval('location.hash = "#/"')
+  await two.waitFor('document.querySelectorAll(".bill-row").length > 3', 'Home')
+  const bills = stored().bills.length
+  await two.press('n')
+  await two.waitFor('document.querySelector(".editor")', 'the editor')
+  await two.type('17.6')
+  await two.press('Enter')
+  await two.waitFor('document.querySelector(".toast")?.textContent === "Not saved. Check the connection."', 'the refusal')
+  assert.equal(await two.eval('document.querySelector(".amount-text")?.textContent'), '17.6')
+  assert.equal(stored().bills.length, bills)
+  const changed = homeBill(0)
+  await one.eval(`import('./state.js').then(m => m.write({ kind: 'update', id: ${changed.id}, changed: { note: 'While two was away' } }))`)
+  // Back: it says so and hears what it missed, and the bill saves as it was.
+  await cut(false)
+  await two.waitFor('document.querySelector(".side .offline")?.hidden === true', 'back', 15_000)
+  await caughtUp(two, 'two')
+  await two.press('Enter')
+  await closed(two)
+  await two.drawn()
+  assert.equal(stored().bills.at(-1).amountCents, 1760)
+  assert.deepEqual([...one.errors, ...two.errors], [])
+})
+
 // Last: the copy is read only from here on.
 test("a copy from a newer phone arriving while the pages are open makes them read only, and they keep up with it", async () => {
   const cur = server.stored()

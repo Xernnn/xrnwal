@@ -858,7 +858,9 @@ day's or one typed, else a new currency takes its rate now; the amount
   picked bills those still there, a field being typed in its words; while a button is held or the
   keyboard is in a field the page can't draw back as it was, the page is drawn again once that is
   over. A bill open on the page that another device deleted closes, saying so. Hidden, the page
-  asks nothing, and catches up when shown again.
+  asks nothing, and catches up when shown again. With the server away the foot of the rail says
+  Offline until it answers again; a save then is refused in words, what was typed staying to be
+  saved again. Nothing is kept to be sent later: the page only changes the server's copy.
 - **People** (Backups) are kept out of the page's accounts, its pickers, lists and figures, and out
   of the accounts an imported file's rows can go to.
 - **Read only:** a copy from a newer app (past version 5), one whose settings can't be read, or one with a whole

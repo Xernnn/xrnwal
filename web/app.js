@@ -70,6 +70,10 @@ hooks.signedOut = () => {
   signInView()
 }
 hooks.heard = heard
+hooks.reached = on => {
+  const line = document.querySelector('.offline')
+  if (line) line.hidden = on
+}
 // A lot's transfer opens its lot on the holding's page, not the bill editor (views/holdings.js).
 hooks.openEditor = (id, ...rest) => (holdings.openLotOf(id) ? undefined : openEditor(id, ...rest))
 
@@ -178,6 +182,7 @@ function render() {
     NAV.map(nav),
     h('button', { class: 'add-bill', type: 'button', 'aria-label': 'Add bill', title: 'Add bill (N)', disabled: !!S.readOnly, on: { click: () => openViaHook() } }, icon('plus')),
     h('div', { class: 'side-foot' },
+      h('div', { class: 'offline', role: 'status', hidden: !listener.away }, icon('cloudoff', 'icon small'), 'Offline'),
       h('button', { class: 'icon-button', type: 'button', 'aria-label': 'Sign out', title: 'Sign out', on: { click: signOutNow } }, icon('signout')),
       h('div', { class: 'version', text: VERSION })))
   let page
@@ -350,6 +355,7 @@ document.addEventListener('visibilitychange', () => {
   }
 })
 addEventListener('online', () => listener.nudge())
+addEventListener('offline', () => listener.doubt())
 
 // A day turning over while the page is open moves Today with it.
 let shownDay = today()

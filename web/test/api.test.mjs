@@ -3,7 +3,7 @@
 
 import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
-import { commit, makeApi, SignedOut } from '../lib/api.js'
+import { commit, makeApi, problemText, ServerError, SignedOut, unreachable } from '../lib/api.js'
 import { dayOf } from '../lib/periods.js'
 import { Wallet } from '../lib/wallet.js'
 import { receiptPng, sampleDoc } from './sample.mjs'
@@ -151,4 +151,15 @@ test('the page lists the earlier copies and reads one back', async () => {
   const doc = await api.earlier(older.id)
   assert.equal(doc.bills.length, first.bills.length)
   assert.equal(await api.earlier('20991231'), null)
+})
+
+test('a server that is away says so in words, whoever answers for it', () => {
+  // Funnel answers 502 for a service that is down; the network gone is a TypeError.
+  for (const err of [new ServerError(502, ''), new ServerError(503, ''), new ServerError(504, ''), new TypeError('Failed to fetch'), new DOMException('late', 'TimeoutError')]) {
+    assert.equal(unreachable(err), true)
+    assert.equal(problemText(err), "Can't reach the server")
+  }
+  assert.equal(unreachable(new ServerError(500, 'boom')), false)
+  assert.equal(problemText(new ServerError(500, 'boom')), 'Server error 500')
+  assert.equal(unreachable(new SignedOut('x')), false)
 })

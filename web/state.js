@@ -2,7 +2,7 @@
 // change it (write), the laptop's own choices kept in localStorage, and a few hooks app.js fills in
 // (render, signedOut, openEditor) so a view can ask for them without importing app.js.
 
-import { commit, makeApi, problemText, ReadOnly, SignedOut } from './lib/api.js'
+import { commit, makeApi, problemText, ReadOnly, SignedOut, unreachable } from './lib/api.js'
 import { applyChanges } from './lib/changes.js'
 import { EditProblem, hasUnsafeNumber, PROBLEMS, readOnlyReason } from './lib/doc.js'
 import { Listener } from './lib/live.js'
@@ -42,6 +42,8 @@ export const hooks = {
    * closes a bill open in the editor that went with them, and with [draw] draws the page again.
    */
   heard: () => {},
+  /** reached(true or false): the server is there again, or away. */
+  reached: () => {},
   /** openEditor(billId = null, options = {day, fill, template, again}) */
   openEditor: () => {}
 }
@@ -174,6 +176,7 @@ async function writeNow(edit, at, { quiet = false } = {}) {
   try {
     const stored = await commit(api, S.copy, edit, { at })
     setCopy(stored)
+    if (listener.away) listener.nudge()
     if (stored.others?.length) hooks.heard(stored.others, { draw: false })
     if (stored.gone?.length) toast(PROBLEMS.gone)
     if (!quiet) render()
@@ -185,8 +188,11 @@ async function writeNow(edit, at, { quiet = false } = {}) {
       toast(PROBLEMS[err.code] ?? 'Not saved')
     } else if (err instanceof ReadOnly) {
       toast(READ_ONLY[err.message] ?? 'Read only')
+    } else if (unreachable(err)) {
+      toast('Not saved. Check the connection.')
+      listener.doubt()
     } else {
-      toast(problemText(err))
+      toast(`Not saved: ${problemText(err)}`)
     }
     return null
   } finally {
@@ -230,6 +236,7 @@ export const listener = new Listener({
   hear,
   reread,
   signedOut: () => hooks.signedOut(),
+  reached: on => hooks.reached(on),
   visible: () => !document.hidden
 })
 

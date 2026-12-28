@@ -100,7 +100,13 @@ function itemsPanel(list) {
           if (!text) return
           ev.target.value = ''
           u.adding = ''
-          write({ kind: 'checklistItem.save', checklistId: list.id, text })
+          write({ kind: 'checklistItem.save', checklistId: list.id, text }).then(made => {
+            // Refused: its words are back in the field, unless the next item is being typed there.
+            if (made !== null || u.adding) return
+            u.adding = text
+            const field = document.querySelector('.item-add-input')
+            if (field && u.addingTo === list.id) field.value = text
+          })
         } else if (ev.key === 'Escape') {
           ev.preventDefault()
           ev.stopPropagation()

@@ -393,6 +393,16 @@ test('Checklist: a new list, items added one after another, ticked, changed in p
   assert.equal(await page.eval('document.activeElement?.dataset.focus'), 'add-item', 'the field keeps the cursor for the next')
   await page.waitFor(`document.querySelectorAll('.item-row').length === 3`, 'three rows')
 
+  // Not saved, an item's words are back in the field to send again.
+  await page.call('Network.enable')
+  await page.call('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: -1, uploadThroughput: -1 })
+  await page.click('.item-add-input')
+  await page.type('Rope\n')
+  await page.waitFor('document.querySelector(".toast")?.textContent === "Not saved. Check the connection."', 'the refusal')
+  assert.equal(await page.eval('document.querySelector(".item-add-input").value'), 'Rope')
+  await page.call('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 })
+  for (let i = 0; i < 4; i++) await page.press('Backspace')
+
   await page.click(`.item-row[data-item="${items[1].id}"] .item-box`)
   await storedWhen(d => d.checklistItems.find(i => i.id === items[1].id).done === true, 'ticked')
   assert.equal(await one(`.checklist-row[data-checklist="${list.id}"] .row-value`), '1/3')

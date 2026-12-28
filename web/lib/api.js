@@ -9,6 +9,7 @@ import { applyEdit, hasUnsafeNumber, readOnlyReason } from './doc.js'
 
 const CLIENT = 'xrnwal-web'
 const DEVICE = 'Laptop'
+const SAVE_LATE_MS = 30_000 // a save with no answer by now is refused, and what was typed is there to save again
 const HINT = 'xrn.signedIn' // shared with the other pages on this host, and set by the xrnhub window
 
 export class SignedOut extends Error {}
@@ -20,12 +21,15 @@ export class ServerError extends Error {
   }
 }
 
+/** Whether [err] means the server didn't answer: no network, too long, or Funnel saying it is down. */
+export const unreachable = err => (err instanceof ServerError ? [502, 503, 504].includes(err.status) : err instanceof TypeError || err?.name === 'AbortError' || err?.name === 'TimeoutError')
+
 /** A few words for what went wrong, as the phone's sync line says them. */
 export function problemText(err) {
   if (err instanceof SignedOut) return 'Signed out'
   if (err instanceof LockedOut) return 'Too many wrong passwords'
+  if (unreachable(err)) return "Can't reach the server"
   if (err instanceof ServerError) return err.status >= 500 ? `Server error ${err.status}` : `Server answered ${err.status}`
-  if (err instanceof TypeError || err?.name === 'AbortError') return "Can't reach the server"
   return 'Something went wrong'
 }
 
@@ -123,7 +127,7 @@ export function makeApi({ base = '/xrnwal/', auth = null, fetch = globalThis.fet
     async postChanges({ base, tag, copyVersion = null, changes }) {
       const body = { base: Number(base), tag: tag || '', changes }
       if (copyVersion !== null) body.copyVersion = copyVersion
-      const res = await call('changes', { method: 'POST', body: JSON.stringify(body), headers: { 'X-Device': DEVICE } })
+      const res = await call('changes', { method: 'POST', body: JSON.stringify(body), headers: { 'X-Device': DEVICE }, signal: AbortSignal.timeout(SAVE_LATE_MS) })
       return answerOf(res, [200, 409, 410])
     },
 
