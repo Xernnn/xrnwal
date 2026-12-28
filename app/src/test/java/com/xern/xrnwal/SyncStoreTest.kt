@@ -66,6 +66,24 @@ class SyncStoreTest {
         assertNull(SyncStore(prefs).load().version)
     }
 
+    /** The keystore failing once at a start threw away every change waiting to be sent, as if disconnected. */
+    @Test fun changesWaitingAreKeptWhileTheKeystoreCantGiveTheLogin() {
+        val prefs = MemoryPrefs()
+        val store = SyncStore(prefs)
+        assertEquals("nothing will ever go up", SyncStore.Fate.FORGET, store.fateOfChanges(connecting = false))
+        assertEquals("not while the first sync runs", SyncStore.Fate.KEEP, store.fateOfChanges(connecting = true))
+        // No keystore answers here, as on a phone whose keystore fails.
+        prefs.edit().putString("address", "https://a.net/xrnwal").putString("user", "alex").putString("password", "c2VhbGVk").commit()
+        assertNull(store.login())
+        assertTrue(store.connected)
+        assertEquals("alex", store.user())
+        assertEquals(SyncStore.Fate.SEND, store.fateOfChanges(connecting = false))
+        store.auto = false
+        assertEquals(SyncStore.Fate.KEEP, store.fateOfChanges(connecting = false))
+        store.forget()
+        assertEquals(SyncStore.Fate.FORGET, store.fateOfChanges(connecting = false))
+    }
+
     @Test fun aDeviceLoginStandsInForTheUserNameAndPassword() {
         val token = "xrndev_0a1b2c3d_" + "x".repeat(43)
         assertEquals(token, DeviceLogin.of(" $token\n"))
