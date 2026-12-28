@@ -5,7 +5,7 @@
 // (views/), routed by the address's #/name/args; this file is the frame around them.
 
 import { anyLayer, closeLayers, layerKey, typingIn } from './components.js'
-import { closeEditor, editorDirty, leaveFor, openEditor } from './editor.js'
+import { closeEditor, editorDirty, leaveFor, openEditor, setAside, takeUp } from './editor.js'
 import { LockedOut, SignedOut } from './lib/api.js'
 import { removesRow } from './lib/changes.js'
 import { PROBLEMS } from './lib/doc.js'
@@ -59,10 +59,13 @@ const NAV = [
 
 const root = document.getElementById('app')
 
+/** A bill being typed when the login ran out, kept until the owner has signed in again. */
+let setBy = null
+
 hooks.render = render
 hooks.signedOut = () => {
   listener.stop()
-  closeEditor()
+  setBy = setAside() ?? setBy
   closeLayers()
   signInView()
 }
@@ -86,6 +89,11 @@ async function start() {
   listener.start()
   if (!S.wallet) return gate('Nothing synced yet', true, true)
   render()
+  if (setBy) {
+    const bill = setBy
+    setBy = null
+    takeUp(bill)
+  }
   // Today's exchange rates, when the phone hasn't put them in the copy for a day, and the days the
   // holdings' figures are valued at (rates.js).
   updateRates()
@@ -235,7 +243,7 @@ document.addEventListener('keydown', ev => {
 
 // Unsaved work: the window holding this page asks before it closes or moves on.
 addEventListener('beforeunload', ev => {
-  if (S.saving || editorDirty()) {
+  if (S.saving || editorDirty() || setBy) {
     ev.preventDefault()
     ev.returnValue = ''
   }

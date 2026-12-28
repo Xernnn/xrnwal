@@ -396,6 +396,31 @@ test('a bill opened filled in closes at once until something in it is changed', 
   await closed()
 })
 
+test('a bill typed when the sign-in runs out is there again after signing in, and saves', async () => {
+  const before = stored().bills.length
+  await newBill()
+  await page.type('31.7')
+  await page.click('.note-input')
+  await page.type('Garden shed')
+  await page.call('Network.clearBrowserCookies')
+  await page.press('Enter')
+  await page.waitFor('document.querySelector("form.signin")', 'the sign-in')
+  assert.equal(await value('!!document.querySelector(".editor-veil")'), false)
+  assert.equal(await value('(() => { const e = new Event("beforeunload", { cancelable: true }); dispatchEvent(e); return e.defaultPrevented })()'), true, 'the window still asks before closing')
+  await page.click('input[name=username]')
+  await page.type(USER)
+  await page.click('input[name=password]')
+  await page.type(LOGIN)
+  await page.press('Enter')
+  await opened()
+  assert.equal(await value('document.querySelector(".amount-text").textContent'), '31.7')
+  assert.equal(await value('document.querySelector(".note-input").value'), 'Garden shed')
+  assert.equal(stored().bills.length, before)
+  await page.press('Enter')
+  await closed()
+  assert.deepEqual([stored().bills.length, lastBill().amountCents, lastBill().note], [before + 1, 3170, 'Garden shed'])
+})
+
 test('the fee needs a paying account first, then reads in the bill\'s currency', async () => {
   await newBill()
   await page.click('.account-chip')

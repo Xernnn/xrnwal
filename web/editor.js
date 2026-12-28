@@ -58,9 +58,29 @@ export function openEditor(billId = null, options = {}) {
   const existing = billId === null ? null : S.wallet.billById.get(billId) ?? null
   if (billId !== null && !existing) return
   start(existing, options)
+  show()
+}
+
+function show() {
   S.editor.layer = pushLayer({ el: null, modal: true, close: () => closeEditor(), onKey: editorKey })
   document.addEventListener('paste', onPaste)
   draw()
+}
+
+/** Closes the editor for a sign-in to come first; the bill in it, when not saved, is for [takeUp] after it. */
+export function setAside() {
+  const e = editorDirty() ? S.editor : null
+  closeEditor()
+  return e
+}
+
+/** The editor again as [setAside] left it, on the copy read since. */
+export function takeUp(e) {
+  if (S.readOnly || S.editor || !S.wallet) return
+  if (e.existing && !S.wallet.billById.has(e.existing.id)) return toast(PROBLEMS.gone)
+  S.editor = e
+  e.busy = false
+  show()
 }
 
 /**
