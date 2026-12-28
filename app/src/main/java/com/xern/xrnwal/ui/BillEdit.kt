@@ -91,6 +91,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
@@ -751,10 +752,12 @@ private fun BillPageContent(
                         .padding(horizontal = 12.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    val preview = remember(photo) { photo?.let { BitmapFactory.decodeFile(it)?.asImageBitmap() } }
-                    if (preview != null) {
+                    val preview = photo?.let { photoAt(it, 34.dp) }
+                    if (preview == PhotoRead.Reading) {
+                        Spacer(Modifier.size(34.dp))
+                    } else if (preview is PhotoRead.Read) {
                         Image(
-                            preview,
+                            preview.image,
                             "Attached photo",
                             Modifier.size(34.dp).clip(RoundedCornerShape(6.dp)).clickable { dialog = "photo" },
                             contentScale = ContentScale.Crop,
@@ -1485,14 +1488,38 @@ fun CurrencyDialog(onDismiss: () -> Unit, selected: String? = null, onPick: (Str
     OptionDialog("Currency", options, selected, { "${Currencies.info(it).flag}  $it  ${Currencies.info(it).name}" }, onDismiss, onPick)
 }
 
+private sealed interface PhotoRead {
+    data object Reading : PhotoRead
+    data object Unreadable : PhotoRead
+    class Read(val image: ImageBitmap) : PhotoRead
+}
+
+/** The photo at [path], read off the main thread: whole, or no larger than a square of [side] needs. */
+@Composable
+private fun photoAt(path: String, side: Dp? = null): PhotoRead {
+    val pixels = side?.let { with(LocalDensity.current) { it.roundToPx() } }
+    return produceState<PhotoRead>(PhotoRead.Reading, path, pixels) {
+        value = withContext(Dispatchers.IO) {
+            val options = BitmapFactory.Options()
+            if (pixels != null) {
+                options.inJustDecodeBounds = true
+                BitmapFactory.decodeFile(path, options)
+                options.inSampleSize = PhotoFiles.smallSample(options.outWidth, options.outHeight, pixels)
+                options.inJustDecodeBounds = false
+            }
+            BitmapFactory.decodeFile(path, options)?.let { PhotoRead.Read(it.asImageBitmap()) } ?: PhotoRead.Unreadable
+        }
+    }.value
+}
+
 /** The attached photo, as large as the screen allows, with a way to take it off the bill. */
 @Composable
 private fun PhotoDialog(path: String?, onDismiss: () -> Unit, onRemove: () -> Unit) {
-    val photo = remember(path) { path?.let { BitmapFactory.decodeFile(it)?.asImageBitmap() } }
+    val photo = path?.let { photoAt(it) } ?: PhotoRead.Unreadable
     DialogCard(onDismiss) {
-        if (photo != null) {
-            Image(photo, "Attached photo", Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)), contentScale = ContentScale.FillWidth)
-        } else {
+        if (photo is PhotoRead.Read) {
+            Image(photo.image, "Attached photo", Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)), contentScale = ContentScale.FillWidth)
+        } else if (photo == PhotoRead.Unreadable) {
             Muted("The photo can't be read.")
         }
         Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {

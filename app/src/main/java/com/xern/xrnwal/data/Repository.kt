@@ -181,6 +181,16 @@ object PhotoFiles {
         return sample
     }
 
+    /**
+     * The power of two a kept photo is decoded at to fill a square of [side] pixels, its shorter side at
+     * least that. Whole, 1600 pixels hold some 7 MB of memory behind a picture the size of a finger.
+     */
+    fun smallSample(width: Int, height: Int, side: Int): Int {
+        var sample = 1
+        while (side > 0 && minOf(width, height) / (sample * 2) >= side) sample *= 2
+        return sample
+    }
+
     /** What a decoded picture is scaled by to bring its longest side down to [LONG_EDGE]; never up. */
     fun scale(width: Int, height: Int): Float = minOf(1f, LONG_EDGE.toFloat() / maxOf(width, height, 1))
 
