@@ -55,6 +55,7 @@ import com.xern.xrnwal.data.BillCsv
 import com.xern.xrnwal.data.BillType
 import com.xern.xrnwal.data.CurrencyRate
 import com.xern.xrnwal.data.ImportResult
+import com.xern.xrnwal.data.Inbox
 import com.xern.xrnwal.data.Reminder
 import com.xern.xrnwal.data.Settings
 import com.xern.xrnwal.data.Snapshot
@@ -786,7 +787,7 @@ fun ImportScreen() {
     var parsed by remember { mutableStateOf<ImportResult?>(null) }
     var finished by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
-    val inbox = remember { File(context.filesDir, "inbox/received.csv") }
+    val inbox = remember { Inbox.file(context.filesDir) }
 
     fun load(text: String?) {
         finished = null

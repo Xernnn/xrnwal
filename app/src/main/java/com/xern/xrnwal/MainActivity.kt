@@ -17,6 +17,7 @@ import androidx.compose.runtime.setValue
 import androidx.core.content.IntentCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.lifecycleScope
+import com.xern.xrnwal.data.Inbox
 import com.xern.xrnwal.ui.WalletRoot
 import com.xern.xrnwal.ui.isLink
 import com.xern.xrnwal.work.TemplateShortcuts
@@ -25,7 +26,6 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
 
 class MainActivity : FragmentActivity() {
     /** True until the lock screen is passed. Ignored when no lock is set. */
@@ -135,12 +135,7 @@ class MainActivity : FragmentActivity() {
         val uri = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Parcelable::class.java) as? Uri ?: return
         lifecycleScope.launch {
             val saved = withContext(Dispatchers.IO) {
-                runCatching {
-                    val folder = File(filesDir, "inbox").apply { mkdirs() }
-                    contentResolver.openInputStream(uri)?.use { input ->
-                        File(folder, "received.csv").outputStream().use { input.copyTo(it) }
-                    } != null
-                }.getOrDefault(false)
+                runCatching { contentResolver.openInputStream(uri)?.use { Inbox.keep(it, Inbox.file(filesDir)) } }.getOrNull() == true
             }
             if (saved) {
                 inboxRevision++

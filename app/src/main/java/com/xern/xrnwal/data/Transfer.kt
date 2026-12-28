@@ -2,6 +2,8 @@ package com.xern.xrnwal.data
 
 import com.xern.xrnwal.domain.Csv
 import com.xern.xrnwal.domain.Money
+import java.io.File
+import java.io.InputStream
 import java.math.BigDecimal
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -31,6 +33,39 @@ data class ImportRow(
 data class ImportResult(val rows: List<ImportRow>, val skipped: List<String>)
 
 /** Finds columns by name, so column order and small naming differences do not matter. */
+/** The file shared to the app, kept until it is imported (ui/Assist.kt's ImportScreen). */
+object Inbox {
+    /** Some 160,000 of this app's own rows. More is no export of bills, and the page reads the file whole. */
+    const val MOST_BYTES = 16L * 1024 * 1024
+
+    fun file(filesDir: File): File = File(filesDir, "inbox/received.csv")
+
+    /**
+     * Keeps [input] as [target], byte for byte. False with nothing kept, and what waited there before
+     * still there, when it goes past [most] bytes: any app can share one, and an endless one filled the
+     * phone. A copy cut short is never taken for the file.
+     */
+    fun keep(input: InputStream, target: File, most: Long = MOST_BYTES): Boolean {
+        val part = File(target.parentFile!!.apply { mkdirs() }, "${target.name}.part")
+        try {
+            part.outputStream().use { output ->
+                val buffer = ByteArray(64 * 1024)
+                var total = 0L
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read < 0) break
+                    total += read
+                    if (total > most) return false
+                    output.write(buffer, 0, read)
+                }
+            }
+            return part.renameTo(target)
+        } finally {
+            part.delete()
+        }
+    }
+}
+
 object BillCsv {
     /**
      * Where an import looks up the Account column, by lower-case name: your accounts and people (docs/next.md
