@@ -628,8 +628,8 @@ test("the eye on Accounts covers every amount on Home, the Calendar and Reports,
   assert.notDeepEqual(await page.eval(AMOUNTS), [])
   // Loaded anew, hidden still; opened again, all back.
   await go('#/', pages[0][1], 'Home')
-  await page.eval('location.reload()')
-  await page.waitFor(pages[0][1], 'Home loaded anew')
+  await page.eval('window.before = true; location.reload()')
+  await page.waitFor(`!window.before && ${pages[0][1]}`, 'Home loaded anew')
   assert.deepEqual(await page.eval(AMOUNTS), [])
   await go('#/accounts', 'document.querySelector(".ticket")', 'Accounts')
   await page.click('.topbar .icon-button[aria-label="Show amounts"]')
