@@ -163,6 +163,7 @@ fun LedgerDetailScreen(id: Long) {
     }
     val bills = remember(s, id) { s.bills.filter { it.ledgerId == id } }
     val totals = remember(bills, s.allocations) { bills.totals(s.allocations) }
+    val days = remember(bills) { billDays(bills) }
     Page(
         ledger.name,
         actions = {
@@ -188,7 +189,7 @@ fun LedgerDetailScreen(id: Long) {
             }
         },
     ) {
-        ScrollBody {
+        BillsBody(days, s, onOpen = { nav.openBill(it.id) }) {
             Panel {
                 ListRow("Expenses", f.money(totals.expense))
                 Divider()
@@ -198,7 +199,7 @@ fun LedgerDetailScreen(id: Long) {
                 Divider()
                 ListRow("Bills", bills.size.toString())
             }
-            if (bills.isEmpty()) EmptyNote("No bills in this ledger") else BillDays(bills, s) { nav.openBill(it.id) }
+            if (bills.isEmpty()) EmptyNote("No bills in this ledger")
         }
     }
     if (confirm) {

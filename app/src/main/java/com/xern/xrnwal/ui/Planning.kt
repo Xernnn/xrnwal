@@ -709,7 +709,7 @@ fun RecurringDetailScreen(id: Long) {
         Page("Recurring Transactions") { EmptyNote("This item no longer exists") }
         return
     }
-    val bills = s.bills.filter { it.recurringId == id }
+    val days = remember(s, id) { billDays(s.bills.filter { it.recurringId == id }) }
     Page(
         "Recurring",
         actions = {
@@ -717,10 +717,7 @@ fun RecurringDetailScreen(id: Long) {
             IconButton({ nav.navigate("recurring/edit?id=$id") }) { Icon(Icons.Filled.Edit, "Edit") }
         },
     ) {
-        ScrollBody {
-            RecurringCard(rule) {}
-            BillDays(bills, s) { nav.openBill(it.id) }
-        }
+        BillsBody(days, s, onOpen = { nav.openBill(it.id) }) { RecurringCard(rule) {} }
     }
     if (confirm) {
         ConfirmDialog(
