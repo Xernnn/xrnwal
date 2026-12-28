@@ -13,7 +13,7 @@ import { netWorth } from '../lib/networth.js'
 import { browserOffset, localMinutes, shortDay, timeText, ymd } from '../lib/periods.js'
 import { TAG_COLORS } from '../lib/seed.js'
 import { billDay, CREDIT, PERSON, SAVINGS } from '../lib/wallet.js'
-import { accountBubble, adjustmentDay, adjustmentRow, billRow, dayHead } from '../rows.js'
+import { accountBubble, adjustmentDay, adjustmentRow, billRow, dayHead, lazyDays } from '../rows.js'
 import { go, hidden, render, S, setLocal, shown, today, uiOf, write } from '../state.js'
 import { h, icon, toast } from '../ui.js'
 import { holdingsSection } from './holdings.js'
@@ -172,7 +172,7 @@ function accountView(id) {
       saved !== 0 ? listRow({ title: 'From savings plans', value: shown(w.money(saved, account.currency)) }) : null,
       paid !== 0 ? listRow({ title: 'To savings plans', value: shown(w.money(-paid, account.currency)) }) : null)), () => accountMenu(account, { onPage: true }))
   const history = days.size
-    ? [...days].sort((a, b) => b[0] - a[0]).map(([day, d]) => dayCard(day, d, account))
+    ? lazyDays([...days].sort((a, b) => b[0] - a[0]).map(([day, d]) => () => dayCard(day, d, account)))
     : [emptyNote('No bills on this account')]
   const page = h('div', { class: 'account' },
     pageHead({

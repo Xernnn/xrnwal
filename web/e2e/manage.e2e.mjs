@@ -426,3 +426,27 @@ test('Checklist: a new list, items added one after another, ticked, changed in p
   assert.equal(doc.checklistItems.filter(i => i.checklistId === list.id).length, 0)
   assert.deepEqual(page.errors, [])
 })
+
+test("an account's and a ledger's days are drawn as they are scrolled to", async () => {
+  const doc = stored()
+  const like = doc.bills.find(b => b.type === 0 && b.accountId === 1)
+  const top = Math.max(...doc.bills.map(b => b.id))
+  for (let i = 1; i <= 100; i++) doc.bills.push({ ...like, id: top + i, note: `Day ${i}`, atMillis: like.atMillis - i * 86400000 })
+  await server.phonePut(doc)
+  const { bills } = new Wallet(doc)
+  for (const [hash, list, count] of [
+    ['#/accounts/1', '.account-history', bills.filter(b => b.accountId === 1 || b.toAccountId === 1).length],
+    [`#/ledgers/${like.ledgerId}`, '.ledger-history', bills.filter(b => b.ledgerId === like.ledgerId).length],
+    ['#/accounts/1', '.account-history', null] // another page before it: from the top again
+  ]) {
+    await open(hash, `document.querySelectorAll(${q(`${list} .day`)}).length > 30`)
+    assert.equal((await text(`${list} .day`)).length, 40)
+    if (count === null) break
+    for (let i = 0; i < 20 && await has('.lazy-more'); i++) {
+      await page.eval('document.querySelector(".main").scrollTop = 1e6')
+      await pause(100)
+    }
+    assert.equal((await text(`${list} .bill-row[data-bill]`)).length, count)
+  }
+  assert.deepEqual(page.errors, [])
+})
