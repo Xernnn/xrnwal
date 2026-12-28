@@ -115,6 +115,7 @@ class ServerCase(unittest.TestCase):
         srv.auth_cache.clear()
         srv.logs.clear()
         srv.heads.clear()
+        srv.kept_facts.clear()
         srv.prices_due.clear()
         srv.rate_files.clear()
         srv.rate_list = (None, [])
@@ -500,6 +501,52 @@ class SyncServerTest(ServerCase):
         self.put(document("a"), '"0"')
         srv.prune_photos("owner", force=True)
         self.assertEqual(json.loads(self.call("GET", "/photos")[1]), ["new.jpg"])
+
+    def reads(self):
+        """Every kept copy read from now on, as [(its name, whether `lock` was held)]."""
+        seen, read_doc = [], srv.read_doc
+
+        def read(path):
+            seen.append((os.path.basename(path), srv.lock.locked()))
+            return read_doc(path)
+
+        patch = unittest.mock.patch.object(srv, "read_doc", read)
+        patch.start()
+        self.addCleanup(patch.stop)
+        return seen
+
+    def test_an_earlier_copy_is_read_once_and_no_one_waits_for_it(self):
+        # Every sweep read all of them again, with `lock` held: 11 s for 80 copies of 10,000 bills.
+        self.call("PUT", "/photos/a.jpg", b"x", raw=True)
+        for i in range(6):
+            self.put(document(f"n{i}", photo="a.jpg"), f'"{i}"')
+        srv.kept_facts.clear()  # as after a restart
+        seen = self.reads()
+        srv.prune_photos("owner", force=True)
+        self.assertEqual([("1.json", False), ("2.json", False), ("3.json", False), ("4.json", False), ("5.json", False)],
+                         sorted(s for s in seen if s[0][0] in "12345" and len(s[0]) == 6))
+        self.assertEqual([], [name for name, locked in seen if locked])
+        listed = json.loads(self.call("GET", "/versions")[1])
+        self.assertEqual([5, 4, 3, 2, 1], [c["version"] for c in listed])
+        del seen[:]
+        srv.prune_photos("owner", force=True)
+        self.assertEqual(listed, json.loads(self.call("GET", "/versions")[1]))
+        self.assertEqual([], seen)
+        self.put(document("n6"), '"6"')
+        self.assertEqual([6, 5, 4, 3, 2, 1], [c["version"] for c in json.loads(self.call("GET", "/versions")[1])])
+        self.assertEqual(["6.json"], [name for name, _ in seen])
+
+    def test_an_earlier_copy_put_back_by_hand_is_read_again(self):
+        for i in range(3):
+            self.put(document(f"n{i}"), f'"{i}"')
+        self.assertEqual([1, 1], [c["bills"] for c in json.loads(self.call("GET", "/versions")[1])])
+        path = os.path.join(self.data, "users", "owner", "history", "1.json")
+        with open(path) as f:
+            doc = json.load(f)
+        doc["data"]["bills"] = []
+        with open(path, "w") as f:
+            json.dump(doc, f)
+        self.assertEqual([1, 0], [c["bills"] for c in json.loads(self.call("GET", "/versions")[1])])
 
     def test_an_unparseable_request_gets_an_answer(self):
         with socket.create_connection(("127.0.0.1", self.httpd.server_address[1]), timeout=10) as s:
@@ -1910,6 +1957,20 @@ class ChangesTest(ServerCase):
             os.remove(os.path.join(user, "daily", name))
         srv.prune_photos("owner", force=True)
         self.assertEqual([], json.loads(self.call("GET", "/photos")[1]))
+
+    def test_changes_are_answered_before_the_photos_are_swept(self):
+        # The first save in ten minutes waited for the sweep of every earlier copy.
+        tag = self.start()
+        swept = threading.Event()
+
+        def sweep(user, force=False):
+            time.sleep(1)
+            swept.set()
+
+        with unittest.mock.patch.object(srv, "prune_photos", sweep):
+            self.assertEqual(200, self.post([{"table": "bills", "id": 1, "set": {"note": "two"}}], 1, tag)[0])
+            self.assertFalse(swept.is_set())
+            self.assertTrue(swept.wait(10))
 
     def test_changes_need_the_login_and_a_page_of_this_site(self):
         tag = self.start()

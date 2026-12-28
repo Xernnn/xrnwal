@@ -173,6 +173,7 @@ fail_settled = threading.Condition(fail_lock)  # a login being checked has been 
 failures = {}  # client address -> (monotonic time, user name tried) of its recent wrong logins
 checking = {}  # client address -> how many of its logins are being checked right now
 pruned = {}  # user -> time.monotonic() of the last photo sweep
+kept_facts = {}  # user -> {path of an earlier copy: (its stamp, its facts)}, see facts_of
 devices = None  # DeviceTokens, made on first use: see device_tokens()
 session_key = b""  # signs the page's login cookies; see load_session_key()
 signed_out_lock = threading.Lock()
@@ -806,30 +807,65 @@ def bills_of(doc):
     return bills if isinstance(bills, list) else []
 
 
-def earlier_copies(user):
-    """What's kept, newest written first. A copy in both folders is listed once, by its history
-    name, since that's the one that goes first and its daily twin is still there when it does. Told
-    apart by more than their number (copy_key): after a rollback a copy with the number of another
-    was left out of the list."""
-    found = {}
-    for sub, pattern in (("daily", DAILY_ID), ("history", HISTORY_ID)):
-        folder = user_dir(user, sub)
-        if not os.path.isdir(folder):
-            continue
-        for n in os.listdir(folder):
-            if not n.endswith(".json") or not pattern.fullmatch(n[:-5]):
-                continue
-            doc = read_doc(os.path.join(folder, n))
-            if doc and isinstance(doc.get("version"), int):
-                found[copy_key(doc)] = {
-                    "id": n[:-5],
+def photos_named(doc):
+    return {b["photo"] for b in bills_of(doc) if isinstance(b, dict) and isinstance(b.get("photo"), str)}
+
+
+def facts_of(user, folder, name, held):
+    """What the list of earlier copies and the photo sweep want of one: {"key": copy_key, "entry": its
+    line in the list, "photos": those it names}, or None for one that can't be read. A kept copy is
+    never written again, so it is read once and known by its file's stamp from then on. Read every
+    time, the 80 of them took a phone's processor the better part of a minute, with every device
+    waiting on `lock` meanwhile."""
+    path = os.path.join(folder, name)
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    stamp = (st.st_ino, st.st_mtime_ns, st.st_size)
+    hit = kept_facts.get(user, {}).get(path)
+    if not hit or hit[0] != stamp:
+        doc = read_doc(path)
+        facts = None
+        if is_state(doc):
+            facts = {
+                "key": copy_key(doc),
+                "photos": photos_named(doc),
+                "entry": {
+                    "id": name[:-5],
                     "version": doc["version"],
                     "updated": doc.get("updated", ""),
                     "by": doc.get("by", ""),
                     "bills": len(bills_of(doc)),
                     # With its version, names the copy a device last had (a phone updating from 1.7.2).
                     "tag": doc.get("tag", ""),
-                }
+                },
+            }
+        hit = (stamp, facts)
+    held[path] = hit
+    return hit[1]
+
+
+def kept_copies(user):
+    """The facts of every copy in daily/, then history/ (facts_of). What has gone is forgotten."""
+    held, found = {}, []
+    for sub, pattern in (("daily", DAILY_ID), ("history", HISTORY_ID)):
+        folder = user_dir(user, sub)
+        for n in os.listdir(folder) if os.path.isdir(folder) else ():
+            if n.endswith(".json") and pattern.fullmatch(n[:-5]):
+                facts = facts_of(user, folder, n, held)
+                if facts:
+                    found.append(facts)
+    kept_facts[user] = held
+    return found
+
+
+def earlier_copies(user):
+    """What's kept, newest written first. A copy in both folders is listed once, by its history
+    name, since that's the one that goes first and its daily twin is still there when it does. Told
+    apart by more than their number (copy_key): after a rollback a copy with the number of another
+    was left out of the list."""
+    found = {facts["key"]: facts["entry"] for facts in kept_copies(user)}
     return sorted(found.values(), key=lambda e: (str(e["updated"]), e["version"]), reverse=True)
 
 
@@ -841,26 +877,17 @@ def earlier_path(user, name):
     return None
 
 
-def photos_named(doc):
-    return {b["photo"] for b in bills_of(doc) if isinstance(b, dict) and isinstance(b.get("photo"), str)}
-
-
 def prune_photos(user, force=False):
     """Deletes the photos that no kept copy names (and that aren't brand new)."""
     if not force and time.monotonic() - pruned.get(user, -PRUNE_EVERY_S) < PRUNE_EVERY_S:
         return
     pruned[user] = time.monotonic()
     folder = user_dir(user, "photos")
-    if not os.path.isdir(folder):
+    if not os.path.isdir(folder) or not os.listdir(folder):
         return
+    kept_copies(user)  # read before the lock is taken, so that under it only what is new since is
     with lock:
-        named = photos_named(read_state(user))
-        for sub in ("history", "daily"):
-            d = user_dir(user, sub)
-            if os.path.isdir(d):
-                for n in os.listdir(d):
-                    if n.endswith(".json"):
-                        named |= photos_named(read_doc(os.path.join(d, n)))
+        named = photos_named(read_state(user)).union(*(facts["photos"] for facts in kept_copies(user)))
     now = time.time()
     with photo_lock:
         for n in os.listdir(folder):
@@ -1666,7 +1693,6 @@ def apply_changes(user, base, tag, checked, device, copy_version=None):
         wake(user)
         if touches_holdings(logged):
             want_prices(user)
-        prune_photos(user)
     return {"version": doc["version"], "tag": doc.get("tag", ""), "applied": applied, "gone": gone,
             "others": flat(since)}
 
@@ -2645,6 +2671,7 @@ class Handler(BaseHTTPRequestHandler):
                 cur = head(user)
             return self.send_json(e.status, {"error": e.reason, "version": cur["version"], "tag": cur["tag"]})
         self.send_json(200, answer, {"ETag": f'"{answer["version"]}"', "X-Tag": answer["tag"]})
+        prune_photos(user)  # after the answer, as for a whole copy: the device needn't wait for it
 
     def do_POST(self):
         if self.route() == "/changes":
