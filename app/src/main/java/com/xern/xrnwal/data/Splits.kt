@@ -41,6 +41,8 @@ interface SplitDao {
     @Query("SELECT * FROM BillShare ORDER BY billId, accountId") fun shares(): Flow<List<BillShare>>
     @Query("SELECT * FROM BillPart") suspend fun partsNow(): List<BillPart>
     @Query("SELECT * FROM BillShare") suspend fun sharesNow(): List<BillShare>
+    @Query("SELECT * FROM BillPart WHERE billId = :billId") suspend fun partsNow(billId: Long): List<BillPart>
+    @Query("SELECT * FROM BillShare WHERE billId = :billId") suspend fun sharesNow(billId: Long): List<BillShare>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putParts(values: List<BillPart>)
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putShares(values: List<BillShare>)

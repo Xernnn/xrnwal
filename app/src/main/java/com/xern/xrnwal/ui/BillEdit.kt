@@ -128,6 +128,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.outlined.BookmarkAdd
 import androidx.compose.material.icons.outlined.History
 import com.xern.xrnwal.data.BillType
+import com.xern.xrnwal.data.BillWhole
 import com.xern.xrnwal.data.Category
 import com.xern.xrnwal.data.Snapshot
 import com.xern.xrnwal.data.Tag
@@ -239,6 +240,7 @@ private fun BillPageContent(
     val scope = rememberCoroutineScope()
     val ui = LocalAppUi.current
     val existing = remember { s.bills.firstOrNull { it.id == id } }
+    val stored = remember { existing?.let { BillWhole(it, s.tagIdsOf(it.id), s.partsOf(it.id), s.sharesOf(it.id)) } }
     // A bill read from a bank's notice, which saving records. One the reader couldn't make out comes with
     // the amount picked for it.
     val notice = remember {
@@ -520,7 +522,8 @@ private fun BillPageContent(
                     toast("Already recorded")
                 }
             } else {
-                repo.saveBill(bill, tagIds, splitParts, sharedWith)
+                val page = BillWhole(bill, tagIds, splitParts, sharedWith)
+                if (stored != null) repo.saveBill(page, opened = stored) else repo.saveBill(bill, tagIds, splitParts, sharedWith)
                 repo.store.update { it.recorded(bill, new = existing == null) }
             }
             if (existing == null) ui.lastEntry = LastEntry(at, System.currentTimeMillis())

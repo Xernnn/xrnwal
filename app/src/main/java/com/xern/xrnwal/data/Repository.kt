@@ -346,6 +346,17 @@ class Repository(
         id
     }
 
+    /**
+     * The bill page's [page] of a stored bill it had [opened]: an edit another device made to it since, which
+     * a sync put in under the page, keeps what the page didn't change ([BillWhole.savedOver]).
+     */
+    suspend fun saveBill(page: BillWhole, opened: BillWhole): Long = db.withTransaction {
+        val id = opened.bill.id
+        val now = dao.billNow(id)?.let { BillWhole(it, dao.tagIdsNow(id), splits.partsNow(id), splits.sharesNow(id)) }
+        val saved = if (now == null) page else page.savedOver(opened, now, snapshot.value::fixedAmount)
+        saveBill(saved.bill, saved.tagIds, saved.parts, saved.shares)
+    }
+
     fun updateBill(bill: Bill) = launchIo { dao.put(bill) }
 
     fun deleteBill(id: Long) = launchIo {
