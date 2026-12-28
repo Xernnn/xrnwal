@@ -923,6 +923,12 @@ def not_json_number(name):
     raise ValueError(f"{name} is no number JSON has")
 
 
+def as_kept(value):
+    """[value] as the text it is kept as. ValueError for what can't be written, or not so that every
+    device can read it back: half a character (an emoji cut in two), a number such as 1e999."""
+    return json.dumps(value, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode()
+
+
 def etag_version(header):
     return (header or "").strip().removeprefix("W/").strip('"')
 
@@ -2520,6 +2526,10 @@ class Handler(BaseHTTPRequestHandler):
             # Parsed, but past what json.dump can write back: it raised RecursionError after the
             # copy before was filed, and the phone got no answer. Refused before anything is written.
             return self.send(400, f"body nested deeper than {MAX_DEPTH} levels")
+        try:
+            body = as_kept(data)
+        except ValueError:
+            return self.send(400, "body holds half a character or a number JSON doesn't have")
         want = (self.headers.get("If-Match") or "").strip()
         if not want:
             return self.send(428, "If-Match required")
@@ -2534,7 +2544,6 @@ class Handler(BaseHTTPRequestHandler):
                 # away: refused, even with If-Match: *. It says so, and the phone keeps its own copy.
                 return self.send(409, "the copy here was made by a newer version of the app: update this one",
                                  headers=doc_headers(cur))
-            body = json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode()
             keep_old(user, cur)
             doc = {
                 "version": cur["version"] + 1,
@@ -2678,6 +2687,10 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(400, 'body must be {"base": <version>, "changes": [...]}')
         if not nested_within(body, MAX_DEPTH):
             return self.send(400, f"body nested deeper than {MAX_DEPTH} levels")
+        try:
+            as_kept(body)
+        except ValueError:
+            return self.send(400, "body holds half a character or a number JSON doesn't have")
         base, tag, copy_version = body.get("base"), body.get("tag", ""), body.get("copyVersion")
         if type(base) is not int or base < 0:
             return self.send(400, "base must be the version the device last had")

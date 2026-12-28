@@ -574,6 +574,24 @@ class SyncServerTest(ServerCase):
         self.assertEqual(self.call("GET", "/state")[2]["ETag"], '"1"')
         self.assertEqual(json.loads(self.call("GET", "/versions")[1]), [])
 
+    def test_what_cannot_be_written_or_read_back_is_refused_before_anything_is_written(self):
+        # Half an emoji raised as it was written, after the copy it replaced was filed: no answer.
+        # A number past the largest was written as Infinity, which no device reads as JSON.
+        self.put(document("kept"), '"0"')
+        for value in (rb'"\ud83d"', b"1e999", b"NaN", b"-Infinity"):
+            with self.subTest(value=value):
+                status, _, _ = self.call("PUT", "/state", b'{"bills":[{"id":0,"note":' + value + b"}]}",
+                                         {"If-Match": '"1"'}, raw=True)
+                self.assertEqual(400, status)
+                status, _, _ = self.call("POST", "/changes", b'{"base":1,"changes":[{"table":"bills","id":0,"set":{"note":'
+                                         + value + b"}}]}", raw=True)
+                self.assertEqual(400, status)
+        self.assertEqual(document("kept"), json.loads(self.call("GET", "/state")[1]))
+        self.assertEqual([], json.loads(self.call("GET", "/versions")[1]))
+        whole = rb'{"bills":[{"id":0,"note":"\ud83d\ude00"}]}'
+        self.assertEqual(200, self.call("PUT", "/state", whole, {"If-Match": '"1"'}, raw=True)[0])
+        self.assertEqual("\U0001f600", json.loads(self.call("GET", "/state")[1])["bills"][0]["note"])
+
     def test_a_document_nested_up_to_the_limit_is_taken(self):
         def nested(depth):  # {"bills": [{"tags": [[...]]}]}: the object holding bills is level 1
             return b'{"bills":[{"id":0,"tags":' + b"[" * (depth - 3) + b"]" * (depth - 3) + b"}]}"
