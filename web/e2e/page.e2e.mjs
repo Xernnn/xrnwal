@@ -95,7 +95,7 @@ test('n opens a new bill; typed sums and Enter save it as the phone would, on to
   assert.equal(await unloadAsks(), false)
 })
 
-test("a bill opened, changed and saved changes only what was changed; Escape leaves it as it was", async () => {
+test("a bill opened, changed and saved changes only what was changed; Escape, then Discard, leaves it as it was", async () => {
   const before = stored()
   await page.click(`.bill-row[data-bill="${added}"]`)
   await page.waitFor('document.querySelector(".editor")', 'the editor')
@@ -103,6 +103,7 @@ test("a bill opened, changed and saved changes only what was changed; Escape lea
   await page.press('9')
   assert.equal(await unloadAsks(), true)
   await page.press('Escape')
+  await page.click('.sheet .danger-solid')
   await closed()
   assert.deepEqual(stored(), before, 'Escape saved nothing')
 

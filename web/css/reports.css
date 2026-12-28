@@ -123,7 +123,7 @@ button.rank-row:hover, button.rank-row.lit { background: var(--hover); }
 .heat-cell.later { fill: var(--variant); fill-opacity: 0.35; }
 .heat-number { fill: var(--text); font-size: 11px; pointer-events: none; }
 .heat-number.on-dark { fill: #000; }
-.heat-number.later { fill: var(--muted); fill-opacity: 0.6; }
+.heat-number.later { fill: var(--muted); }
 .heat-pick { fill: none; stroke: var(--text); stroke-width: 1.5; }
 .weekday-bars { margin-top: 4px; }
 .weekday-bar { fill: var(--accent); fill-opacity: 0.45; }
@@ -156,7 +156,7 @@ button.rank-row:hover, button.rank-row.lit { background: var(--hover); }
 .rank-badge { position: absolute; right: -3px; bottom: -3px; display: grid; place-items: center; min-width: 20px; height: 20px; padding: 0 4px; border-radius: 999px; background: var(--accent); color: var(--on-accent); font-size: 11px; font-weight: 700; box-shadow: 0 0 0 2px var(--surface); }
 .top-empty { display: grid; place-items: center; padding: 32px 0 26px; }
 .link-button { padding: 4px 8px; border: 0; background: none; color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
-.link-button:hover { color: var(--accent); }
+.link-button:hover { color: var(--accent-text); }
 
 /* ---- a category's bills ---- */
 .category-head .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 0 1 auto; }

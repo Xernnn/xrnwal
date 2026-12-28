@@ -7,11 +7,12 @@
 // on the default ledger; another picked, or All ledgers, is for the moment (docs/default-ledger.md).
 
 import { anyLayer, emptyNote, periodSwitcher, typingIn } from '../components.js'
+import { chipStyle } from '../lib/colour.js'
 import { emptyQuery, filterHash } from '../lib/filter.js'
 import { byDay, fitClass, hasBills, homePage, LIST_ITEMS_SHOWN, nowHere, periodHolding, upcomingBill } from '../lib/home.js'
 import { monthOf, shiftPeriod, shortDay, timeText } from '../lib/periods.js'
 import { ruleTags, upcomingName, whenFrom } from '../lib/schedule.js'
-import { argb, EXPENSE, INCOME, TRANSFER } from '../lib/wallet.js'
+import { EXPENSE, INCOME, TRANSFER } from '../lib/wallet.js'
 import { budgetBlock, ledgerPicker } from '../parts.js'
 import { billIcon, dayBlock, foundLine } from '../rows.js'
 import { selectable } from '../select.js'
@@ -222,7 +223,7 @@ function upcomingRow(u) {
   }
   // The tags its bill will carry: the phone's row has none yet, as the bill isn't made.
   const tags = ruleTags(u.rule).map(id => w.tagById.get(id)).filter(Boolean)
-  if (s.showTagsOnCard && tags.length) middle.push(h('div', { class: 'tags' }, tags.map(t => h('span', { class: 'tag-chip', text: t.name, style: { color: argb(t.color), background: argb(t.color, 0.22) } }))))
+  if (s.showTagsOnCard && tags.length) middle.push(h('div', { class: 'tags' }, tags.map(t => h('span', { class: 'tag-chip', text: t.name, style: chipStyle(t.color) }))))
   const cents = bill.type === EXPENSE ? -bill.amountCents : bill.amountCents
   const cls = bill.type === EXPENSE ? 'expense' : bill.type === INCOME ? 'income' : ''
   const amount = bill.type === TRANSFER ? w.money(cents, bill.currency) : w.signed(cents, bill.currency)

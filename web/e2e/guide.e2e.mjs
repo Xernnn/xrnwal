@@ -81,6 +81,7 @@ test('Try it opens the page, or the real editor over the chapter', async () => {
   // The keys type into the real one, whatever pictures of it lie under it.
   await page.press('7')
   assert.equal(await page.eval('document.querySelector(".editor-veil .amount-text").textContent'), '7')
+  await page.press('Backspace')
   await page.press('Escape')
   await page.waitFor('!document.querySelector(".editor-veil")', 'the editor to close')
 })

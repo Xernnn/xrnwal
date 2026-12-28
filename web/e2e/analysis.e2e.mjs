@@ -102,6 +102,12 @@ async function shown() {
   })`)
 }
 
+/** Picks [label] in the menu [button] opens. */
+async function choose(button, label) {
+  await page.click(button)
+  await menuItem(label)
+}
+
 /** The same, from lib/analysis.js, as the page writes figures. */
 function written({ w, s, g }) {
   const fig = acc => {
@@ -140,8 +146,8 @@ test('Analysis opens from the side bar on the grid lib/analysis.js works out', a
 
 test('the columns, the figure, the rows and the filters change the grid', async () => {
   await fresh()
-  await page.click('.an-cols .segment:nth-child(3)')
-  await page.click('.an-measure .segment:nth-child(4)')
+  await choose('.an-cols', 'Quarter')
+  await choose('.an-measure', 'Count')
   await settle()
   assert.deepEqual(await shown(), written(expected({ cols: 'quarter', measure: 'count' })))
   await page.click('.an-rows')
@@ -153,7 +159,9 @@ test('the columns, the figure, the rows and the filters change the grid', async 
   await menuItem('Tax label')
   assert.deepEqual(await shown(), written(expected({ rows: 'tax', cols: 'quarter', measure: 'count' })))
   assert.deepEqual((await shown()).rows.map(r => r[0]), ['Work', 'No label'])
-  // The Filter's pills: Food (with Coffee and Noodles) only.
+  // The Filter's pills, behind its button: Food (with Coffee and Noodles) only.
+  assert.equal(await count('.an-filters'), 0)
+  await page.click('.an-filter')
   await page.click('.filter-pills [data-pill=categories]')
   await page.waitFor('document.querySelector(".filter-pop [data-category=\\"1\\"]")', 'the categories')
   await page.click('.filter-pop [data-category="1"]')
@@ -161,7 +169,7 @@ test('the columns, the figure, the rows and the filters change the grid', async 
   await settle()
   assert.deepEqual(await shown(), written(expected({ rows: 'tax', cols: 'quarter', measure: 'count', query: { categories: [1] } })))
   // Average and net.
-  await page.click('.an-measure .segment:nth-child(5)')
+  await choose('.an-measure', 'Average')
   await settle()
   assert.deepEqual(await shown(), written(expected({ rows: 'tax', cols: 'quarter', measure: 'average', query: { categories: [1] } })))
   // The Filter's words, as it matches them.
@@ -171,6 +179,30 @@ test('the columns, the figure, the rows and the filters change the grid', async 
   assert.equal(await page.eval('document.activeElement.dataset.focus'), 'an-search', 'the field keeps the keyboard')
   assert.deepEqual(await shown(), written(expected({ rows: 'tax', cols: 'quarter', measure: 'average', query: { categories: [1], text: 'flat' } })))
   assert.notDeepEqual(await shown(), written(expected({ rows: 'tax', cols: 'quarter', measure: 'average', query: { categories: [1] } })))
+  // Folded again, what narrows the grid stays in sight, and F opens the rest.
+  await page.eval('document.activeElement.blur()')
+  const seen = () => page.eval('[...document.querySelectorAll(".an-filters .filter-pill, .an-search")].filter(el => el.checkVisibility()).map(el => el.dataset.pill ?? el.dataset.when ?? "search")')
+  assert.equal((await seen()).length, 10)
+  await page.press('f')
+  await settle()
+  assert.deepEqual(await seen(), ['categories', 'search'])
+  assert.equal(await page.eval('document.querySelector(".an-filter").classList.contains("on")'), true)
+  await page.press('f')
+  await settle()
+  assert.equal((await seen()).length, 10)
+  assert.deepEqual(page.errors, [])
+})
+
+test("the grid's first figures come right under one row of controls", async () => {
+  // Four rows, some twenty buttons, stood over it: tabs for the columns and the figures, and every filter.
+  await fresh()
+  const over = await page.eval(`(() => {
+    const top = document.querySelector('.an-card').getBoundingClientRect().top
+    const els = [...document.querySelectorAll('.an-main button, .an-main input')].filter(el => el.checkVisibility() && el.getBoundingClientRect().bottom <= top)
+    return { rows: new Set(els.map(el => Math.round(el.getBoundingClientRect().top + el.offsetHeight / 2))).size, controls: els.length, top }
+  })()`)
+  assert.deepEqual([over.rows, over.controls], [1, 6])
+  assert.ok(over.top < 180, `the card starts at ${over.top}`)
   assert.deepEqual(page.errors, [])
 })
 
@@ -202,7 +234,7 @@ test('the keyboard walks the grid, Enter opens a cell\'s bills and Escape closes
   await settle()
   assert.equal(await count('.an-bills'), 0)
   // Off the grid, ← and → move the weeks, and T comes back to this one.
-  await page.click('.an-cols .segment:nth-child(1)')
+  await choose('.an-cols', 'Week')
   await page.eval('document.activeElement.blur()')
   const span = await one('.an-span-label')
   await page.press('ArrowLeft')
@@ -333,7 +365,7 @@ test('the Filter\'s results and the Calendar\'s day pick bills too, and leaving 
 
 test('a grid is saved as a view, changed, renamed, moved and deleted with Undo', async () => {
   await fresh()
-  await page.click('.an-cols .segment:nth-child(1)')
+  await choose('.an-cols', 'Week')
   await page.click('.an-rows')
   await menuItem('Account')
   await page.click('.an-save')
@@ -345,7 +377,7 @@ test('a grid is saved as a view, changed, renamed, moved and deleted with Undo',
   assert.equal(await one('.page-head .title'), 'Cafes')
   assert.equal(await count('.an-save'), 0, 'nothing to save yet')
   // A change shows Save, which keeps it in the view.
-  await page.click('.an-measure .segment:nth-child(4)')
+  await choose('.an-measure', 'Count')
   await settle()
   await page.click('.an-save')
   await stored(d => specOf(d.views.find(v => v.id === view.id).spec).measure === 'count', 'the view changed')

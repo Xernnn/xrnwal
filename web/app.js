@@ -5,7 +5,7 @@
 // (views/), routed by the address's #/name/args; this file is the frame around them.
 
 import { anyLayer, closeLayers, layerKey, typingIn } from './components.js'
-import { closeEditor, editorDirty, openEditor } from './editor.js'
+import { closeEditor, editorDirty, leaveFor, openEditor, setAside, takeUp } from './editor.js'
 import { LockedOut, SignedOut } from './lib/api.js'
 import { removesRow } from './lib/changes.js'
 import { PROBLEMS } from './lib/doc.js'
@@ -59,14 +59,21 @@ const NAV = [
 
 const root = document.getElementById('app')
 
+/** A bill being typed when the login ran out, kept until the owner has signed in again. */
+let setBy = null
+
 hooks.render = render
 hooks.signedOut = () => {
   listener.stop()
-  closeEditor()
+  setBy = setAside() ?? setBy
   closeLayers()
   signInView()
 }
 hooks.heard = heard
+hooks.reached = on => {
+  const line = document.querySelector('.offline')
+  if (line) line.hidden = on
+}
 // A lot's transfer opens its lot on the holding's page, not the bill editor (views/holdings.js).
 hooks.openEditor = (id, ...rest) => (holdings.openLotOf(id) ? undefined : openEditor(id, ...rest))
 
@@ -86,6 +93,11 @@ async function start() {
   listener.start()
   if (!S.wallet) return gate('Nothing synced yet', true, true)
   render()
+  if (setBy) {
+    const bill = setBy
+    setBy = null
+    takeUp(bill)
+  }
   // Today's exchange rates, when the phone hasn't put them in the copy for a day, and the days the
   // holdings' figures are valued at (rates.js).
   updateRates()
@@ -154,9 +166,13 @@ function billAsked() {
   return Number(m[1])
 }
 
+/** The address of the page drawn, to go back to while the editor asks about its bill. */
+let drawnAt = location.href
+
 function render() {
   if (!S.wallet) return
   const asked = billAsked()
+  drawnAt = location.href
   const r = route()
   // Another section: Home's, Reports' and the Filter's ledger picks go back to the default ledger.
   if (pickTimer.enter(sectionOf(r.name, r.args))) picksBack()
@@ -166,6 +182,7 @@ function render() {
     NAV.map(nav),
     h('button', { class: 'add-bill', type: 'button', 'aria-label': 'Add bill', title: 'Add bill (N)', disabled: !!S.readOnly, on: { click: () => openViaHook() } }, icon('plus')),
     h('div', { class: 'side-foot' },
+      h('div', { class: 'offline', role: 'status', hidden: !listener.away }, icon('cloudoff', 'icon small'), 'Offline'),
       h('button', { class: 'icon-button', type: 'button', 'aria-label': 'Sign out', title: 'Sign out', on: { click: signOutNow } }, icon('signout')),
       h('div', { class: 'version', text: VERSION })))
   let page
@@ -231,13 +248,21 @@ document.addEventListener('keydown', ev => {
 
 // Unsaved work: the window holding this page asks before it closes or moves on.
 addEventListener('beforeunload', ev => {
-  if (S.saving || editorDirty()) {
+  if (S.saving || editorDirty() || setBy) {
     ev.preventDefault()
     ev.returnValue = ''
   }
 })
 
 addEventListener('hashchange', () => {
+  if (editorDirty()) {
+    // Back, or a page opened from outside, under a bill not saved: the address goes back to the page
+    // still showing, and the editor asks before it moves on.
+    const to = location.hash
+    history.pushState(null, '', drawnAt)
+    leaveFor(to)
+    return
+  }
   closeEditor()
   closeLayers()
   render()
@@ -330,6 +355,7 @@ document.addEventListener('visibilitychange', () => {
   }
 })
 addEventListener('online', () => listener.nudge())
+addEventListener('offline', () => listener.doubt())
 
 // A day turning over while the page is open moves Today with it.
 let shownDay = today()

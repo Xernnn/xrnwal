@@ -6,19 +6,21 @@
 // in the page's side panel (#/analysis/<id>); Duplicates (#/analysis/duplicates) lists bills that
 // look entered twice, to merge or to keep apart. The figures are lib/analysis.js's.
 
-import { anyLayer, emptyNote, menu, pageHead, promptDialog, segmented, typingIn } from '../components.js'
+import { anyLayer, emptyNote, menu, pageHead, promptDialog, typingIn } from '../components.js'
 import {
   accountOrPerson, buildGrid, changeOf, changeText, columnHolding, defaultSpec, extrasOf, firstBillDay, gridBills, gridFileName, gridRows, isMoney, measureOf, ROW_NAMES, rowKinds,
   sameSpec, shadeOf, specOf, specText, stepColumn
 } from '../lib/analysis.js'
+import { blackFrom } from '../lib/colour.js'
 import { duplicatePairs, keeperOf, pairKey, snapshotOf } from '../lib/bulk.js'
 import { writeBills, writeCsv } from '../lib/csv.js'
+import { isEmptyQuery } from '../lib/filter.js'
 import { dateText, isoDay } from '../lib/periods.js'
 import { argb, billCount, billDay } from '../lib/wallet.js'
 import { coverBubble } from '../parts.js'
 import { accountBubble, billDays, billRow } from '../rows.js'
 import { selectable } from '../select.js'
-import { go, local, readOnlyNow, render, S, setLocal, today, uiOf, write } from '../state.js'
+import { ACCENTS, go, local, readOnlyNow, render, S, setLocal, today, uiOf, write } from '../state.js'
 import { glyph, h, icon, toast } from '../ui.js'
 import { download } from './data.js'
 import { filterPills, setQuery } from './filter.js'
@@ -37,7 +39,7 @@ const WIDE = typeof matchMedia === 'function' ? matchMedia('(min-width: 1280px)'
  * saved one. [from] is the saved spec it was opened from, so a change made on another device shows
  * when this one has none of its own.
  */
-const ui = () => uiOf('analysis', () => ({ grids: {} }))
+const ui = () => uiOf('analysis', () => ({ grids: {}, filtering: false }))
 
 function gridState(spec, from = null) {
   // Its ledger chips are the ledgers in use only: Analysis never counts an archived one (docs/archived.md).
@@ -88,7 +90,7 @@ function analysisView(args) {
       h('div', { class: 'an-main' },
         wide ? null : viewChips(views, key),
         controls(g, grid),
-        h('div', { class: 'an-filters' }, filterPills(g.f), searchBox(g)),
+        filters(g),
         gridCard(g, grid, extras),
         cellBills(g, grid))))
 }
@@ -191,12 +193,32 @@ function controls(g, grid) {
     render()
   }
   return h('div', { class: 'an-controls' },
-    segmented(COLUMN_TABS, g.cols, v => { g.cols = v; g.end = null; g.cell = null; g.focus = null; g.scroll = null; render() }, { label: 'Columns', className: 'an-cols' }),
     h('div', { class: 'switcher an-span', role: 'group', 'aria-label': 'Columns shown' },
       h('button', { class: 'icon-button', type: 'button', 'aria-label': 'Earlier', title: 'Earlier (←)', disabled: fixed || oldest, on: { click: () => step(-1) } }, icon('prev')),
       h('button', { class: 'switcher-label an-span-label', type: 'button', text: span, title: 'Today (T)', disabled: fixed, on: { click: () => { g.end = columnHolding(g.cols, t, S.wallet.rules); g.scroll = null; render() } } }),
       h('button', { class: 'icon-button', type: 'button', 'aria-label': 'Later', title: 'Later (→)', disabled: fixed, on: { click: () => step(1) } }, icon('next'))),
-    segmented(MEASURE_TABS, g.measure, v => { g.measure = v; render() }, { label: 'Figure', className: 'an-measure' }))
+    choice('Columns', COLUMN_TABS, g.cols, v => { g.cols = v; g.end = null; g.cell = null; g.focus = null; g.scroll = null; render() }, 'an-cols'),
+    choice('Figure', MEASURE_TABS, g.measure, v => { g.measure = v; render() }, 'an-measure'),
+    h('span', { class: 'topbar-gap' }),
+    h('button', { class: `pill filter-button an-filter${filtering(g) ? ' on' : ''}`, type: 'button', title: 'Filter (F)', 'aria-expanded': String(ui().filtering), 'data-focus': 'an-filter', on: { click: () => { ui().filtering = !ui().filtering; render() } } }, icon('filter', 'icon small'), 'Filter'))
+}
+
+/** What the columns or the figures are, as a pill that opens a menu of what else they can be. */
+function choice(label, options, value, onPick, cls) {
+  const name = options.find(([v]) => v === value)?.[1] ?? ''
+  const b = h('button', { class: `pill filter-pill ${cls}`, type: 'button', 'aria-haspopup': 'menu', 'aria-label': `${label}: ${name}`, title: label, 'data-focus': cls, on: {
+    click: () => menu(b, options.map(([v, text]) => ({ label: text, checked: v === value, run: () => { if (v !== value) onPick(v) } })))
+  } }, h('span', { text: name }), icon('down', 'icon tiny'))
+  return b
+}
+
+const filtering = g => !isEmptyQuery(g.f.query)
+
+/** The Filter's pills and words under its button: all of them while it is open, else only those in use. */
+function filters(g) {
+  const open = ui().filtering
+  if (!open && !filtering(g)) return null
+  return h('div', { class: `an-filters${open ? '' : ' folded'}` }, filterPills(g.f), open || g.f.query.text ? searchBox(g) : null)
 }
 
 /** The Filter's words, as its search matches them, at the end of the pills. */
@@ -290,6 +312,8 @@ function gridCard(g, grid, extras) {
   focus.c = Math.min(Math.max(focus.c, 0), n)
   g.focus = focus
   const open = g.cell
+  // How deep a shade takes black figures, which on a dark page the white ones no longer read on.
+  const black = blackFrom(ACCENTS[w.settings.accent] ?? ACCENTS[0])
 
   const readName = h('span', { class: 'an-read-name' })
   const readValue = h('span', { class: 'an-read-value' })
@@ -313,7 +337,7 @@ function gridCard(g, grid, extras) {
     const on = !!open && open.c === c && (r < rows ? open.r === grid.rows[r].key : open.r === null)
     const isFocus = focus.r === r && focus.c === c
     return h('td', {
-      class: `an-cell${total ? ' an-total' : ''}${shade ? ' shaded' : ''}${pct > 52 && shade ? ' strong' : ''}${on ? ' on' : ''}`,
+      class: `an-cell${total ? ' an-total' : ''}${shade ? ' shaded' : ''}${shade && pct >= black ? ' strong' : ''}${on ? ' on' : ''}`,
       role: 'gridcell',
       tabindex: isFocus ? '0' : '-1',
       'data-r': String(r),
@@ -505,7 +529,7 @@ function shownGrid() {
 }
 
 if (typeof document !== 'undefined') {
-  // ← and → move the columns a period, T back to today's, Escape closes a cell's bills; the grid's own
+  // ← and → move the columns a period, T back to today's, F opens the filters, Escape closes a cell's bills; the grid's own
   // cells take the arrows, Home, End and Enter themselves.
   document.addEventListener('keydown', ev => {
     if (ev.defaultPrevented || ev.isComposing || ev.ctrlKey || ev.metaKey || ev.altKey) return
@@ -524,6 +548,9 @@ if (typeof document !== 'undefined') {
       g.end = null
       g.scroll = null
       render()
+    } else if (ev.key === 'f' || ev.key === 'F') {
+      ev.preventDefault()
+      document.querySelector('.an-filter')?.click()
     } else if (ev.key === 'Escape' && g.cell) {
       ev.preventDefault()
       document.querySelector('.an-bills-close')?.click()

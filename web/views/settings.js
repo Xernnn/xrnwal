@@ -6,10 +6,11 @@
 // right-click menus and dragging rows into order.
 
 import { chooseDialog, colourGrid, dayCells, listGroup, listRow, pageHead, sheet, toggle, weekdayNames } from '../components.js'
+import { words } from '../lib/colour.js'
 import { money as moneyText, moneyFormat } from '../lib/money.js'
 import { fyLabel, fyOf, fyRange, LONG_MONTHS, MONTH_NAMES, monthOf, monthRange, shortDay, timeText, ymd } from '../lib/periods.js'
 import { BELONGING_LABELS, DECIMAL_LABELS, DEFAULT_EXPENSE, DEFAULT_INCOME, monthPreview, SEPARATOR_LABELS, SWATCHES, WEEKDAY_LONG, WEEKEND_LABELS } from '../lib/settings.js'
-import { argb, billDay, carriedBalance, totals } from '../lib/wallet.js'
+import { billDay, carriedBalance, totals } from '../lib/wallet.js'
 import { ACCENT_NAMES, ACCENTS, arrows, go, render, S, setLocal, shownLedger, theme, themeChoice, today, write } from '../state.js'
 import { bubble, h, icon, ring } from '../ui.js'
 
@@ -347,7 +348,7 @@ function colourDialog(key, title, sampleText) {
   const s = sheet({ title: 'Select color', size: 'small', className: 'colour-sheet' })
   const draw = () => {
     s.setBody([
-      h('div', { class: 'colour-sample' }, h('span', { class: 'muted', text: title }), h('span', { class: 'colour-sample-text', text: sampleText, style: { color: argb(choice) } })),
+      h('div', { class: 'colour-sample' }, h('span', { class: 'muted', text: title }), h('span', { class: 'colour-sample-text', text: sampleText, style: { color: words(choice) } })),
       colourGrid(SWATCHES, choice, c => {
         choice = c >>> 0
         draw()
@@ -373,7 +374,7 @@ function colorsView() {
   const isDefault = s.expenseColor === DEFAULT_EXPENSE && s.incomeColor === DEFAULT_INCOME && s.expenseArrowColor === DEFAULT_EXPENSE && s.incomeArrowColor === DEFAULT_INCOME
   const rows = COLOUR_SLOTS.map(([key, title, text]) => listRow({
     title,
-    end: h('span', { class: 'row-end-group' }, h('span', { class: 'slot-value', text: text(w), style: { color: argb(s[key]) } }), icon('next', 'icon small muted')),
+    end: h('span', { class: 'row-end-group' }, h('span', { class: 'slot-value', text: text(w), style: { color: words(s[key]) } }), icon('next', 'icon small muted')),
     onClick: () => colourDialog(key, title, text(w)),
     attrs: { 'data-slot': key }
   }))

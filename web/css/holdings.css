@@ -43,9 +43,9 @@
 /* ---- a holding's page ---- */
 .holding-card .list-row { min-height: 46px; }
 .holding-figure .row-value { margin-left: auto; color: var(--text); font-weight: 600; }
-.holding-figure .row-value.income { color: var(--income); }
-.holding-figure .row-value.expense { color: var(--expense); }
-.holding-figure .row-value.amber { color: var(--amber); }
+.holding-figure .row-value.income { color: var(--income-text); }
+.holding-figure .row-value.expense { color: var(--expense-text); }
+.holding-figure .row-value.amber { color: var(--amber-text); }
 .holding-actions { display: flex; gap: 8px; }
 .holding-actions .pill { gap: 4px; padding: 6px 14px 6px 10px; font-weight: 600; }
 .holding-lot-day { width: 92px; flex: none; font-size: 13px; }

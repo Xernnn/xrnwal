@@ -59,6 +59,14 @@ async function until(check, what, timeout = 5000) {
   for (const end = Date.now() + timeout; !check(); await settle(50)) if (Date.now() > end) throw new Error(`timed out waiting for ${what}`)
   await page.drawn()
 }
+const asked = title => page.waitFor(`document.querySelector(".sheet-title")?.textContent === ${JSON.stringify(title)}`, `"${title}"`)
+const answered = () => page.waitFor('!document.querySelector(".sheet-veil")', 'the question gone')
+/** Closes the editor on a bill not saved: Escape, then Discard. */
+async function discard() {
+  await page.press('Escape')
+  await page.click('.sheet .danger-solid')
+  await closed()
+}
 async function newBill() {
   await page.press('n')
   await opened()
@@ -112,8 +120,7 @@ test('Save as template asks its name; the second time it opens to be changed', a
   assert.equal(await value('document.querySelector(".template-sheet input[aria-label=Name]").value'), 'Usual lunch')
   await page.press('Escape')
   assert.deepEqual(stored().templates, kept)
-  await page.press('Escape')
-  await closed()
+  await discard()
 })
 
 test('a template deleted from its menu goes, and Undo brings it back as it was', async () => {
@@ -292,6 +299,128 @@ test('Edit on Income and + on Select Account ask before leaving a bill that hold
   await page.waitFor('document.querySelectorAll(".bill-row").length > 3', 'Home')
 })
 
+test('a bill being typed is asked about however it is left, and stays as it was unless let go', async () => {
+  const before = stored()
+  const amount = () => value('document.querySelector(".amount-text").textContent')
+  await newBill()
+  await page.type('23.4')
+  // Escape asks; a second one is Cancel, and leaves the keyboard where it was.
+  await page.click('.note-input')
+  await page.type('Corner shop')
+  await page.press('Escape')
+  await asked('Discard this bill?')
+  await page.press('Escape')
+  await answered()
+  assert.equal(await value('document.activeElement.classList.contains("note-input")'), true)
+  assert.deepEqual([await amount(), await value('document.querySelector(".note-input").value')], ['23.4', 'Corner shop'])
+  // A click beside the editor, and its Close.
+  await page.mouse(4, 4)
+  await asked('Discard this bill?')
+  await page.click('.sheet-foot .text-button')
+  await answered()
+  await page.click('.editor [aria-label=Close]')
+  await asked('Discard this bill?')
+  // A click beside the question is Cancel too, not a second way out.
+  await page.mouse(4, 4)
+  await answered()
+  await settle()
+  assert.equal(await amount(), '23.4')
+  // Going back, or to another page from outside: the page under it stays until it is let go.
+  await page.eval('location.hash = "#/calendar"')
+  await asked('Discard this bill?')
+  assert.equal(await value('document.title'), 'Home · xrnwal')
+  assert.doesNotMatch(await value('location.hash'), /calendar/)
+  await page.eval('location.hash = "#/reports"')
+  await settle()
+  assert.equal(await value('document.querySelectorAll(".sheet-veil").length'), 1, 'asked once')
+  await page.click('.sheet-foot .text-button')
+  await answered()
+  assert.equal(await amount(), '23.4')
+  await page.eval('location.hash = "#/calendar"')
+  await asked('Discard this bill?')
+  await page.click('.sheet .danger-solid')
+  await closed()
+  await page.waitFor('document.title === "Calendar · xrnwal"', 'the page asked for')
+  await page.eval('location.hash = "#/"')
+  await page.waitFor('document.querySelectorAll(".bill-row").length > 3', 'Home')
+  // Escape, then Discard.
+  await newBill()
+  await page.type('5')
+  await discard()
+  assert.deepEqual(stored(), before)
+})
+
+test('a saved bill asks once something in it changed, and one just looked at closes at once', async () => {
+  const before = stored()
+  const id = before.bills.find(b => b.note === 'Lunch with team').id
+  const open = async () => {
+    await page.click(`.bill-row[data-bill="${id}"]`)
+    await opened()
+    await settle()
+  }
+  await open()
+  await page.press('Escape')
+  await closed()
+  await open()
+  await page.mouse(4, 4)
+  await closed()
+  await open()
+  await page.press('9')
+  await page.press('Escape')
+  await asked('Discard changes?')
+  await page.press('Escape')
+  await answered()
+  await page.click('.editor .again')
+  await asked('Discard changes?')
+  await page.press('Escape')
+  await answered()
+  await discard()
+  assert.deepEqual(stored(), before)
+})
+
+test('a bill opened filled in closes at once until something in it is changed', async () => {
+  const open = async () => {
+    await page.eval('import("./editor.js").then(m => m.openEditor(null, { fill: { type: 2, accountId: 2, toAccountId: 1, amountCents: 1250 } }))')
+    await opened()
+    await settle()
+  }
+  await open()
+  assert.equal(await value('document.querySelector(".amount-text").textContent'), '12.5')
+  await page.press('Escape')
+  await closed()
+  await open()
+  await page.click('.swap')
+  await page.press('Escape')
+  await asked('Discard this bill?')
+  await page.click('.sheet .danger-solid')
+  await closed()
+})
+
+test('a bill typed when the sign-in runs out is there again after signing in, and saves', async () => {
+  const before = stored().bills.length
+  await newBill()
+  await page.type('31.7')
+  await page.click('.note-input')
+  await page.type('Garden shed')
+  await page.call('Network.clearBrowserCookies')
+  await page.press('Enter')
+  await page.waitFor('document.querySelector("form.signin")', 'the sign-in')
+  assert.equal(await value('!!document.querySelector(".editor-veil")'), false)
+  assert.equal(await value('(() => { const e = new Event("beforeunload", { cancelable: true }); dispatchEvent(e); return e.defaultPrevented })()'), true, 'the window still asks before closing')
+  await page.click('input[name=username]')
+  await page.type(USER)
+  await page.click('input[name=password]')
+  await page.type(LOGIN)
+  await page.press('Enter')
+  await opened()
+  assert.equal(await value('document.querySelector(".amount-text").textContent'), '31.7')
+  assert.equal(await value('document.querySelector(".note-input").value'), 'Garden shed')
+  assert.equal(stored().bills.length, before)
+  await page.press('Enter')
+  await closed()
+  assert.deepEqual([stored().bills.length, lastBill().amountCents, lastBill().note], [before + 1, 3170, 'Garden shed'])
+})
+
 test('the fee needs a paying account first, then reads in the bill\'s currency', async () => {
   await newBill()
   await page.click('.account-chip')
@@ -397,7 +526,6 @@ test('note recommendations offer the category\'s notes, narrowed as one is typed
   await page.waitFor('[...document.querySelectorAll(".note-pick")].map(b => b.textContent).join() === "Lunch with team"', 'narrowed')
   await page.click('.note-pick')
   assert.equal(await value('document.querySelector(".note-input").value'), 'Lunch with team')
-  await page.press('Escape')
-  await closed()
+  await discard()
   assert.deepEqual(page.errors, [])
 })

@@ -13,8 +13,8 @@
 .rate-figure { font-size: 28px; font-weight: 600; line-height: 1.2; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .rate-sub { display: flex; align-items: center; gap: 10px; font-size: 13px; font-variant-numeric: tabular-nums; }
 .rate-change { font-weight: 650; color: var(--muted); }
-.rate-change.up { color: var(--income); }
-.rate-change.down { color: var(--expense); }
+.rate-change.up { color: var(--income-text); }
+.rate-change.down { color: var(--expense-text); }
 .rate-spans { align-self: flex-start; }
 .rate-chart-card { padding: 12px 14px 8px; }
 .rate-chart-card.loading { display: flex; align-items: center; justify-content: center; height: 240px; }

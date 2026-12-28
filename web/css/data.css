@@ -34,7 +34,7 @@
 .drop-zone .icon { width: 28px; height: 28px; }
 .drop-title { font-weight: 650; color: var(--text); overflow-wrap: anywhere; }
 .skipped-row .row-sub { white-space: pre-line; }
-.warn-row .row-label, .warn-row .row-value { color: var(--danger); font-weight: 650; }
+.warn-row .row-label, .warn-row .row-value { color: var(--danger-text); font-weight: 650; }
 
 /* ---- Data synchronization ---- */
 .copy-list { max-height: min(60vh, 640px); overflow-y: auto; }
@@ -45,8 +45,8 @@
 .compare-row { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1fr); gap: 8px; padding: 7px 0; border-top: 1px solid var(--outline); }
 .compare-row > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .compare-head { border-top: 0; color: var(--muted); font-size: 12px; font-weight: 600; }
-.compare-row.differs span:nth-child(2) { color: var(--accent); font-weight: 650; }
-.copy-problem { color: var(--danger); font-weight: 600; }
+.compare-row.differs span:nth-child(2) { color: var(--accent-text); font-weight: 650; }
+.copy-problem { color: var(--danger-text); font-weight: 600; }
 .copy-actions { display: flex; justify-content: flex-end; gap: 8px; }
 
 @media (max-width: 640px) {

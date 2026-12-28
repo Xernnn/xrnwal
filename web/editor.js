@@ -12,8 +12,9 @@
 // It sits over the page as a layer (components.js) and takes the keyboard while open: digits type
 // the amount, Enter saves, Ctrl+Enter saves and starts the next bill, Alt+1/2/3 switch the tabs.
 
-import { confirmDialog, datePicker, dropLayer, menu, popover, pushLayer, sheet, typingIn } from './components.js'
+import { confirmDialog, datePicker, dropLayer, menu, popover, pushLayer, sheet, topLayer, typingIn } from './components.js'
 import { problemText, SignedOut } from './lib/api.js'
+import { chipStyle } from './lib/colour.js'
 import { amountOf, changes, formOf, PROBLEMS } from './lib/doc.js'
 import { baseEstimate, fill, fittingSize, minuteStops, newTagColour, noteSuggestions, photoFileName, photoSize, sameTemplate, sameTimeFor, stepMinute, swapped, templateOf, timesOn, typedMinutes } from './lib/editor.js'
 import { backspace, centsText, currencyName, display, evaluate, flag, hasPendingSum, keypadText, parseMoney, press, sumCents, wholeUnits } from './lib/money.js'
@@ -58,9 +59,29 @@ export function openEditor(billId = null, options = {}) {
   const existing = billId === null ? null : S.wallet.billById.get(billId) ?? null
   if (billId !== null && !existing) return
   start(existing, options)
+  show()
+}
+
+function show() {
   S.editor.layer = pushLayer({ el: null, modal: true, close: () => closeEditor(), onKey: editorKey })
   document.addEventListener('paste', onPaste)
   draw()
+}
+
+/** Closes the editor for a sign-in to come first; the bill in it, when not saved, is for [takeUp] after it. */
+export function setAside() {
+  const e = editorDirty() ? S.editor : null
+  closeEditor()
+  return e
+}
+
+/** The editor again as [setAside] left it, on the copy read since. */
+export function takeUp(e) {
+  if (S.readOnly || S.editor || !S.wallet) return
+  if (e.existing && !S.wallet.billById.has(e.existing.id)) return toast(PROBLEMS.gone)
+  S.editor = e
+  e.busy = false
+  show()
 }
 
 /**
@@ -144,6 +165,10 @@ function start(existing, { day = null, template = null, fill: given = null, agai
     busy: false,
     uploading: null,
     bounce: null,
+    // A new bill opened filled in (Settle, a template, a copy): the form and time it opened with.
+    opened: null,
+    // The layer of "Discard this bill?" while it is asked.
+    question: null,
     layer: null
   }
   S.editor = e
@@ -158,12 +183,15 @@ function start(existing, { day = null, template = null, fill: given = null, agai
       if (w.ledgerInUse(from.ledgerId)) e.form.ledgerId = from.ledgerId
     }
     fixCategory()
+    if (e.amount !== '0') e.opened = { form: currentForm(), at: { ...e.at } }
     e.sameTime = sameTimeFor(lastEntry, e.at, openedAt)
   }
 }
 
+/** Closes the editor at once, whatever it holds. The owner's ways out ask first: closeAsked and leaveFor. */
 export function closeEditor() {
   if (!S.editor) return
+  S.editor.question?.close()
   dropLayer(S.editor.layer)
   S.editor = null
   document.removeEventListener('paste', onPaste)
@@ -290,6 +318,8 @@ export function editorDirty() {
   if (!e) return false
   if (e.busy || e.uploading) return true
   const form = currentForm()
+  // Opened filled in: any change to it counts, and nothing before one (BillPage.changedFrom).
+  if (e.opened) return Object.keys(changes(e.opened.form, form)).length > 0 || e.at.day !== e.opened.at.day || e.at.minutes !== e.opened.at.minutes
   if (!e.existing) return e.amount !== '0' || form.note.trim() !== '' || form.tagIds.length > 0 || form.photo !== null || form.parts.length > 0 || form.shares.length > 0
   return Object.keys(changes(plain(e.original), form)).length > 0 || moved(e) || billRate() !== e.existing.rate
 }
@@ -627,10 +657,11 @@ async function deleteBill() {
 }
 
 /** The bill as stored, again for today, with Undo on the page underneath (BillUndo.copyToToday). */
-function addAgainToday() {
+async function addAgainToday() {
   const e = S.editor
   if (!e?.existing || e.busy) return
   const id = e.existing.id
+  if (!(await mayDiscard())) return
   closeEditor()
   againToday(id)
 }
@@ -646,13 +677,33 @@ async function saveAsTemplate() {
 
 const removeTemplate = t => deleteTemplate(t, () => { if (S.editor) draw() })
 
-/** Goes to another page: first asking, when the bill holds something not saved. */
-async function leaveFor(hash) {
-  if (editorDirty()) {
-    const e = S.editor
-    const ok = await confirmDialog({ title: e?.existing ? 'Discard changes?' : 'Discard this bill?', confirm: 'Discard' })
-    if (!ok) return
-  }
+/**
+ * Whether the bill open may be let go: asked when it holds something not saved. While it is being
+ * saved it stays: the editor closes by itself once the server has it, and keeps it if that fails.
+ */
+async function mayDiscard() {
+  const e = S.editor
+  if (!e || !editorDirty()) return true
+  if (e.busy || e.question) return false
+  const at = document.activeElement
+  const asked = confirmDialog({ title: e.existing ? 'Discard changes?' : 'Discard this bill?', confirm: 'Discard' })
+  e.question = topLayer()
+  const ok = await asked
+  e.question = null
+  if (S.editor !== e) return false
+  // The keyboard goes back to the field it was in.
+  if (!ok && at?.isConnected) at.focus({ preventScroll: true })
+  return ok
+}
+
+/** Closes the editor as its Close, Escape and a click beside it do: first asking, as above. */
+async function closeAsked() {
+  if (await mayDiscard()) closeEditor()
+}
+
+/** Goes to another page: first asking, as above. */
+export async function leaveFor(hash) {
+  if (!(await mayDiscard())) return
   closeEditor()
   go(hash)
 }
@@ -845,7 +896,7 @@ function tagPopover(anchor) {
           list.querySelector(`[data-tag="${t.id}"]`)?.focus()
           drawPart('chips')
         } } },
-      h('span', { class: 'tag-chip', text: t.name, style: { color: argb(t.color), background: argb(t.color, 0.18) } }),
+      h('span', { class: 'tag-chip', text: t.name, style: chipStyle(t.color) }),
       on ? icon('check', 'icon small accent-text tag-check') : null)
     }))
     if (!tags.length) list.append(h('div', { class: 'tag-none muted', text: S.wallet.tags.length ? 'No match' : 'No tags yet' }))
@@ -1015,7 +1066,7 @@ function head() {
     'data-focus': `ed-tab-${type}`, title: `${name} (Alt+${i + 1})`, text: name, on: { click: () => setType(type, true) } })))
   const action = (name, glyphName, label, run, cls = '') => h('button', { class: `icon-button ${cls}`, type: 'button', 'aria-label': label, title: label, 'data-focus': `ed-${name}`, disabled: e.busy, on: { click: run } }, icon(glyphName))
   return h('div', { class: 'editor-head', 'data-part': 'head' },
-    h('button', { class: 'icon-button', type: 'button', 'aria-label': 'Close', title: 'Close (Esc)', 'data-focus': 'ed-close', on: { click: closeEditor } }, icon('close')),
+    h('button', { class: 'icon-button', type: 'button', 'aria-label': 'Close', title: 'Close (Esc)', 'data-focus': 'ed-close', on: { click: closeAsked } }, icon('close')),
     tabs,
     h('div', { class: 'editor-actions' },
       action('template', 'bookmark', 'Save as template', saveAsTemplate, 'save-template'),
@@ -1197,7 +1248,7 @@ function chips() {
       on: { click: ev => sharePopover(ev.currentTarget) } }, icon('share', 'icon small'), sharers.length ? h('span', { class: 'chip-text', text: sharers.join(', ') }) : null) : null,
     h('button', { class: `icon-chip tags-chip${tags.length ? ' on' : ''}`, type: 'button', 'aria-haspopup': 'dialog', 'aria-label': tags.length ? `Tags: ${tags.map(t => t.name).join(', ')}` : 'Tags', title: 'Tags', 'data-focus': 'ed-tags',
       on: { click: ev => tagPopover(ev.currentTarget) } }, icon('tag', 'icon small'),
-    tags.map(t => h('span', { class: 'tag-chip', text: t.name, style: { color: argb(t.color), background: argb(t.color, 0.2) } }))),
+    tags.map(t => h('span', { class: 'tag-chip', text: t.name, style: chipStyle(t.color) }))),
     taxChip(form, () => drawPart('chips')), // its tax label (tax-chip.js)
     e.sameTime ? h('button', { class: `icon-chip same-time${taken ? ' on' : ''}`, type: 'button', 'aria-pressed': String(!!taken), 'aria-label': 'Same time as last', title: 'Same time as last', 'data-focus': 'ed-same',
       on: { click: () => {
@@ -1418,7 +1469,7 @@ function draw({ focus = null, select = false } = {}) {
       class: 'editor-veil',
       on: {
         pointerdown: () => setPointer(true),
-        mousedown: ev => { if (ev.target === veil) closeEditor() },
+        mousedown: ev => { if (ev.target === veil) closeAsked() },
         dragenter: ev => { if ([...(ev.dataTransfer?.types ?? [])].includes('Files')) { depth++; veil.classList.add('dropping') } },
         dragleave: () => { if (--depth <= 0) { depth = 0; veil.classList.remove('dropping') } },
         dragover: ev => { if ([...(ev.dataTransfer?.types ?? [])].includes('Files')) ev.preventDefault() },
@@ -1508,7 +1559,7 @@ function setPointer(on) {
 }
 
 /**
- * The editor's keys: Escape closes, Enter saves (Ctrl+Enter saves and starts the next bill), Alt+1/2/3
+ * The editor's keys: Escape closes (asking first about a bill not saved), Enter saves (Ctrl+Enter saves and starts the next bill), Alt+1/2/3
  * or Ctrl+1/2/3 switch the tabs, Tab stays inside, and away from a field digits and operators type
  * into the keypad, Backspace takes one off and Shift+Backspace or Delete clears.
  */
@@ -1518,7 +1569,7 @@ function editorKey(ev) {
   if (NAVIGATION_KEYS.has(ev.key)) setPointer(false)
   if (ev.key === 'Escape') {
     ev.preventDefault()
-    closeEditor()
+    closeAsked()
     return true
   }
   if (ev.key === 'Enter') {

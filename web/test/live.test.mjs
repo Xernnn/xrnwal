@@ -137,11 +137,59 @@ test('errors are waited out, each a little longer, and then it hears again', asy
   }
   const p = await page({ api, delays: [50, 100, 200] })
   p.listener.start()
-  await until(() => tries.length === 4, 'the fourth try')
-  const gaps = tries.slice(1).map((t, i) => t - tries[i])
+  await until(() => tries.length >= 4, 'the fourth try')
+  const gaps = tries.slice(1, 4).map((t, i) => t - tries[i])
   assert.ok(gaps[0] >= 45 && gaps[1] >= 95 && gaps[2] >= 195, `gaps ${gaps}`)
   await phoneChange(d => (d.bills[0].note = 'After the errors'))
   await until(() => p.heard.length === 1, 'the change')
+  await p.listener.stop()
+})
+
+test('two tries in a row without an answer are Offline, and the first answer after them is not', async () => {
+  await server.phonePut(caseDoc(TODAY))
+  const api = makeApi({ base: server.base, auth: server.auth })
+  const changes = api.changes
+  let failing = 1
+  const waits = []
+  api.changes = (after, tag, wait, signal) => {
+    waits.push(wait)
+    if (failing-- > 0) return Promise.reject(new ServerError(502, ''))
+    return changes(after, tag, wait, signal)
+  }
+  const p = await page({ api, delays: [20, 40] })
+  const said = []
+  p.listener.reached = on => said.push(on)
+  p.listener.start()
+  // One lost answer (a server restarting) is nothing to say.
+  await until(() => waits.length >= 3, 'asking again')
+  assert.deepEqual([waits, said], [[25, 0, 25], []])
+  // A save that got no answer counts as the first of two.
+  failing = 3
+  p.listener.doubt()
+  await until(() => said.length === 2, 'away, and back')
+  assert.deepEqual(said, [false, true])
+  // Back is known at once: a try after a failure isn't held open by the server, and the next one is.
+  await until(() => waits.at(-1) === 25, 'waiting again')
+  assert.ok(waits.slice(-4, -1).every(w => w === 0), waits.join())
+  await phoneChange(d => (d.bills[0].note = 'After it was back'))
+  await until(() => p.heard.length === 1, 'the change')
+  await p.listener.stop()
+})
+
+test('an answer that never comes is no answer', async () => {
+  // A server gone from the network without a word: its long poll stayed open for minutes.
+  await server.phonePut(caseDoc(TODAY))
+  const api = makeApi({ base: server.base, auth: server.auth })
+  let asked = 0
+  api.changes = (after, tag, wait, signal) => (asked++, new Promise((resolve, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true })))
+  const p = await page({ api, delays: [20], wait: 0 })
+  p.listener.late = 50
+  const said = []
+  p.listener.reached = on => said.push(on)
+  p.listener.start()
+  await until(() => said.length === 1, 'Offline')
+  assert.deepEqual(said, [false])
+  assert.ok(asked >= 2)
   await p.listener.stop()
 })
 

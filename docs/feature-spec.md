@@ -761,7 +761,9 @@ The sync server serves a page at its address ending in `/xrnwal/`, shown in the 
 Wallet. It works on the copy the phone syncs, with the phone's own rules for every figure and every
 change, and follows the phone's look: its dark and light palettes (as the system has them, or as
 chosen on this laptop), the accent and the expense and income colours from the synced settings,
-MiSans and the phone's icons. Wide windows get a side bar and two columns; narrow ones a bar at the
+MiSans and the phone's icons. Where one of those colours, or a tag's, is the colour of words it is
+darkened (light) or lightened (dark) just until they read, 4.5 to 1 (`web/lib/colour.js`); rings,
+bars and icons keep it as picked. Wide windows get a side bar and two columns; narrow ones a bar at the
 foot and one column. Since 0.2.0 it has every page of the phone's but those that only make sense on
 a phone (below).
 
@@ -787,7 +789,8 @@ a phone (below).
   times and Same time as last, the currency and its ≈ base estimate, the keypad with + − × ÷, a
   transfer's accounts, swap (the currency moving with it) and fee, the ledger, Add again today and
   Delete with Undo. Enter saves, Ctrl+Enter saves and opens the next, Alt+1 to 3 switch the type,
-  Escape closes, `n` opens a new bill, and the number and operator keys type into the keypad.
+  Escape or a click beside it closes (a bill holding something not saved asks first, however it is
+  left: the window closing and Back too), `n` opens a new bill, and the number and operator keys type into the keypad.
   `#/bill/<id>` opens a bill over Home, which the laptop's search links to.
 - **Reports:** week, month, year or any span, over every ledger or one, filtered by tags, ledgers and
   accounts; the trend line with its average (fitted or scrolled), each type's category ranking with
@@ -802,7 +805,9 @@ a phone (below).
   cell opens its bills; the grid and any bill list save as CSV. Saved views (the `views` table) keep
   a grid with its filters, at `#/analysis/<id>`; Duplicates lists bills that look entered twice,
   to merge (the one with the photo and note kept) or to keep apart on this laptop. Arrows move in
-  the grid, Enter opens a cell, ← → move the columns off it, T comes back to today's.
+  the grid, Enter opens a cell, ← → move the columns off it, T comes back to today's. One row of
+  controls stands over the grid: the span, menus for the columns and the figure, and Filter (F),
+  which opens the Filter's choices and Search; folded, only the ones in use show.
 - **Picking bills:** in Home's list, the Filter's results, the Calendar's day and an Analysis cell,
   Ctrl-click, Shift-click and Ctrl+A pick bills and Escape lets go; a bar then changes their
   category, tags, account, ledger, tax label or budget, moves their dates or deletes them, by the
@@ -857,7 +862,9 @@ day's or one typed, else a new currency takes its rate now; the amount
   picked bills those still there, a field being typed in its words; while a button is held or the
   keyboard is in a field the page can't draw back as it was, the page is drawn again once that is
   over. A bill open on the page that another device deleted closes, saying so. Hidden, the page
-  asks nothing, and catches up when shown again.
+  asks nothing, and catches up when shown again. With the server away the foot of the rail says
+  Offline until it answers again; a save then is refused in words, what was typed staying to be
+  saved again. Nothing is kept to be sent later: the page only changes the server's copy.
 - **People** (Backups) are kept out of the page's accounts, its pickers, lists and figures, and out
   of the accounts an imported file's rows can go to.
 - **Read only:** a copy from a newer app (past version 5), one whose settings can't be read, or one with a whole

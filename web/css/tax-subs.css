@@ -37,7 +37,7 @@
 .tax-bill { grid-template-columns: auto minmax(0, 1fr) auto auto; }
 .tax-receipt { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 9px; color: var(--expense); background: color-mix(in srgb, var(--expense) 14%, transparent); }
 .tax-receipt.has { color: var(--muted); background: none; }
-.tax-income .list-row .row-value { color: var(--income); font-weight: 600; }
+.tax-income .list-row .row-value { color: var(--income-text); font-weight: 600; }
 
 /* ---- Subscriptions ---- */
 .subs-grid { display: grid; grid-template-columns: minmax(260px, 340px) minmax(0, 1fr); gap: 20px; align-items: start; }
@@ -60,7 +60,7 @@
 .subs-hidden .list-row { opacity: 0.75; }
 .subs-sheet .list-group + .subs-bills { margin-top: 12px; }
 .subs-bills { max-height: 260px; overflow-y: auto; }
-.subs-up-row .row-value { color: var(--expense); }
+.subs-up-row .row-value { color: var(--expense-text); }
 
 @media (max-width: 900px) {
   .tax-grid, .subs-grid { grid-template-columns: minmax(0, 1fr); }
