@@ -319,14 +319,6 @@ class Repository(
 
     // Bills
 
-    suspend fun saveBill(bill: Bill, tagIds: List<Long>): Long = db.withTransaction {
-        val id = dao.put(bill)
-        // Only the tags taken off go: the sync sends a row deleted and made again as a new one.
-        dao.deleteBillTagsExcept(id, tagIds)
-        dao.putBillTags(tagIds.map { BillTag(id, it) })
-        id
-    }
-
     /**
      * [bill] with its tags, and its [parts] and [shares] in place of the ones it had (docs/next.md part
      * 3), in one transaction. A transfer keeps none, whatever is given. The id it was saved under.
@@ -527,10 +519,13 @@ class Repository(
     private suspend fun record(wallet: Snapshot, draft: Draft, categoryId: Long?, ledgerPick: Long? = null): Recorded =
         record(wallet, draft, wallet.billOf(draft, wallet.newBillLedger(ledgerPick), categoryId), draft.tags)
 
-    /** Writes [bill] for [draft], and what its shop learns from it. */
-    private suspend fun record(wallet: Snapshot, draft: Draft, bill: Bill, tagIds: List<Long>): Recorded {
+    /** Writes [bill] for [draft], split into [parts] and shared as [shares] say, and what its shop learns from it. */
+    private suspend fun record(
+        wallet: Snapshot, draft: Draft, bill: Bill, tagIds: List<Long>,
+        parts: List<BillPart> = emptyList(), shares: List<BillShare> = emptyList(),
+    ): Recorded {
         val shop = wallet.learned(draft, bill, tagIds)
-        val billId = saveBill(bill, tagIds)
+        val billId = saveBill(bill, tagIds, parts, shares)
         dao.put(draft.after(bill, billId))
         val after = shop?.let { it.copy(id = dao.put(it)) }
         refill { it.id != draft.id && it.sameShop(draft) }
@@ -556,12 +551,12 @@ class Repository(
      * Records the add page's [bill] for [opened], the draft as the page found it. Null, and nothing saved,
      * when the notification's button, a sync or a rule dealt with it while the page was open.
      */
-    suspend fun recordDraftAs(opened: Draft, bill: Bill, tagIds: List<Long>): Recorded? = withContext(Dispatchers.IO) {
+    suspend fun recordDraftAs(opened: Draft, bill: Bill, tagIds: List<Long>, parts: List<BillPart>, shares: List<BillShare>): Recorded? = withContext(Dispatchers.IO) {
         db.withTransaction {
             val wallet = walletNow()
             val draft = wallet.drafts.firstOrNull { it.id == opened.id } ?: opened
             if (draft.state != opened.state) return@withTransaction null
-            val recorded = record(wallet, draft, bill, tagIds)
+            val recorded = record(wallet, draft, bill, tagIds, parts, shares)
             // The account picked for a new card, or a new app, is its from now on.
             val account = if (bill.type == BillType.TRANSFER && !draft.out) bill.toAccountId else bill.accountId
             val known = notices.settings.value
@@ -1007,22 +1002,6 @@ class Repository(
 
     // The tables of copy version 4 (docs/next.md, "New data"). Each new row takes a new id ([Ids]);
     // the snapshot has them all to read.
-
-    /** Bill [billId]'s parts ([BillPart]) in place of the ones it had; none makes it one category's again. */
-    suspend fun saveBillParts(billId: Long, parts: List<BillPart>) = withContext(Dispatchers.IO) {
-        db.withTransaction {
-            splits.deletePartsExcept(billId, parts.map { it.categoryId })
-            splits.putParts(parts.map { it.copy(billId = billId) })
-        }
-    }
-
-    /** Bill [billId]'s shares ([BillShare]) in place of the ones it had. */
-    suspend fun saveBillShares(billId: Long, shares: List<BillShare>) = withContext(Dispatchers.IO) {
-        db.withTransaction {
-            splits.deleteSharesExcept(billId, shares.map { it.accountId })
-            splits.putShares(shares.map { it.copy(billId = billId) })
-        }
-    }
 
     suspend fun saveHolding(holding: Holding): Long = withContext(Dispatchers.IO) { holdings.put(holding) }
 

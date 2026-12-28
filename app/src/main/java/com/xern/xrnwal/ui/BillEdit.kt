@@ -513,14 +513,8 @@ private fun BillPageContent(
         saving = true
         scope.launch {
             if (notice != null) {
-                val recorded = repo.recordDraftAs(notice, bill, tagIds)
-                if (recorded != null) {
-                    if (splitParts.isNotEmpty()) repo.saveBillParts(recorded.billId, splitParts)
-                    if (sharedWith.isNotEmpty()) repo.saveBillShares(recorded.billId, sharedWith)
-                    undo.recorded(listOf(recorded))
-                } else {
-                    toast("Already recorded")
-                }
+                val recorded = repo.recordDraftAs(notice, bill, tagIds, splitParts, sharedWith)
+                if (recorded != null) undo.recorded(listOf(recorded)) else toast("Already recorded")
             } else {
                 val page = BillWhole(bill, tagIds, splitParts, sharedWith)
                 if (stored != null) repo.saveBill(page, opened = stored) else repo.saveBill(bill, tagIds, splitParts, sharedWith)

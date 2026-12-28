@@ -8,7 +8,9 @@ import com.xern.xrnwal.data.BillType
 import com.xern.xrnwal.data.BillWhole
 import com.xern.xrnwal.data.CurrencyRate
 import com.xern.xrnwal.data.Snapshot
+import java.io.File
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Test
 
 /**
@@ -93,5 +95,13 @@ class BillWholeTest {
         val laptop = opened.with { copy(type = BillType.TRANSFER, categoryId = null, toAccountId = 2, toAmountCents = 8_00, taxId = null) }
         val saved = opened.with { copy(note = "x", categoryId = 3) }.over(laptop).bill
         assertEquals(laptop.bill.copy(note = "x"), saved)
+    }
+
+    /** The bill was written first and its split and shares after it, so closing the app between them lost those. */
+    @Test
+    fun aNoticesBillIsRecordedWithItsSplitInOneStep() {
+        val page = File("src/main/java/com/xern/xrnwal/ui/BillEdit.kt").readText()
+        assertFalse("saveBillParts(" in page || "saveBillShares(" in page)
+        assertEquals(1, Regex("""repo\.recordDraftAs\(notice, bill, tagIds, splitParts, sharedWith\)""").findAll(page).count())
     }
 }
