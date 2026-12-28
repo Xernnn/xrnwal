@@ -400,9 +400,9 @@ data class Snapshot(
      */
     fun balance(account: Account): Long {
         val latest = adjustmentsOf(account.id).firstOrNull()
-            ?: return account.openingCents + bills.sumOf { effectOn(it, account) } + sharedTo(account) +
+            ?: return account.openingCents + historyOf(account.id).sumOf { effectOn(it, account) } + sharedTo(account) +
                 depositsInto(account) - depositsOutOf(account)
-        return latest.afterCents + bills.filter { it.atMillis > latest.atMillis }.sumOf { effectOn(it, account) } +
+        return latest.afterCents + historyOf(account.id).filter { it.atMillis > latest.atMillis }.sumOf { effectOn(it, account) } +
             sharedTo(account, latest.atMillis) + depositsInto(account, latest.atMillis) - depositsOutOf(account, latest.atMillis)
     }
 
@@ -497,8 +497,18 @@ data class Snapshot(
         return AssetSummary(assets, debts)
     }
 
-    fun historyOf(accountId: Long): List<Bill> =
-        bills.filter { it.accountId == accountId || it.toAccountId == accountId }
+    /** The bills with [accountId] on either side, in [bills]' order: the only ones that move its balance. */
+    fun historyOf(accountId: Long): List<Bill> = billsByAccount[accountId].orEmpty()
+
+    /** Sorted out once: a balance is asked of every account, and by net worth's chart for every month. */
+    private val billsByAccount: Map<Long, List<Bill>> by lazy {
+        val out = HashMap<Long, ArrayList<Bill>>()
+        for (bill in bills) {
+            bill.accountId?.let { out.getOrPut(it) { ArrayList() } += bill }
+            bill.toAccountId?.takeIf { it != bill.accountId }?.let { out.getOrPut(it) { ArrayList() } += bill }
+        }
+        out
+    }
 }
 
 /**

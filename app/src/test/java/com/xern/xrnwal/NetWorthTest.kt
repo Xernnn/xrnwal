@@ -145,4 +145,25 @@ class NetWorthTest {
         }
         assertEquals(Triple(1_600_000L, 4_000_000L, 800_000L), scaleSpan(2_050_000, 3_640_000))
     }
+
+    /** A balance looks only at its account's own bills, sorted out once, and reads what going through every bill did. */
+    @Test
+    fun aBalanceIsWhatEveryBillTogetherDoesToIt() {
+        val random = java.util.Random(12)
+        val accounts = listOf(everyday, saver, card, dong)
+        val bills = List(600) {
+            val type = random.nextInt(3)
+            val from = random.nextInt(5).takeIf { it < 4 }?.let { accounts[it].id }
+            // A bill of any type can hold a second account, and the same one twice.
+            val to = random.nextInt(5).takeIf { it < 4 }?.let { accounts[it].id }
+            bill(LocalDate.of(2026, 1, 1).plusDays(random.nextInt(340).toLong()), 1L + random.nextInt(90_000), from ?: 99, type, to, fee = random.nextInt(3).toLong())
+        }
+        val wallet = s.copy(bills = bills, adjustments = listOf(BalanceAdjustment(id = 1, accountId = saver.id, atMillis = millis(LocalDate.of(2026, 6, 1)), beforeCents = 0, afterCents = 7_000)))
+        for (account in accounts) {
+            val from = wallet.adjustmentsOf(account.id).firstOrNull()
+            val counted = bills.filter { from == null || it.atMillis > from.atMillis }
+            assertEquals(account.name, (from?.afterCents ?: account.openingCents) + counted.sumOf { wallet.effectOn(it, account) }, wallet.balance(account))
+            assertEquals(bills.filter { it.accountId == account.id || it.toAccountId == account.id }, wallet.historyOf(account.id))
+        }
+    }
 }
