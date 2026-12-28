@@ -252,8 +252,8 @@ the services it uses, kept as a SHA-256 in `device-tokens.json` beside the users
 on its own. Every write needs `If-Match`, so a phone that never synced can't wipe the copy by
 accident; `/versions` lists the earlier copies, every one of them even where a rollback made two
 share a number, and `/health` answers without a login. A copy
-that can't be read is moved aside, and the newest kept copy takes its place. Wrong passwords lock
-an address out for a while. Behind a proxy that passes the path on, it answers under `/xrnwal`.
+that can't be read is moved aside, and the newest kept copy takes its place. Ten different wrong
+passwords lock an address out for a while, but for the devices already signed in there. Behind a proxy that passes the path on, it answers under `/xrnwal`.
 
 Devices can send just what they changed (`POST /changes`), which the server merges with the other
 devices' changes field by field, and listen for changes (`GET /changes?wait=25`), which reach every
