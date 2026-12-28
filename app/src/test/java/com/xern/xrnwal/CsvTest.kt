@@ -190,4 +190,21 @@ class CsvTest {
         assertTrue(stored.claim("rent"))
         assertFalse("a third identical row is new", stored.claim("coffee"))
     }
+
+    /** Each date is tried in the form the last one had first: the others are still read, wherever they come. */
+    @Test
+    fun everyFormOfDateIsReadInOneFile() {
+        val written = listOf(
+            "2026-12-05 08:09:10" to LocalDateTime.of(2026, 12, 5, 8, 9, 10), "2026/12/05 08:09" to LocalDateTime.of(2026, 12, 5, 8, 9),
+            "05/12/2026" to LocalDateTime.of(2026, 12, 5, 0, 0), "20261205" to LocalDateTime.of(2026, 12, 5, 0, 0),
+            "05/12/2026 08:09" to LocalDateTime.of(2026, 12, 5, 8, 9), "2026-12-05" to LocalDateTime.of(2026, 12, 5, 0, 0),
+            "2026/12/05 08:09:10" to LocalDateTime.of(2026, 12, 5, 8, 9, 10), "2026-12-05 08:09" to LocalDateTime.of(2026, 12, 5, 8, 9),
+            "2026/12/05" to LocalDateTime.of(2026, 12, 5, 0, 0),
+        )
+        for (order in listOf(written, written.reversed(), written.sortedBy { it.first })) {
+            val read = BillCsv.read("Date,Amount\n" + order.joinToString("\n") { "${it.first},12" }, "AUD")
+            assertEquals(order.map { it.second }, read.rows.map { it.at })
+        }
+        assertEquals(1, BillCsv.read("Date,Amount\n05-12-2026,12\n05/12/2026,12", "AUD").skipped.size)
+    }
 }

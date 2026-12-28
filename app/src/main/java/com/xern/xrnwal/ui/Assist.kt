@@ -723,9 +723,8 @@ fun ExportScreen() {
     }
     val saver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
         if (uri != null) {
-            val text = BillCsv.write(s, bills)
             scope.launch {
-                withContext(Dispatchers.IO) { writeUri(context, uri, text) }
+                withContext(Dispatchers.IO) { writeUri(context, uri, BillCsv.write(s, bills)) }
                 Toast.makeText(context, "Saved ${billCount(bills.size)}", Toast.LENGTH_SHORT).show()
             }
         }
@@ -757,9 +756,9 @@ fun ExportScreen() {
                 saver.launch("xrnwal-${LocalDate.now()}.csv")
             }
             GhostButton("Share CSV", Modifier.fillMaxWidth()) {
-                val text = BillCsv.write(s, bills)
                 scope.launch {
                     val file = withContext(Dispatchers.IO) {
+                        val text = BillCsv.write(s, bills)
                         File(context.cacheDir, "exports").apply { mkdirs() }
                             .resolve("xrnwal-${LocalDate.now()}.csv")
                             .apply { writeText(text) }
@@ -789,9 +788,10 @@ fun ImportScreen() {
     var busy by remember { mutableStateOf(false) }
     val inbox = remember { Inbox.file(context.filesDir) }
 
-    fun load(text: String?) {
+    suspend fun load(text: String?) {
         finished = null
-        parsed = text?.let { BillCsv.read(it, settings.baseCurrency) }
+        // Off the main thread: a long file would hold the page up.
+        parsed = text?.let { withContext(Dispatchers.Default) { BillCsv.read(it, settings.baseCurrency) } }
             ?: ImportResult(emptyList(), listOf("The file could not be read"))
     }
 

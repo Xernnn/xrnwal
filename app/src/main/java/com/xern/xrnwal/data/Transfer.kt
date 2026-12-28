@@ -119,13 +119,24 @@ object BillCsv {
         return found
     }
 
-    private fun parseDate(date: String, time: String): LocalDateTime? {
-        val text = listOf(date.trim(), time.trim()).filter { it.isNotEmpty() }.joinToString(" ")
-        for (format in dateFormats) {
-            runCatching { LocalDateTime.parse(text, format) }.getOrNull()?.let { return it }
-            runCatching { LocalDate.parse(text, format).atStartOfDay() }.getOrNull()?.let { return it }
+    /**
+     * Reads a file's dates. A text fits one of [dateFormats] at most, and a file keeps to one, so the last
+     * that fitted is tried first: each that doesn't fit costs an exception, up to eight of them a row.
+     */
+    private class DateReader {
+        private var last = dateFormats.first()
+
+        fun read(date: String, time: String): LocalDateTime? {
+            val text = listOf(date.trim(), time.trim()).filter { it.isNotEmpty() }.joinToString(" ")
+            return parse(text, last) ?: dateFormats.firstNotNullOfOrNull { format -> parse(text, format)?.also { last = format } }
         }
-        return null
+
+        private fun parse(text: String, format: DateTimeFormatter): LocalDateTime? = runCatching {
+            when (val at = format.parseBest(text, LocalDateTime::from, LocalDate::from)) {
+                is LocalDate -> at.atStartOfDay()
+                else -> at as LocalDateTime
+            }
+        }.getOrNull()
     }
 
     /** Some exports have no receiving-account column: a transfer's Category names both accounts, one per line. */
@@ -146,10 +157,11 @@ object BillCsv {
         val columns = columns(table[headerIndex])
         val rows = mutableListOf<ImportRow>()
         val skipped = mutableListOf<String>()
+        val dates = DateReader()
         table.drop(headerIndex + 1).forEachIndexed { index, row ->
             fun cell(field: String) = columns[field]?.let { row.getOrNull(it) }?.trim().orEmpty()
             val line = headerIndex + index + 2
-            val at = parseDate(cell("date"), if (columns["time"] == columns["date"]) "" else cell("time"))
+            val at = dates.read(cell("date"), if (columns["time"] == columns["date"]) "" else cell("time"))
             val currency = cell("currency").uppercase().ifEmpty { defaultCurrency }
             // A file doesn't say which mark is its decimal, but the row's currency says whether it has cents.
             val wholeUnits = Money.wholeUnits(currency)
