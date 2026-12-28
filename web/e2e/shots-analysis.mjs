@@ -47,6 +47,11 @@ try {
     await page.call('Input.dispatchMouseEvent', { type: 'mouseMoved', x: b.x + b.w * fx, y: b.y + b.h * fy })
     await settle(150)
   }
+  const choose = async (button, label) => {
+    await page.click(button)
+    await page.waitFor('document.querySelector(".menu-item")', 'the menu')
+    await page.eval(`[...document.querySelectorAll('.menu-item')].find(b => b.textContent === ${JSON.stringify(label)}).click()`)
+  }
   const open = async (hash, ready) => {
     await page.eval(`location.hash = ${JSON.stringify(hash)}`)
     await page.waitFor(ready, hash)
@@ -67,13 +72,13 @@ try {
   await hover('.an-grid tbody tr:nth-child(2) td:nth-last-child(2)')
   await both('grid-month')
 
-  await page.click('.an-cols .segment:nth-child(3)')
+  await choose('.an-cols', 'Quarter')
   await settle()
   await page.click('.an-change-toggle')
   await settle()
   await both('grid-quarter-change')
   await page.click('.an-change-toggle')
-  await page.click('.an-cols .segment:nth-child(2)')
+  await choose('.an-cols', 'Month')
   await settle()
 
   // A cell's bills, two of them picked.

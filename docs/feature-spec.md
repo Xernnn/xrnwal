@@ -805,7 +805,9 @@ a phone (below).
   cell opens its bills; the grid and any bill list save as CSV. Saved views (the `views` table) keep
   a grid with its filters, at `#/analysis/<id>`; Duplicates lists bills that look entered twice,
   to merge (the one with the photo and note kept) or to keep apart on this laptop. Arrows move in
-  the grid, Enter opens a cell, ← → move the columns off it, T comes back to today's.
+  the grid, Enter opens a cell, ← → move the columns off it, T comes back to today's. One row of
+  controls stands over the grid: the span, menus for the columns and the figure, and Filter (F),
+  which opens the Filter's choices and Search; folded, only the ones in use show.
 - **Picking bills:** in Home's list, the Filter's results, the Calendar's day and an Analysis cell,
   Ctrl-click, Shift-click and Ctrl+A pick bills and Escape lets go; a bar then changes their
   category, tags, account, ledger, tax label or budget, moves their dates or deletes them, by the
