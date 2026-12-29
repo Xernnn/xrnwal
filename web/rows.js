@@ -12,7 +12,7 @@ import { billOf as rowBill } from './lib/wallet.js'
 import { browserOffset, dayHeader, localDay, localMinutes, timeText } from './lib/periods.js'
 import { argb, billCount, billDay, billMinutes, byCategoryOf, EXPENSE, INCOME, PERSON, TRANSFER, totals } from './lib/wallet.js'
 import { isPicked, pick } from './select.js'
-import { amounts, arrows, openEditor, recorded, S, shownLedger, today, write } from './state.js'
+import { amounts, arrows, openEditor, recorded, S, shownLedger, today, uiOf, write } from './state.js'
 import { bubble, glyph, h, icon, toast } from './ui.js'
 
 const LOGOS = [
@@ -65,7 +65,7 @@ export function dayBlock(day, bills, { account = null, categories = null, adjust
   return h('section', { class: 'day', 'data-day': String(day) }, dayHead(day, bills, categories), list.length ? h('div', { class: 'panel rows' }, list.map(r => r.row)) : empty)
 }
 
-/** [bills] (newest first) grouped into days. */
+/** [bills] (newest first) grouped into days, drawn as they come into view (see [lazyDays]). */
 export function billDays(bills, options = {}) {
   const byDay = new Map()
   for (const b of bills) {
@@ -73,7 +73,57 @@ export function billDays(bills, options = {}) {
     if (!byDay.has(d)) byDay.set(d, [])
     byDay.get(d).push(b)
   }
-  return [...byDay].map(([day, list]) => dayBlock(day, list, options))
+  return lazyDays([...byDay].map(([day, list]) => () => dayBlock(day, list, options)))
+}
+
+/** [makers]' days as the open page's one long list: lazyBlocks, from the top again on another page. */
+export function lazyDays(makers) {
+  const state = uiOf('days')
+  if (state.page !== location.hash) Object.assign(state, { page: location.hash, shown: null })
+  return lazyBlocks(makers, state)
+}
+
+const STEP = 40
+
+/**
+ * [makers] (each makes one block) drawn [STEP] at a time: the next ones as the end of the list comes
+ * into view, so a year of bills draws at once. [state].shown keeps how many were drawn, so a redraw
+ * after an edit shows as many again; whoever changes what the list holds sets it back to null.
+ */
+export function lazyBlocks(makers, state, step = STEP) {
+  let shown = Math.min(makers.length, Math.max(state.shown ?? step, step))
+  const out = []
+  for (let i = 0; i < shown; i++) out.push(makers[i]())
+  if (shown >= makers.length) return out
+  const more = h('button', { class: 'more lazy-more', type: 'button', 'aria-label': 'Show more', title: 'Show more' }, icon('down'))
+  let watch = null
+  const load = () => {
+    if (!more.isConnected) {
+      watch?.disconnect()
+      return
+    }
+    const next = Math.min(makers.length, shown + step)
+    const made = []
+    for (let i = shown; i < next; i++) made.push(makers[i]())
+    more.before(...made)
+    shown = next
+    state.shown = shown
+    if (shown >= makers.length) {
+      watch?.disconnect()
+      more.remove()
+    } else if (watch) {
+      // Looked at again: one still in view after this lot asks for the next.
+      watch.unobserve(more)
+      watch.observe(more)
+    }
+  }
+  more.addEventListener('click', load)
+  if (typeof IntersectionObserver === 'function') {
+    watch = new IntersectionObserver(entries => { if (entries.some(e => e.isIntersecting)) load() }, { rootMargin: '0px 0px 900px 0px' })
+    watch.observe(more)
+  }
+  out.push(more)
+  return out
 }
 
 /** "3 bills  ↑ $12  ↓ $40", over a list of found bills. */

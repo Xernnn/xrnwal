@@ -220,7 +220,9 @@ private fun ReportPage(period: Period, bills: List<Bill>, view: ReportView, with
     val rules = settings.periodRules
     val range = period.range(rules)
     // A month's budget with what rollover carried into it, as Home's card has it.
-    val budget = if (withBudget && period is Period.Month) Stats.overall(s, settings, period.month, today)?.budgetCents else null
+    val budget = remember(s, settings, period, today, withBudget) {
+        if (withBudget && period is Period.Month) Stats.overall(s, settings, period.month, today)?.budgetCents else null
+    }
     val inPeriod = remember(bills, range) { bills.inRange(range) }
     val by = s.allocations
     val totals = remember(inPeriod, by) { inPeriod.totals(by) }

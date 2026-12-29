@@ -26,7 +26,6 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Remove
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -328,7 +327,7 @@ fun HoldingDetailScreen(id: Long) {
             IconButton({ nav.navigate("holding/edit?id=$id") }) { Icon(Icons.Filled.Edit, "Edit") }
             Box {
                 IconButton({ menu = true }) { Icon(Icons.Filled.MoreVert, "More") }
-                DropdownMenu(menu, { menu = false }) {
+                AppMenu(menu, { menu = false }) {
                     DropdownMenuItem({ Text(if (holding.archived) "Unarchive" else "Archive") }, {
                         menu = false
                         repo.archiveHolding(holding, !holding.archived)

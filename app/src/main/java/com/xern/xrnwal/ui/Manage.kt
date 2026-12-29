@@ -18,7 +18,6 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Remove
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -164,13 +163,14 @@ fun LedgerDetailScreen(id: Long) {
     }
     val bills = remember(s, id) { s.bills.filter { it.ledgerId == id } }
     val totals = remember(bills, s.allocations) { bills.totals(s.allocations) }
+    val days = remember(bills) { billDays(bills) }
     Page(
         ledger.name,
         actions = {
             IconButton({ nav.navigate("ledger/edit?id=$id") }) { Icon(Icons.Filled.Edit, "Edit ledger") }
             Box {
                 IconButton({ menu = true }) { Icon(Icons.Filled.MoreVert, "More") }
-                DropdownMenu(menu, { menu = false }) {
+                AppMenu(menu, { menu = false }) {
                     // The last ledger in use stays in use (docs/archived.md): new bills start in one.
                     DropdownMenuItem(
                         { Text(if (ledger.archived) "Unarchive" else "Archive") },
@@ -189,7 +189,7 @@ fun LedgerDetailScreen(id: Long) {
             }
         },
     ) {
-        ScrollBody {
+        BillsBody(days, s, onOpen = { nav.openBill(it.id) }) {
             Panel {
                 ListRow("Expenses", f.money(totals.expense))
                 Divider()
@@ -199,7 +199,7 @@ fun LedgerDetailScreen(id: Long) {
                 Divider()
                 ListRow("Bills", bills.size.toString())
             }
-            if (bills.isEmpty()) EmptyNote("No bills in this ledger") else BillDays(bills, s) { nav.openBill(it.id) }
+            if (bills.isEmpty()) EmptyNote("No bills in this ledger")
         }
     }
     if (confirm) {

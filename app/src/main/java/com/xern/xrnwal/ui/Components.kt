@@ -29,6 +29,8 @@ import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -43,7 +45,6 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.*
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Snackbar
@@ -85,7 +86,6 @@ import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.zIndex
 import androidx.navigation.NavHostController
 import com.xern.xrnwal.data.Account
@@ -809,7 +809,7 @@ private fun ActionBillRow(bill: Bill, snapshot: Snapshot, showAccount: Boolean?,
     val tags = snapshot.tagIdsOf(bill.id)
     Box {
         BillRow(bill, snapshot, showAccount = showAccount, account = account, categories = categories, onLongClick = { tick(); menu = true }) { onOpen(bill) }
-        DropdownMenu(menu, { menu = false }, offset = DpOffset(16.dp, 0.dp)) {
+        AppMenu(menu, { menu = false }, offset = DpOffset(16.dp, 0.dp)) {
             DropdownMenuItem(
                 { Text("Edit") },
                 { menu = false; nav.navigate("edit?id=${bill.id}") },
@@ -829,6 +829,44 @@ private fun ActionBillRow(bill: Bill, snapshot: Snapshot, showAccount: Boolean?,
     }
 }
 
+/** A day of a list of bills, with the balance corrections made on it. */
+data class BillDay(val date: LocalDate, val bills: List<Bill>, val adjustments: List<BalanceAdjustment> = emptyList())
+
+/** [bills] by day in the order they come, newest first; with [adjustments], the days of those too, newest first. */
+fun billDays(bills: List<Bill>, adjustments: List<BalanceAdjustment> = emptyList()): List<BillDay> {
+    val byDay = bills.groupBy { it.date }
+    if (adjustments.isEmpty()) return byDay.map { (date, group) -> BillDay(date, group) }
+    val corrected = adjustments.groupBy { it.date }
+    return (byDay.keys + corrected.keys).sortedDescending().map { BillDay(it, byDay[it].orEmpty(), corrected[it].orEmpty()) }
+}
+
+/**
+ * A page's body that goes on into every bill of something, as [ScrollBody] with [BillDays] in it, but with
+ * only the days in sight made: an everyday account comes to hold thousands of bills, and made all at once
+ * they held its page up as it opened.
+ */
+@Composable
+fun ColumnScope.BillsBody(
+    days: List<BillDay>,
+    snapshot: Snapshot,
+    showAccount: Boolean? = null,
+    account: Account? = null,
+    onOpen: (Bill) -> Unit,
+    top: @Composable ColumnScope.() -> Unit,
+) {
+    val foot = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 24.dp
+    LazyColumn(
+        Modifier.weight(1f).fillMaxWidth(),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = foot),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        item { Column(verticalArrangement = Arrangement.spacedBy(16.dp), content = top) }
+        items(days, key = { it.date.toEpochDay() }) { day ->
+            BillDays(day.bills, snapshot, showAccount, day.adjustments, account, onOpen = onOpen)
+        }
+    }
+}
+
 /** Bills grouped into day cards, newest first. On [account]'s page, or in a list of [categories], see [BillRow]. */
 @Composable
 fun BillDays(
@@ -844,7 +882,7 @@ fun BillDays(
         BillAndAdjustmentDays(bills, adjustments, snapshot, showAccount, account, onOpen)
         return
     }
-    bills.groupBy { it.date }.forEach { (date, group) ->
+    billDays(bills).forEach { (date, group) ->
         Column {
             DayHeader(date, group, categories)
             Panel {
@@ -871,11 +909,8 @@ private fun BillAndAdjustmentDays(
     onOpen: (Bill) -> Unit,
 ) {
     val nav = LocalNav.current
-    val billDays = bills.groupBy { it.date }
-    val adjustmentDays = adjustments.groupBy { it.date }
-    (billDays.keys + adjustmentDays.keys).sortedDescending().forEach { date ->
-        val group = billDays[date].orEmpty()
-        val rows = (group.map { it.atMillis to it } + adjustmentDays[date].orEmpty().map { it.atMillis to it })
+    billDays(bills, adjustments).forEach { (date, group, corrections) ->
+        val rows = (group.map { it.atMillis to it } + corrections.map { it.atMillis to it })
             .sortedByDescending { it.first }
             .map { it.second }
         Column {
@@ -897,7 +932,7 @@ private fun BillAndAdjustmentDays(
 
 @Composable
 fun DialogCard(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
-    Dialog(onDismissRequest = onDismiss) {
+    AppDialog(onDismiss) {
         Surface(Modifier.fillMaxWidth(), shape = CardShape, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
             Column(Modifier.padding(20.dp), content = content)
         }
@@ -983,11 +1018,10 @@ fun ConfirmDialog(
     onDismiss: () -> Unit,
     onConfirm: () -> Unit,
 ) {
-    AlertDialog(
-        onDismissRequest = onOutside ?: onDismiss,
+    AppAlert(
+        onDismiss = onOutside ?: onDismiss,
         title = { Text(title) },
         text = if (message.isEmpty()) null else ({ Text(message) }),
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         confirmButton = {
             TextButton(onClick = onConfirm) {
                 Text(confirm, color = if (danger) Color(0xFFFF3B30) else MaterialTheme.colorScheme.primary)

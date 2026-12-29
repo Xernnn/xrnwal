@@ -3,7 +3,7 @@
 
 import assert from 'node:assert/strict'
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, posix } from 'node:path'
 import { test } from 'node:test'
 import { FLUENT } from '../lib/fluent.js'
 import { ROOT } from './support.mjs'
@@ -65,4 +65,16 @@ test('the imports between the page files resolve', async () => {
       assert.ok(existsSync(join(dir, path)), `${file}: ${path}`)
     }
   }
+})
+
+test('index.html asks for every script app.js imports, and for no other', () => {
+  const wanted = new Set(['app.js'])
+  for (const file of wanted) {
+    const text = readFileSync(join(WEB, file), 'utf8')
+    for (const [, path] of text.matchAll(/\b(?:from|import) '(\.[^']+)'/g)) wanted.add(posix.join(posix.dirname(file), path))
+  }
+  wanted.delete('app.js')
+  const html = readFileSync(join(WEB, 'index.html'), 'utf8')
+  const asked = [...html.matchAll(/<link rel="modulepreload" href="\/xrnwal\/([^"]+)">/g)].map(m => m[1])
+  assert.deepEqual(asked, [...wanted].sort(), 'a line for each in index.html, by name')
 })

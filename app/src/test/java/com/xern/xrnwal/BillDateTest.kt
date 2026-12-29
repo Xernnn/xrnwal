@@ -110,4 +110,15 @@ class BillDateTest {
         assertEquals(LocalDate.of(2026, 10, 31), correction.date)
         assertEquals(lateOnTheLastDay, json.decodeFromString<BalanceAdjustment>(json.encodeToString(correction)).dateTime)
     }
+
+    /** The day is worked out without the time of day, as it is asked of every bill many times a page. */
+    @Test
+    fun theDayIsThatOfTheDateAndTimeEverywhere() {
+        val random = java.util.Random(4)
+        val moments = listOf(0L, -1L, 999L, -999L, -1_000L, 86_399_999L, 86_400_000L, -86_400_001L) + List(5_000) { (random.nextLong() ushr 1) % 8_000_000_000_000 - 4_000_000_000_000 }
+        for (at in moments) for (offset in listOf(0, 1, -1, 25_200, 36_000, -34_200, 64_800, -64_800)) {
+            val bill = Bill(ledgerId = 1, type = 0, amountCents = 1, currency = "AUD", atMillis = at, offsetSeconds = offset)
+            assertEquals("$at at $offset", bill.dateTime.toLocalDate(), bill.date)
+        }
+    }
 }

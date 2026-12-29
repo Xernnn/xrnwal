@@ -2,6 +2,8 @@ package com.xern.xrnwal.data
 
 import com.xern.xrnwal.domain.Csv
 import com.xern.xrnwal.domain.Money
+import java.io.File
+import java.io.InputStream
 import java.math.BigDecimal
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -29,6 +31,39 @@ data class ImportRow(
 )
 
 data class ImportResult(val rows: List<ImportRow>, val skipped: List<String>)
+
+/** The file shared to the app, kept until it is imported (ui/Assist.kt's ImportScreen). */
+object Inbox {
+    /** Some 160,000 of this app's own rows. More is no export of bills, and the page reads the file whole. */
+    const val MOST_BYTES = 16L * 1024 * 1024
+
+    fun file(filesDir: File): File = File(filesDir, "inbox/received.csv")
+
+    /**
+     * Keeps [input] as [target], byte for byte. False with nothing kept, and what waited there before
+     * still there, when it goes past [most] bytes: any app can share one, and an endless one filled the
+     * phone. A copy cut short is never taken for the file.
+     */
+    fun keep(input: InputStream, target: File, most: Long = MOST_BYTES): Boolean {
+        val part = File(target.parentFile!!.apply { mkdirs() }, "${target.name}.part")
+        try {
+            part.outputStream().use { output ->
+                val buffer = ByteArray(64 * 1024)
+                var total = 0L
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read < 0) break
+                    total += read
+                    if (total > most) return false
+                    output.write(buffer, 0, read)
+                }
+            }
+            return part.renameTo(target)
+        } finally {
+            part.delete()
+        }
+    }
+}
 
 /** Finds columns by name, so column order and small naming differences do not matter. */
 object BillCsv {
@@ -84,13 +119,24 @@ object BillCsv {
         return found
     }
 
-    private fun parseDate(date: String, time: String): LocalDateTime? {
-        val text = listOf(date.trim(), time.trim()).filter { it.isNotEmpty() }.joinToString(" ")
-        for (format in dateFormats) {
-            runCatching { LocalDateTime.parse(text, format) }.getOrNull()?.let { return it }
-            runCatching { LocalDate.parse(text, format).atStartOfDay() }.getOrNull()?.let { return it }
+    /**
+     * Reads a file's dates. A text fits one of [dateFormats] at most, and a file keeps to one, so the last
+     * that fitted is tried first: each that doesn't fit costs an exception, up to eight of them a row.
+     */
+    private class DateReader {
+        private var last = dateFormats.first()
+
+        fun read(date: String, time: String): LocalDateTime? {
+            val text = listOf(date.trim(), time.trim()).filter { it.isNotEmpty() }.joinToString(" ")
+            return parse(text, last) ?: dateFormats.firstNotNullOfOrNull { format -> parse(text, format)?.also { last = format } }
         }
-        return null
+
+        private fun parse(text: String, format: DateTimeFormatter): LocalDateTime? = runCatching {
+            when (val at = format.parseBest(text, LocalDateTime::from, LocalDate::from)) {
+                is LocalDate -> at.atStartOfDay()
+                else -> at as LocalDateTime
+            }
+        }.getOrNull()
     }
 
     /** Some exports have no receiving-account column: a transfer's Category names both accounts, one per line. */
@@ -111,10 +157,11 @@ object BillCsv {
         val columns = columns(table[headerIndex])
         val rows = mutableListOf<ImportRow>()
         val skipped = mutableListOf<String>()
+        val dates = DateReader()
         table.drop(headerIndex + 1).forEachIndexed { index, row ->
             fun cell(field: String) = columns[field]?.let { row.getOrNull(it) }?.trim().orEmpty()
             val line = headerIndex + index + 2
-            val at = parseDate(cell("date"), if (columns["time"] == columns["date"]) "" else cell("time"))
+            val at = dates.read(cell("date"), if (columns["time"] == columns["date"]) "" else cell("time"))
             val currency = cell("currency").uppercase().ifEmpty { defaultCurrency }
             // A file doesn't say which mark is its decimal, but the row's currency says whether it has cents.
             val wholeUnits = Money.wholeUnits(currency)

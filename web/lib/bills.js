@@ -68,10 +68,9 @@ export function checkBill(wallet, bill, ledger = true) {
   if (ledger && !wallet.ledgerInUse(bill.ledgerId)) throw new EditProblem('ledger')
 }
 
-/** Adds a bill made from [fields] with [tagIds] to [doc] under the next id, checked; returns the id. */
-export function addBill(doc, wallet, fields, tagIds = [], { check = true } = {}) {
+/** Adds a bill made from [fields] with [tagIds] to [doc] under [id], or the next one, checked; returns the id. */
+export function addBill(doc, wallet, fields, tagIds = [], { check = true, id = freshId(doc, 'bills') } = {}) {
   const bills = rows(doc, 'bills')
-  const id = freshId(doc, 'bills')
   const row = billRow(wallet, fields, id, doc)
   if (check) checkBill(wallet, row)
   bills.push(row)

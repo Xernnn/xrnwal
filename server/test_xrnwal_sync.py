@@ -116,6 +116,7 @@ class ServerCase(unittest.TestCase):
         srv.logins.cache.clear()
         srv.logs.clear()
         srv.heads.clear()
+        srv.kept_facts.clear()
         srv.prices_due.clear()
         srv.rate_files.clear()
         srv.rate_list = (None, [])
@@ -502,6 +503,52 @@ class SyncServerTest(ServerCase):
         srv.prune_photos("owner", force=True)
         self.assertEqual(json.loads(self.call("GET", "/photos")[1]), ["new.jpg"])
 
+    def reads(self):
+        """Every kept copy read from now on, as [(its name, whether `lock` was held)]."""
+        seen, read_doc = [], srv.read_doc
+
+        def read(path):
+            seen.append((os.path.basename(path), srv.lock.locked()))
+            return read_doc(path)
+
+        patch = unittest.mock.patch.object(srv, "read_doc", read)
+        patch.start()
+        self.addCleanup(patch.stop)
+        return seen
+
+    def test_an_earlier_copy_is_read_once_and_no_one_waits_for_it(self):
+        # Every sweep read all of them again, with `lock` held: 11 s for 80 copies of 10,000 bills.
+        self.call("PUT", "/photos/a.jpg", b"x", raw=True)
+        for i in range(6):
+            self.put(document(f"n{i}", photo="a.jpg"), f'"{i}"')
+        srv.kept_facts.clear()  # as after a restart
+        seen = self.reads()
+        srv.prune_photos("owner", force=True)
+        self.assertEqual([("1.json", False), ("2.json", False), ("3.json", False), ("4.json", False), ("5.json", False)],
+                         sorted(s for s in seen if s[0][0] in "12345" and len(s[0]) == 6))
+        self.assertEqual([], [name for name, locked in seen if locked])
+        listed = json.loads(self.call("GET", "/versions")[1])
+        self.assertEqual([5, 4, 3, 2, 1], [c["version"] for c in listed])
+        del seen[:]
+        srv.prune_photos("owner", force=True)
+        self.assertEqual(listed, json.loads(self.call("GET", "/versions")[1]))
+        self.assertEqual([], seen)
+        self.put(document("n6"), '"6"')
+        self.assertEqual([6, 5, 4, 3, 2, 1], [c["version"] for c in json.loads(self.call("GET", "/versions")[1])])
+        self.assertEqual(["6.json"], [name for name, _ in seen])
+
+    def test_an_earlier_copy_put_back_by_hand_is_read_again(self):
+        for i in range(3):
+            self.put(document(f"n{i}"), f'"{i}"')
+        self.assertEqual([1, 1], [c["bills"] for c in json.loads(self.call("GET", "/versions")[1])])
+        path = os.path.join(self.data, "users", "owner", "history", "1.json")
+        with open(path) as f:
+            doc = json.load(f)
+        doc["data"]["bills"] = []
+        with open(path, "w") as f:
+            json.dump(doc, f)
+        self.assertEqual([1, 0], [c["bills"] for c in json.loads(self.call("GET", "/versions")[1])])
+
     def test_an_unparseable_request_gets_an_answer(self):
         with socket.create_connection(("127.0.0.1", self.httpd.server_address[1]), timeout=10) as s:
             s.sendall(b"GARBAGE\r\n\r\n")
@@ -527,6 +574,24 @@ class SyncServerTest(ServerCase):
         self.assertIn(b"nested", body)
         self.assertEqual(self.call("GET", "/state")[2]["ETag"], '"1"')
         self.assertEqual(json.loads(self.call("GET", "/versions")[1]), [])
+
+    def test_what_cannot_be_written_or_read_back_is_refused_before_anything_is_written(self):
+        # Half an emoji raised as it was written, after the copy it replaced was filed: no answer.
+        # A number past the largest was written as Infinity, which no device reads as JSON.
+        self.put(document("kept"), '"0"')
+        for value in (rb'"\ud83d"', b"1e999", b"NaN", b"-Infinity"):
+            with self.subTest(value=value):
+                status, _, _ = self.call("PUT", "/state", b'{"bills":[{"id":0,"note":' + value + b"}]}",
+                                         {"If-Match": '"1"'}, raw=True)
+                self.assertEqual(400, status)
+                status, _, _ = self.call("POST", "/changes", b'{"base":1,"changes":[{"table":"bills","id":0,"set":{"note":'
+                                         + value + b"}}]}", raw=True)
+                self.assertEqual(400, status)
+        self.assertEqual(document("kept"), json.loads(self.call("GET", "/state")[1]))
+        self.assertEqual([], json.loads(self.call("GET", "/versions")[1]))
+        whole = rb'{"bills":[{"id":0,"note":"\ud83d\ude00"}]}'
+        self.assertEqual(200, self.call("PUT", "/state", whole, {"If-Match": '"1"'}, raw=True)[0])
+        self.assertEqual("\U0001f600", json.loads(self.call("GET", "/state")[1])["bills"][0]["note"])
 
     def test_a_document_nested_up_to_the_limit_is_taken(self):
         def nested(depth):  # {"bills": [{"tags": [[...]]}]}: the object holding bills is level 1
@@ -1248,6 +1313,40 @@ class ChangesTest(ServerCase):
         self.assertEqual({k: v for k, v in wallet().items() if k not in ("bills", "billTags")},
                          {k: v for k, v in doc.items() if k not in ("bills", "billTags")})
 
+    def test_a_change_reads_the_copy_once_and_the_devices_listening_read_none(self):
+        # The copy was read twice and written as text three times for a change of one word.
+        tag = self.start()
+        with open(os.path.join(self.data, "users", "owner", "state.json"), "rb") as f:
+            before = f.read()
+        with unittest.mock.patch.object(srv, "read_state", wraps=srv.read_state) as reads:
+            _, answer, _ = self.post([{"table": "bills", "id": 1, "set": {"note": "Changed"}}], 1, tag)
+            self.assertEqual("Changed", self.listen(1, tag=tag)[1]["changes"][0]["set"]["note"])
+            self.assertEqual(204, self.listen(2, tag=answer["tag"])[0])
+        self.assertEqual(1, reads.call_count)
+        # What is filed away is the copy as it was, to the byte, and the new one reads as JSON.
+        for kept in ("history/1.json", f"daily/{srv.utc_day(time.time())}.json"):
+            with open(os.path.join(self.data, "users", "owner", kept), "rb") as f:
+                self.assertEqual(before, f.read())
+        with open(os.path.join(self.data, "users", "owner", "state.json"), "rb") as f:
+            raw = f.read()
+        doc = json.loads(raw)
+        self.assertEqual(json.dumps(doc, ensure_ascii=False, separators=(",", ":")).encode(), raw)
+        self.assertEqual((2, answer["tag"], "Changed"), (doc["version"], doc["tag"], doc["data"]["bills"][0]["note"]))
+
+    def test_a_copy_put_back_by_hand_is_filed_away_and_heard_of(self):
+        tag = self.start()
+        self.post([{"table": "bills", "id": 1, "set": {"note": "Changed"}}], 1, tag)
+        path = os.path.join(self.data, "users", "owner", "state.json")
+        with open(path) as f:
+            doc = json.load(f)
+        doc.update(version=9, tag="byhand")
+        with open(path, "w") as f:
+            json.dump(doc, f, indent=1)
+        self.assertEqual('"9"', self.call("GET", "/changes?after=1")[2]["ETag"])
+        self.assertEqual(200, self.post([{"table": "bills", "id": 1, "set": {"note": "Again"}}], 9, "byhand")[0])
+        with open(os.path.join(self.data, "users", "owner", "history", "9.json")) as f:
+            self.assertEqual(doc, json.load(f))
+
     def test_the_copy_written_keeps_the_envelope_old_apps_read(self):
         # ETag, X-Tag, X-Follows and the hash work as for a whole copy, so an older phone follows it.
         tag = self.start()
@@ -1911,6 +2010,20 @@ class ChangesTest(ServerCase):
             os.remove(os.path.join(user, "daily", name))
         srv.prune_photos("owner", force=True)
         self.assertEqual([], json.loads(self.call("GET", "/photos")[1]))
+
+    def test_changes_are_answered_before_the_photos_are_swept(self):
+        # The first save in ten minutes waited for the sweep of every earlier copy.
+        tag = self.start()
+        swept = threading.Event()
+
+        def sweep(user, force=False):
+            time.sleep(1)
+            swept.set()
+
+        with unittest.mock.patch.object(srv, "prune_photos", sweep):
+            self.assertEqual(200, self.post([{"table": "bills", "id": 1, "set": {"note": "two"}}], 1, tag)[0])
+            self.assertFalse(swept.is_set())
+            self.assertTrue(swept.wait(10))
 
     def test_changes_need_the_login_and_a_page_of_this_site(self):
         tag = self.start()

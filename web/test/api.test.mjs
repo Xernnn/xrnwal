@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
 import { commit, makeApi, problemText, ServerError, SignedOut, unreachable } from '../lib/api.js'
+import { freshId } from '../lib/edits.js'
 import { dayOf } from '../lib/periods.js'
 import { Wallet } from '../lib/wallet.js'
 import { receiptPng, sampleDoc } from './sample.mjs'
@@ -59,6 +60,44 @@ test('another device writing first makes the page do its edit again on the newer
   assert.equal(server.stored().data.bills.length, 15)
   assert.equal(server.stored().data.bills.at(-1).id, added.id)
 })
+
+/** [api], whose next save reaches the server and loses its answer on the way back. */
+function losingOne(api) {
+  let lost = false
+  return {
+    ...api,
+    async postChanges(body) {
+      const answer = await api.postChanges(body)
+      if (lost) return answer
+      lost = true
+      throw new TypeError('Failed to fetch')
+    }
+  }
+}
+
+for (const heard of [false, true]) {
+  test(`a new bill whose answer was lost is one bill when saved again${heard ? ', also once the page has heard of it' : ''}`, async () => {
+    await server.phonePut(sampleDoc(TODAY))
+    const was = server.stored().data
+    const api = losingOne(pageApi())
+    const copy = await api.state()
+    const form = { type: 0, categoryId: 1, accountId: 1, toAccountId: null, amountCents: 1250, currency: 'AUD', feeCents: 0, note: 'Lunch', ledgerId: 1, inBudget: true, when: null, tagIds: [1, 2] }
+    const edit = { kind: 'add', at: Date.now(), form, id: freshId(copy.doc, 'bills') }
+    await assert.rejects(commit(api, copy, edit), TypeError)
+    // The amount is typed right and a tag taken off before the second try.
+    const again = { ...edit, form: { ...form, amountCents: 1520, tagIds: [2] } }
+    const done = await commit(api, heard ? await api.state() : copy, again)
+    const { data } = server.stored()
+    assert.deepEqual(data.bills.slice(0, -1), was.bills)
+    assert.deepEqual([data.bills.at(-1).id, data.bills.at(-1).note, data.bills.at(-1).amountCents], [edit.id, 'Lunch', 1520])
+    assert.deepEqual(data.billTags.filter(t => t.billId === edit.id).map(t => t.tagId), [2])
+    assert.deepEqual([done.id, done.doc], [edit.id, data])
+    // Saved a third time as it is, nothing is written.
+    const { version } = server.stored()
+    assert.equal((await commit(api, done, again)).id, edit.id)
+    assert.equal(server.stored().version, version)
+  })
+}
 
 test('a page edit to a bill the phone deleted meanwhile is dropped and named, and nothing is written', async () => {
   await server.phonePut(sampleDoc(TODAY))

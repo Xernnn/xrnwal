@@ -16,6 +16,7 @@ import { confirmDialog, datePicker, dropLayer, menu, popover, pushLayer, sheet, 
 import { problemText, SignedOut } from './lib/api.js'
 import { chipStyle } from './lib/colour.js'
 import { amountOf, changes, formOf, PROBLEMS } from './lib/doc.js'
+import { freshId } from './lib/edits.js'
 import { baseEstimate, fill, fittingSize, minuteStops, newTagColour, noteSuggestions, photoFileName, photoSize, sameTemplate, sameTimeFor, stepMinute, swapped, templateOf, timesOn, typedMinutes } from './lib/editor.js'
 import { backspace, centsText, currencyName, display, evaluate, flag, hasPendingSum, keypadText, parseMoney, press, sumCents, wholeUnits } from './lib/money.js'
 import { canShare, canSplit, choosePart, cleanParts, cleanShares, evenShares, mainCategory, owesLabel, pickPart, recategorise, removePart, splitCents, splitFits, splitTyping, startSplit, storedSplit, typeSplit } from './lib/splits.js'
@@ -621,9 +622,11 @@ async function saveEditor({ again = false } = {}) {
     }
     edit = { kind: 'update', id: e.existing.id, changed }
   } else {
-    edit = { kind: 'add', form: { ...form, rate }, at: e.openedAt }
+    // The same id each time this one is saved: an answer lost on the way doesn't make it twice.
+    e.newId ??= freshId(S.copy.doc, 'bills')
+    edit = { kind: 'add', form: { ...form, rate }, at: e.openedAt, id: e.newId }
   }
-  if (e.swappedBasis) edit = { kind: 'batch', edits: [edit, { kind: 'bill.basis', id: e.existing?.id ?? null, basis: basisOf(e.basis, e.basis.currency === form.currency ? rate : e.basis.rate) }] }
+  if (e.swappedBasis) edit = { kind: 'batch', edits: [edit, { kind: 'bill.basis', id: edit.id, basis: basisOf(e.basis, e.basis.currency === form.currency ? rate : e.basis.rate) }] }
   e.busy = true
   draw()
   const made = await write(edit)

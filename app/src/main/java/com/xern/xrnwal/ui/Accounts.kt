@@ -12,7 +12,6 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -146,14 +145,14 @@ fun AccountDetailScreen(id: Long) {
         Page("Account") { EmptyNote("This account no longer exists") }
         return
     }
-    val history = remember(s, id) { s.historyOf(id) }
+    val days = remember(s, id) { billDays(s.historyOf(id), s.adjustmentsOf(id)) }
 
     Page(
         account.name.trim(),
         actions = {
             Box {
                 IconButton({ menu = true }) { Icon(Icons.Filled.MoreVert, "More") }
-                DropdownMenu(menu, { menu = false }) {
+                AppMenu(menu, { menu = false }) {
                     DropdownMenuItem({ Text("Edit") }, {
                         menu = false
                         nav.navigate("account/edit?id=$id")
@@ -174,7 +173,7 @@ fun AccountDetailScreen(id: Long) {
             }
         },
     ) {
-        ScrollBody {
+        BillsBody(days, s, showAccount = false, account = account, onOpen = { nav.openBill(it.id) }) {
             Panel {
                 Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                     AccountBubble(account.name, account.icon, account.color, 56.dp)
@@ -192,9 +191,7 @@ fun AccountDetailScreen(id: Long) {
                 val paid = s.depositsOutOf(account)
                 if (paid != 0L) ListRow("To savings plans", f.money(-paid, account.currency), chevron = false)
             }
-            val adjustments = s.adjustmentsOf(id)
-            if (history.isEmpty() && adjustments.isEmpty()) EmptyNote("No bills on this account")
-            else BillDays(history, s, showAccount = false, adjustments = adjustments, account = account) { nav.openBill(it.id) }
+            if (days.isEmpty()) EmptyNote("No bills on this account")
         }
     }
     if (corrected) {

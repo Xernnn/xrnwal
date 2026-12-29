@@ -15,11 +15,11 @@ import { dateText, monthOf, periodRange } from '../lib/periods.js'
 import { ledgersOf, sameIds } from '../lib/picks.js'
 import { argb } from '../lib/wallet.js'
 import { coverBubble } from '../parts.js'
-import { accountBubble, dayBlock, totalsIn } from '../rows.js'
+import { accountBubble, dayBlock, lazyBlocks, totalsIn } from '../rows.js'
 import { selectable } from '../select.js'
 import { onPicksBack, render, S, shownLedger, today, uiOf } from '../state.js'
 import { glyph, h, icon } from '../ui.js'
-import { lazyBlocks, routeName } from './home.js'
+import { routeName } from './home.js'
 import { taxKindsOf } from '../lib/tax.js'
 
 // [asOpened]: the ledgers are those the Filter starts with ([startLedgers]), until others are chosen.

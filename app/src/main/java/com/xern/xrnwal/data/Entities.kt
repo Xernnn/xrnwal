@@ -25,6 +25,10 @@ fun localOffset(atMillis: Long): Int = ZoneId.systemDefault().rules.getOffset(In
 private fun localTime(atMillis: Long, offsetSeconds: Int): LocalDateTime =
     LocalDateTime.ofInstant(Instant.ofEpochMilli(atMillis), ZoneOffset.ofTotalSeconds(offsetSeconds))
 
+/** [localTime]'s day alone, worked out in one step: a page asks it of every bill many times over. */
+private fun localDay(atMillis: Long, offsetSeconds: Int): LocalDate =
+    LocalDate.ofEpochDay(Math.floorDiv(Math.floorDiv(atMillis, 1000L) + offsetSeconds, 86_400L))
+
 /** The most a zone is ahead of or behind UTC. */
 private val OFFSETS = -18 * 3600..18 * 3600
 
@@ -170,7 +174,7 @@ data class Bill(
 ) {
     val baseCents: Long get() = Money.convert(amountCents, rate)
     val dateTime: LocalDateTime get() = localTime(atMillis, offsetSeconds)
-    val date: LocalDate get() = dateTime.toLocalDate()
+    val date: LocalDate get() = localDay(atMillis, offsetSeconds)
 }
 
 @Serializable
@@ -377,7 +381,7 @@ data class BalanceAdjustment(
 ) {
     val differenceCents: Long get() = afterCents - beforeCents
     val dateTime: LocalDateTime get() = localTime(atMillis, offsetSeconds)
-    val date: LocalDate get() = dateTime.toLocalDate()
+    val date: LocalDate get() = localDay(atMillis, offsetSeconds)
 }
 
 @Serializable

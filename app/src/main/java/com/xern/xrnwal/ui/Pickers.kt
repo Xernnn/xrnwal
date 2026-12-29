@@ -38,7 +38,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.xern.xrnwal.data.DayTime
 import com.xern.xrnwal.domain.DateRange
@@ -484,7 +483,7 @@ private fun TopSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() 
     var shown by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { shown = true }
     val progress by animateFloatAsState(if (shown) 1f else 0f, tween(170), label = "sheet")
-    Dialog(onDismiss, DialogProperties(usePlatformDefaultWidth = false)) {
+    AppDialog(onDismiss, DialogProperties(usePlatformDefaultWidth = false)) {
         Box(
             Modifier
                 .fillMaxSize()
