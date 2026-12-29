@@ -141,7 +141,7 @@ object DraftNotes {
             builder.setStyle(NotificationCompat.InboxStyle().also { style -> note.lines.take(6).forEach(style::addLine) })
         }
         note.buttons.forEach { button ->
-            builder.addAction(0, "${button.label} ✓", broadcast(context, DraftReceiver.RECORD, note.draftId, button.categoryId))
+            builder.addAction(unlockedAction("${button.label} ✓", broadcast(context, DraftReceiver.RECORD, note.draftId, button.categoryId)))
         }
         if (note.draftId != 0L) builder.addAction(0, "Edit", open(context, note.draftId))
         post(context, WAITING, 0, builder)
@@ -167,7 +167,7 @@ object DraftNotes {
             builder.setContentTitle(with(DraftNote) { s.line(done, Fmt(settings)) })
                 .setContentText("Recorded  ${with(DraftNote) { s.detail(done) }}".trim())
                 .setPublicVersion(builder(app, sound = false).setContentTitle("Recorded").build())
-                .addAction(0, "Undo", undo(app, recorded))
+                .addAction(unlockedAction("Undo", undo(app, recorded)))
         }
         post(app, RECORDED, recorded.before.id.toInt(), builder)
     }
@@ -190,6 +190,13 @@ object DraftNotes {
         context.getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
         return NotificationCompat.Builder(context, channel.id).setSmallIcon(R.drawable.ic_notification)
     }
+
+    /**
+     * A button that changes the wallet: on a locked phone Android asks to unlock it first (Android 12 and
+     * later), as anyone holding the phone can press what its lock screen shows.
+     */
+    private fun unlockedAction(label: String, does: PendingIntent) =
+        NotificationCompat.Action.Builder(0, label, does).setAuthenticationRequired(true).build()
 
     @SuppressLint("MissingPermission") // Without it nothing shows, and the Bank notices page says so.
     private fun post(context: Context, tag: String, id: Int, builder: NotificationCompat.Builder) {

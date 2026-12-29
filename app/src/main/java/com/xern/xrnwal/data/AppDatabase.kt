@@ -45,6 +45,8 @@ interface AppDao {
     @Query("SELECT * FROM CurrencyRate") suspend fun ratesNow(): List<CurrencyRate>
     @Query("SELECT * FROM Bill") suspend fun billsNow(): List<Bill>
     @Query("SELECT * FROM BillTag") suspend fun billTagsNow(): List<BillTag>
+    @Query("SELECT * FROM Bill WHERE id = :id") suspend fun billNow(id: Long): Bill?
+    @Query("SELECT tagId FROM BillTag WHERE billId = :billId") suspend fun tagIdsNow(billId: Long): List<Long>
     @Query("SELECT * FROM Budget") suspend fun budgetsNow(): List<Budget>
     @Query("SELECT * FROM SavingsPlan") suspend fun plansNow(): List<SavingsPlan>
     @Query("SELECT * FROM SavingsDeposit") suspend fun depositsNow(): List<SavingsDeposit>

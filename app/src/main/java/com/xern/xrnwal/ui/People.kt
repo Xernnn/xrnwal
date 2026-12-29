@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -98,7 +97,7 @@ fun PersonScreen(id: Long) {
         person.name.trim(),
         actions = {
             IconButton({ menu = true }) { Icon(Icons.Filled.MoreVert, "More") }
-            DropdownMenu(menu, { menu = false }) {
+            AppMenu(menu, { menu = false }) {
                 DropdownMenuItem({ Text("Rename") }, {
                     menu = false
                     renaming = true

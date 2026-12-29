@@ -248,6 +248,26 @@ class SyncStore(private val prefs: SharedPreferences) : SyncMetaStore {
 
     fun address(): String? = prefs.getString(ADDRESS, null)
 
+    fun user(): String = prefs.getString(USER, null).orEmpty()
+
+    /** Whether a server is saved here, whether or not the keystore gives its login ([login]) just now. */
+    val connected: Boolean get() = address() != null
+
+    /**
+     * What becomes of the changes waiting here. They are kept for as long as a server is saved or being
+     * [connecting] to, and forgotten only where nothing will ever go up. It asks for the server and not
+     * for [login]: the keystore can fail once and work the next time, and the changes thrown away
+     * meanwhile never reached the server, with nothing said.
+     */
+    fun fateOfChanges(connecting: Boolean): Fate = when {
+        connected -> if (auto) Fate.SEND else Fate.KEEP
+        connecting -> Fate.KEEP
+        else -> Fate.FORGET
+    }
+
+    enum class Fate { SEND, KEEP, FORGET }
+
+    /** Null with no server saved, and while the keystore can't open the password. */
     fun login(): ServerLogin? {
         val address = address() ?: return null
         val user = prefs.getString(USER, null) ?: return null

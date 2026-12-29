@@ -181,6 +181,16 @@ object PhotoFiles {
         return sample
     }
 
+    /**
+     * The power of two a kept photo is decoded at to fill a square of [side] pixels, its shorter side at
+     * least that. Whole, 1600 pixels hold some 7 MB of memory behind a picture the size of a finger.
+     */
+    fun smallSample(width: Int, height: Int, side: Int): Int {
+        var sample = 1
+        while (side > 0 && minOf(width, height) / (sample * 2) >= side) sample *= 2
+        return sample
+    }
+
     /** What a decoded picture is scaled by to bring its longest side down to [LONG_EDGE]; never up. */
     fun scale(width: Int, height: Int): Float = minOf(1f, LONG_EDGE.toFloat() / maxOf(width, height, 1))
 
@@ -319,14 +329,6 @@ class Repository(
 
     // Bills
 
-    suspend fun saveBill(bill: Bill, tagIds: List<Long>): Long = db.withTransaction {
-        val id = dao.put(bill)
-        // Only the tags taken off go: the sync sends a row deleted and made again as a new one.
-        dao.deleteBillTagsExcept(id, tagIds)
-        dao.putBillTags(tagIds.map { BillTag(id, it) })
-        id
-    }
-
     /**
      * [bill] with its tags, and its [parts] and [shares] in place of the ones it had (docs/next.md part
      * 3), in one transaction. A transfer keeps none, whatever is given. The id it was saved under.
@@ -344,6 +346,17 @@ class Repository(
         splits.putParts(keptParts.map { it.copy(billId = id) })
         splits.putShares(keptShares.map { it.copy(billId = id) })
         id
+    }
+
+    /**
+     * The bill page's [page] of a stored bill it had [opened]: an edit another device made to it since, which
+     * a sync put in under the page, keeps what the page didn't change ([BillWhole.savedOver]).
+     */
+    suspend fun saveBill(page: BillWhole, opened: BillWhole): Long = db.withTransaction {
+        val id = opened.bill.id
+        val now = dao.billNow(id)?.let { BillWhole(it, dao.tagIdsNow(id), splits.partsNow(id), splits.sharesNow(id)) }
+        val saved = if (now == null) page else page.savedOver(opened, now, snapshot.value::fixedAmount)
+        saveBill(saved.bill, saved.tagIds, saved.parts, saved.shares)
     }
 
     fun updateBill(bill: Bill) = launchIo { dao.put(bill) }
@@ -516,10 +529,13 @@ class Repository(
     private suspend fun record(wallet: Snapshot, draft: Draft, categoryId: Long?, ledgerPick: Long? = null): Recorded =
         record(wallet, draft, wallet.billOf(draft, wallet.newBillLedger(ledgerPick), categoryId), draft.tags)
 
-    /** Writes [bill] for [draft], and what its shop learns from it. */
-    private suspend fun record(wallet: Snapshot, draft: Draft, bill: Bill, tagIds: List<Long>): Recorded {
+    /** Writes [bill] for [draft], split into [parts] and shared as [shares] say, and what its shop learns from it. */
+    private suspend fun record(
+        wallet: Snapshot, draft: Draft, bill: Bill, tagIds: List<Long>,
+        parts: List<BillPart> = emptyList(), shares: List<BillShare> = emptyList(),
+    ): Recorded {
         val shop = wallet.learned(draft, bill, tagIds)
-        val billId = saveBill(bill, tagIds)
+        val billId = saveBill(bill, tagIds, parts, shares)
         dao.put(draft.after(bill, billId))
         val after = shop?.let { it.copy(id = dao.put(it)) }
         refill { it.id != draft.id && it.sameShop(draft) }
@@ -545,12 +561,12 @@ class Repository(
      * Records the add page's [bill] for [opened], the draft as the page found it. Null, and nothing saved,
      * when the notification's button, a sync or a rule dealt with it while the page was open.
      */
-    suspend fun recordDraftAs(opened: Draft, bill: Bill, tagIds: List<Long>): Recorded? = withContext(Dispatchers.IO) {
+    suspend fun recordDraftAs(opened: Draft, bill: Bill, tagIds: List<Long>, parts: List<BillPart>, shares: List<BillShare>): Recorded? = withContext(Dispatchers.IO) {
         db.withTransaction {
             val wallet = walletNow()
             val draft = wallet.drafts.firstOrNull { it.id == opened.id } ?: opened
             if (draft.state != opened.state) return@withTransaction null
-            val recorded = record(wallet, draft, bill, tagIds)
+            val recorded = record(wallet, draft, bill, tagIds, parts, shares)
             // The account picked for a new card, or a new app, is its from now on.
             val account = if (bill.type == BillType.TRANSFER && !draft.out) bill.toAccountId else bill.accountId
             val known = notices.settings.value
@@ -996,22 +1012,6 @@ class Repository(
 
     // The tables of copy version 4 (docs/next.md, "New data"). Each new row takes a new id ([Ids]);
     // the snapshot has them all to read.
-
-    /** Bill [billId]'s parts ([BillPart]) in place of the ones it had; none makes it one category's again. */
-    suspend fun saveBillParts(billId: Long, parts: List<BillPart>) = withContext(Dispatchers.IO) {
-        db.withTransaction {
-            splits.deletePartsExcept(billId, parts.map { it.categoryId })
-            splits.putParts(parts.map { it.copy(billId = billId) })
-        }
-    }
-
-    /** Bill [billId]'s shares ([BillShare]) in place of the ones it had. */
-    suspend fun saveBillShares(billId: Long, shares: List<BillShare>) = withContext(Dispatchers.IO) {
-        db.withTransaction {
-            splits.deleteSharesExcept(billId, shares.map { it.accountId })
-            splits.putShares(shares.map { it.copy(billId = billId) })
-        }
-    }
 
     suspend fun saveHolding(holding: Holding): Long = withContext(Dispatchers.IO) { holdings.put(holding) }
 

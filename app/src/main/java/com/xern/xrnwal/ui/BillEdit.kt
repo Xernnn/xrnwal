@@ -19,7 +19,6 @@ import androidx.compose.material.icons.outlined.CreditCardOff
 import androidx.compose.material.icons.outlined.AddBox
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.window.Dialog
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.Spring
@@ -92,6 +91,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
@@ -129,6 +129,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.outlined.BookmarkAdd
 import androidx.compose.material.icons.outlined.History
 import com.xern.xrnwal.data.BillType
+import com.xern.xrnwal.data.BillWhole
 import com.xern.xrnwal.data.Category
 import com.xern.xrnwal.data.Snapshot
 import com.xern.xrnwal.data.Tag
@@ -240,6 +241,7 @@ private fun BillPageContent(
     val scope = rememberCoroutineScope()
     val ui = LocalAppUi.current
     val existing = remember { s.bills.firstOrNull { it.id == id } }
+    val stored = remember { existing?.let { BillWhole(it, s.tagIdsOf(it.id), s.partsOf(it.id), s.sharesOf(it.id)) } }
     // A bill read from a bank's notice, which saving records. One the reader couldn't make out comes with
     // the amount picked for it.
     val notice = remember {
@@ -512,16 +514,11 @@ private fun BillPageContent(
         saving = true
         scope.launch {
             if (notice != null) {
-                val recorded = repo.recordDraftAs(notice, bill, tagIds)
-                if (recorded != null) {
-                    if (splitParts.isNotEmpty()) repo.saveBillParts(recorded.billId, splitParts)
-                    if (sharedWith.isNotEmpty()) repo.saveBillShares(recorded.billId, sharedWith)
-                    undo.recorded(listOf(recorded))
-                } else {
-                    toast("Already recorded")
-                }
+                val recorded = repo.recordDraftAs(notice, bill, tagIds, splitParts, sharedWith)
+                if (recorded != null) undo.recorded(listOf(recorded)) else toast("Already recorded")
             } else {
-                repo.saveBill(bill, tagIds, splitParts, sharedWith)
+                val page = BillWhole(bill, tagIds, splitParts, sharedWith)
+                if (stored != null) repo.saveBill(page, opened = stored) else repo.saveBill(bill, tagIds, splitParts, sharedWith)
                 repo.store.update { it.recorded(bill, new = existing == null) }
             }
             if (existing == null) ui.lastEntry = LastEntry(at, System.currentTimeMillis())
@@ -755,10 +752,12 @@ private fun BillPageContent(
                         .padding(horizontal = 12.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    val preview = remember(photo) { photo?.let { BitmapFactory.decodeFile(it)?.asImageBitmap() } }
-                    if (preview != null) {
+                    val preview = photo?.let { photoAt(it, 34.dp) }
+                    if (preview == PhotoRead.Reading) {
+                        Spacer(Modifier.size(34.dp))
+                    } else if (preview is PhotoRead.Read) {
                         Image(
-                            preview,
+                            preview.image,
                             "Attached photo",
                             Modifier.size(34.dp).clip(RoundedCornerShape(6.dp)).clickable { dialog = "photo" },
                             contentScale = ContentScale.Crop,
@@ -1360,7 +1359,7 @@ fun AccountDialog(
     val f = fmt()
     // Edge to edge, padded here: a dialog window that fits itself to the system bars starts below the
     // status bar but lays its content out a whole screen tall, so the foot fell off the bottom.
-    Dialog(onDismiss, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    AppDialog(onDismiss, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(Modifier.fillMaxSize().statusBarsPadding()) {
                 Row(Modifier.fillMaxWidth().height(60.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1489,14 +1488,38 @@ fun CurrencyDialog(onDismiss: () -> Unit, selected: String? = null, onPick: (Str
     OptionDialog("Currency", options, selected, { "${Currencies.info(it).flag}  $it  ${Currencies.info(it).name}" }, onDismiss, onPick)
 }
 
+private sealed interface PhotoRead {
+    data object Reading : PhotoRead
+    data object Unreadable : PhotoRead
+    class Read(val image: ImageBitmap) : PhotoRead
+}
+
+/** The photo at [path], read off the main thread: whole, or no larger than a square of [side] needs. */
+@Composable
+private fun photoAt(path: String, side: Dp? = null): PhotoRead {
+    val pixels = side?.let { with(LocalDensity.current) { it.roundToPx() } }
+    return produceState<PhotoRead>(PhotoRead.Reading, path, pixels) {
+        value = withContext(Dispatchers.IO) {
+            val options = BitmapFactory.Options()
+            if (pixels != null) {
+                options.inJustDecodeBounds = true
+                BitmapFactory.decodeFile(path, options)
+                options.inSampleSize = PhotoFiles.smallSample(options.outWidth, options.outHeight, pixels)
+                options.inJustDecodeBounds = false
+            }
+            BitmapFactory.decodeFile(path, options)?.let { PhotoRead.Read(it.asImageBitmap()) } ?: PhotoRead.Unreadable
+        }
+    }.value
+}
+
 /** The attached photo, as large as the screen allows, with a way to take it off the bill. */
 @Composable
 private fun PhotoDialog(path: String?, onDismiss: () -> Unit, onRemove: () -> Unit) {
-    val photo = remember(path) { path?.let { BitmapFactory.decodeFile(it)?.asImageBitmap() } }
+    val photo = path?.let { photoAt(it) } ?: PhotoRead.Unreadable
     DialogCard(onDismiss) {
-        if (photo != null) {
-            Image(photo, "Attached photo", Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)), contentScale = ContentScale.FillWidth)
-        } else {
+        if (photo is PhotoRead.Read) {
+            Image(photo.image, "Attached photo", Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)), contentScale = ContentScale.FillWidth)
+        } else if (photo == PhotoRead.Unreadable) {
             Muted("The photo can't be read.")
         }
         Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {

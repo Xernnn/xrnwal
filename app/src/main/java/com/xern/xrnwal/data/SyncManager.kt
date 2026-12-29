@@ -49,16 +49,17 @@ class SyncManager(context: Context, private val repo: Repository, private val sc
     private val store = SyncStore(app)
     private val lock = Mutex()
     private var login: ServerLogin? = store.login()
+    @Volatile private var connecting = false
     private var listening: Job? = null
 
     private val state = MutableStateFlow(
         SyncStatus(
-            login?.address,
-            login?.user.orEmpty(),
+            store.address(),
+            store.user(),
             store.auto,
             store.photos,
             syncedAt = store.load().syncedAt,
-            signInAgain = store.refusal?.signInAgain == true,
+            signInAgain = mustSignIn(),
             device = login?.token != null,
         ),
     )
@@ -68,7 +69,16 @@ class SyncManager(context: Context, private val repo: Repository, private val sc
         override suspend fun landed(goneBills: Map<Long, Bill>, reminders: Set<Long>) = repo.landed(goneBills, reminders)
     }
 
-    val autoSyncing: Boolean get() = login != null && store.auto
+    val autoSyncing: Boolean get() = store.connected && store.auto
+
+    /** Turned down by the server, or lost with the keystore's key: unless it opens later ([signedIn]), it is asked for. */
+    private fun mustSignIn(): Boolean = store.refusal?.signInAgain == true || (store.connected && login == null)
+
+    /** The saved login, asked for again where the keystore didn't give it before. */
+    private fun signedIn(): ServerLogin? = login ?: store.login()?.also { found ->
+        login = found
+        state.update { it.copy(signInAgain = mustSignIn(), device = found.token != null) }
+    }
 
     /** Whether an activity of the app is on screen. */
     private val inFront = MutableStateFlow(false)
@@ -82,10 +92,11 @@ class SyncManager(context: Context, private val repo: Repository, private val sc
             combine(repo.pendingChanges, repo.store.waiting) { seq, keys -> seq to keys }
                 .debounce(CHANGE_DELAY_MILLIS)
                 .collect { (seq, keys) ->
-                    when {
-                        autoSyncing -> if (seq != null || keys.isNotEmpty()) syncNow()
-                        // Never connected, or disconnected: nothing will go up, so nothing is kept for it.
-                        login == null && (seq != null || keys.isNotEmpty()) -> repo.forgetChanges()
+                    if (seq == null && keys.isEmpty()) return@collect
+                    when (store.fateOfChanges(connecting)) {
+                        SyncStore.Fate.SEND -> syncNow()
+                        SyncStore.Fate.KEEP -> {}
+                        SyncStore.Fate.FORGET -> repo.forgetChanges()
                     }
                 }
         }
@@ -112,7 +123,7 @@ class SyncManager(context: Context, private val repo: Repository, private val sc
         var pause = FIRST_PAUSE_MILLIS
         var first = true
         while (currentCoroutineContext().isActive) {
-            val login = login
+            val login = signedIn()
             if (login == null || !store.auto || store.holdsBack(System.currentTimeMillis())) {
                 delay(FIRST_PAUSE_MILLIS)
                 first = true
@@ -147,7 +158,7 @@ class SyncManager(context: Context, private val repo: Repository, private val sc
                 val refused = Refusal.of(failure, System.currentTimeMillis()) != null
                 if (refused) noteAnswer(failure)
                 if (refused || failure !is ServerFailure) state.update { it.copy(error = describe(failure, login)) }
-                state.update { it.copy(signInAgain = store.refusal?.signInAgain == true) }
+                state.update { it.copy(signInAgain = mustSignIn()) }
                 delay(pause)
                 pause = (pause * 2).coerceAtMost(MAX_PAUSE_MILLIS)
             }
@@ -191,7 +202,7 @@ class SyncManager(context: Context, private val repo: Repository, private val sc
                             running = false,
                             syncedAt = store.load().syncedAt,
                             error = failure?.let { describe(it, login) },
-                            signInAgain = store.refusal?.signInAgain == true,
+                            signInAgain = mustSignIn(),
                         )
                     }
                 }
@@ -217,7 +228,7 @@ class SyncManager(context: Context, private val repo: Repository, private val sc
      * [asked] for it, it leaves a server alone that turned this phone's login down.
      */
     suspend fun syncNow(asked: Boolean = false): Exception? {
-        val login = login ?: return null
+        val login = signedIn() ?: return null
         if (!asked && store.holdsBack(System.currentTimeMillis())) return null
         val failure = attempt(login) { it.sync() }
         if ((failure as? ServerFailure)?.temporary == true && autoSyncing) SyncWorker.retrySoon(app)
@@ -233,10 +244,15 @@ class SyncManager(context: Context, private val repo: Repository, private val sc
         if (login.incomplete) return "Enter the user name and password."
         // Whatever an earlier connection left behind says nothing about this server.
         withContext(Dispatchers.IO) { store.save(SyncMeta()) }
-        attempt(login) { it.sync() }?.let { return describe(it, login) }
-        withContext(Dispatchers.IO) {
-            store.saveLogin(login)
-            store.refusal = null
+        connecting = true
+        try {
+            attempt(login) { it.sync() }?.let { return describe(it, login) }
+            withContext(Dispatchers.IO) {
+                store.saveLogin(login)
+                store.refusal = null
+            }
+        } finally {
+            connecting = false
         }
         this.login = login
         state.update { it.copy(address = login.address, user = login.user, signInAgain = false, device = login.token != null) }
@@ -250,7 +266,8 @@ class SyncManager(context: Context, private val repo: Repository, private val sc
      * this phone matched there. The one it replaces is forgotten. Returns what went wrong, or null.
      */
     suspend fun signInAgain(password: String): String? {
-        val saved = login ?: return null
+        // The keystore's key gone for good leaves the address and the name, which is all this needs.
+        val saved = signedIn() ?: store.address()?.let { ServerLogin(it, store.user(), "") } ?: return null
         if (password.isEmpty()) return "Enter the password."
         val login = saved.copy(password = DeviceLogin.of(password) ?: password)
         attempt(login) { it.sync() }?.let { return describe(it, login) }
@@ -289,12 +306,12 @@ class SyncManager(context: Context, private val repo: Repository, private val sc
     /** Throws [ServerFailure] when the server can't be reached. */
     suspend fun earlierCopies(): List<EarlierCopy> = withContext(Dispatchers.IO) {
         if (store.refusal?.signInAgain == true) throw ServerFailure(401)
-        HomeServer(login ?: throw ServerFailure(0), Build.MODEL.take(MAX_DEVICE_NAME)).earlierCopies()
+        HomeServer(signedIn() ?: throw ServerFailure(0), Build.MODEL.take(MAX_DEVICE_NAME)).earlierCopies()
     }
 
     /** Brings back a copy the server kept, on this phone and the server: see [ChangeSync.restoreEarlier]. */
     suspend fun restoreEarlier(id: String) {
-        val login = login ?: return
+        val login = signedIn() ?: return
         attempt(login) { it.restoreEarlier(id) }
     }
 
@@ -308,15 +325,9 @@ class SyncManager(context: Context, private val repo: Repository, private val sc
     suspend fun restoreHere(change: suspend () -> Unit) {
         scope.async(Dispatchers.IO) {
             lock.withLock {
-                val login = login
-                if (login == null) {
-                    change()
-                    return@withLock
-                }
-                val engine = engine(login)
-                runCatching { engine.sync() }
+                signedIn()?.let { login -> val _ = runCatching { engine(login).sync() } }
                 change()
-                store.save(store.load().copy(owed = true))
+                if (store.connected) store.save(store.load().copy(owed = true))
             }
         }.await()
         syncNow()
@@ -332,7 +343,7 @@ class SyncManager(context: Context, private val repo: Repository, private val sc
             lock.withLock {
                 change()
                 repo.forgetChanges()
-                if (login != null) store.save(SyncMeta(syncedAt = store.load().syncedAt))
+                if (store.connected) store.save(SyncMeta(syncedAt = store.load().syncedAt))
             }
         }.await()
         if (autoSyncing) syncNow()

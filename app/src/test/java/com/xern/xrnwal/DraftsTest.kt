@@ -802,4 +802,15 @@ class DraftsTest {
         val elsewhere = draft.copy(atMillis = 0, offsetSeconds = -3600)
         assertEquals(-1L, elsewhere.date.toEpochDay())
     }
+
+    /** On a locked phone the lock screen's buttons recorded a bill, or took one back, for whoever held it. */
+    @Test
+    fun aButtonThatChangesTheWalletAsksToUnlockThePhone() {
+        val source = File("src/main/java/com/xern/xrnwal/work/DraftNotes.kt").readText()
+        val buttons = Regex("""addAction\((.*)""").findAll(source).map { it.groupValues[1] }.toList()
+        val changing = buttons.filter { "broadcast(" in it || "undo(" in it }
+        assertEquals("a category, and Undo", 2, changing.size)
+        assertTrue(changing.toString(), changing.all { it.startsWith("unlockedAction(") })
+        assertTrue(Regex("""fun unlockedAction\((?s:.*?)setAuthenticationRequired\(true\)""").containsMatchIn(source))
+    }
 }

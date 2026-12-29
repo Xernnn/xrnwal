@@ -41,4 +41,18 @@ class PhotoTest {
         assertEquals(1200, kept(1200, 900))
         assertEquals(1f, PhotoFiles.scale(0, 0))
     }
+
+    /** The bill page held every pixel of a photo it draws the size of a finger. */
+    @Test
+    fun aPhotoDrawnSmallIsDecodedSmall() {
+        // 34 dp on a phone of three pixels to a dp, of a receipt kept at 1600 by 1200.
+        val sample = PhotoFiles.smallSample(1600, 1200, 102)
+        assertEquals(8, sample)
+        assertEquals("bytes held, 7,680,000 before", 120_000, (1600 / sample) * (1200 / sample) * 4)
+        // Never less than it is drawn at, a long thin receipt's short side too, and a small one whole.
+        assertEquals(2, PhotoFiles.smallSample(1600, 300, 102))
+        assertEquals(1, PhotoFiles.smallSample(150, 150, 102))
+        // One that can't be read has no size.
+        assertEquals(1, PhotoFiles.smallSample(-1, -1, 102))
+    }
 }
