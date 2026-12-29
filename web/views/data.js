@@ -275,11 +275,30 @@ function loadCopies(state) {
   })
 }
 
-/** One copy's document, read once and kept while the page is open. */
+const COPIES_HELD = 4 // each is a whole wallet
+
+/** Keeps [doc], what copy [id] holds, in place of the one read longest ago that isn't chosen. */
+function holdCopy(state, id, doc) {
+  state.docs.set(id, doc)
+  if (state.docs.size > COPIES_HELD) state.docs.delete([...state.docs.keys()].find(k => k !== id && k !== state.chosen))
+}
+
+/**
+ * The chosen copy's document, read once the choice has rested on it: the arrows held down pass by
+ * copies unread. One that couldn't be read says why in state.unread, until it is chosen again.
+ */
 function loadCopy(state, id) {
-  if (state.docs.has(id)) return
-  state.docs.set(id, undefined)
-  api.earlier(id).then(doc => state.docs.set(id, doc), () => state.docs.delete(id)).finally(render)
+  if (state.docs.has(id) || state.asked === id) return
+  Object.assign(state, { asked: id, unread: null })
+  clearTimeout(state.soon)
+  state.soon = setTimeout(async () => {
+    try {
+      holdCopy(state, id, await api.earlier(id))
+    } catch (err) {
+      if (state.asked === id) state.unread = problemText(err)
+    }
+    render()
+  }, 150)
 }
 
 function copyFigures(doc) {
@@ -317,7 +336,7 @@ function saveCopyCsv(copy, doc) {
 
 function syncView() {
   const w = S.wallet
-  const state = uiOf('sync', () => ({ list: null, problem: null, loading: false, forVersion: null, chosen: null, docs: new Map() }))
+  const state = uiOf('sync', () => ({ list: null, problem: null, loading: false, forVersion: null, chosen: null, docs: new Map(), asked: null, unread: null }))
   loadCopies(state)
   const updated = S.copy.updated ? whenText(S.copy.updated) : null
   const server = listGroup('Home server', [
@@ -340,7 +359,7 @@ function syncView() {
         value: `v${c.version}`,
         chevron: false,
         className: c.id === state.chosen ? 'on' : '',
-        onClick: () => { state.chosen = c.id; render() },
+        onClick: () => { Object.assign(state, { chosen: c.id, asked: null }); render() },
         attrs: { role: 'option', 'aria-selected': String(c.id === state.chosen), 'data-copy': c.id, 'data-focus': `copy-${c.id}` }
       })
       row.addEventListener('dblclick', () => openCopy(c))
@@ -366,7 +385,7 @@ function syncView() {
   return settingsPage('sync', {
     title: 'Data synchronization',
     back: '#/mine',
-    actions: [h('button', { class: 'icon-button', type: 'button', 'aria-label': 'Refresh', title: 'Refresh', disabled: state.loading, on: { click: () => { state.forVersion = null; loadCopies(state) } } }, icon('repeat'))]
+    actions: [h('button', { class: 'icon-button', type: 'button', 'aria-label': 'Refresh', title: 'Refresh', disabled: state.loading, on: { click: () => { Object.assign(state, { forVersion: null, asked: null }); loadCopies(state) } } }, icon('repeat'))]
   }, [server, h('section', { class: 'list-group' }, h('h2', { class: 'section-title', text: 'Earlier copies' }), copies)], list?.length ? side : null)
 }
 
@@ -376,7 +395,7 @@ async function withCopy(state, c, run) {
   if (doc === undefined) {
     try {
       doc = await api.earlier(c.id)
-      state.docs.set(c.id, doc)
+      holdCopy(state, c.id, doc)
     } catch (err) {
       toast(problemText(err))
       return
@@ -399,7 +418,7 @@ function chosenCopy(state, c, w, openCopy) {
   loadCopy(state, c.id)
   const doc = state.docs.get(c.id)
   const head = h('div', { class: 'copy-head' }, h('span', { class: 'copy-when', text: whenText(c.updated) }), h('span', { class: 'muted', text: [c.by, `v${c.version}`].filter(Boolean).join('  ·  ') }))
-  if (doc === undefined) return [head, h('div', { class: 'muted', text: 'Loading…' })]
+  if (doc === undefined) return [head, h('div', { class: 'muted', text: state.unread ?? 'Loading…' })]
   if (doc === null) return [head, h('div', { class: 'muted', text: 'This copy has gone' })]
   const problem = copyProblem(doc)
   const then = copyFigures(doc)

@@ -14,7 +14,7 @@ import { monthOf, shiftPeriod, shortDay, timeText } from '../lib/periods.js'
 import { ruleTags, upcomingName, whenFrom } from '../lib/schedule.js'
 import { EXPENSE, INCOME, TRANSFER } from '../lib/wallet.js'
 import { budgetBlock, ledgerPicker } from '../parts.js'
-import { billIcon, dayBlock, foundLine } from '../rows.js'
+import { billIcon, dayBlock, foundLine, lazyBlocks } from '../rows.js'
 import { selectable } from '../select.js'
 import { amounts, arrows, go, onPicksBack, openEditor, render, S, shownLedger, today, uiOf } from '../state.js'
 import { bubble, glyph, h, icon } from '../ui.js'
@@ -142,49 +142,6 @@ function noRecord(day, t) {
     empty: h('div', { class: 'panel no-record' }, h('span', { text: 'No record for today' }),
       h('button', { class: 'round-add', type: 'button', 'aria-label': 'Add bill', title: 'Add bill (N)', disabled: !!S.readOnly, on: { click: () => openEditor(null, { day: t }) } }, icon('plus')))
   })
-}
-
-const STEP = 40
-
-/**
- * [makers] (each makes one block) drawn [STEP] at a time: the next ones as the end of the list comes
- * into view, so a year of bills draws at once. [state].shown keeps how many were drawn, so a redraw
- * after an edit shows as many again; whoever changes what the list holds sets it back to null.
- */
-export function lazyBlocks(makers, state, step = STEP) {
-  let shown = Math.min(makers.length, Math.max(state.shown ?? step, step))
-  const out = []
-  for (let i = 0; i < shown; i++) out.push(makers[i]())
-  if (shown >= makers.length) return out
-  const more = h('button', { class: 'more lazy-more', type: 'button', 'aria-label': 'Show more', title: 'Show more' }, icon('down'))
-  let watch = null
-  const load = () => {
-    if (!more.isConnected) {
-      watch?.disconnect()
-      return
-    }
-    const next = Math.min(makers.length, shown + step)
-    const made = []
-    for (let i = shown; i < next; i++) made.push(makers[i]())
-    more.before(...made)
-    shown = next
-    state.shown = shown
-    if (shown >= makers.length) {
-      watch?.disconnect()
-      more.remove()
-    } else if (watch) {
-      // Looked at again: one still in view after this lot asks for the next.
-      watch.unobserve(more)
-      watch.observe(more)
-    }
-  }
-  more.addEventListener('click', load)
-  if (typeof IntersectionObserver === 'function') {
-    watch = new IntersectionObserver(entries => { if (entries.some(e => e.isIntersecting)) load() }, { rootMargin: '0px 0px 900px 0px' })
-    watch.observe(more)
-  }
-  out.push(more)
-  return out
 }
 
 // ---- Upcoming -----------------------------------------------------------------------------------------

@@ -158,6 +158,7 @@ logins = None  # the SharedLogin of the users file in use
 lock = threading.Lock()  # state.json, history/ and daily/
 photo_lock = threading.Lock()
 pruned = {}  # user -> time.monotonic() of the last photo sweep
+kept_facts = {}  # user -> {path of an earlier copy: (its stamp, its facts)}, see facts_of
 static_files = {}  # path -> ((inode, mtime_ns, size), bytes, etag)
 
 
@@ -940,16 +941,30 @@ def nested_within(value, limit):
 
 
 def write_json(path, doc):
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    tmp = path + ".tmp"
     # json.dumps, not json.dump: dump writes through the encoder written in Python, several times
     # slower than dumps' for a big copy, and every change now writes the copy.
-    text = json.dumps(doc, ensure_ascii=False, separators=(",", ":"))
-    with open(tmp, "w", encoding="utf-8") as f:
-        f.write(text)
+    write_bytes(path, json.dumps(doc, ensure_ascii=False, separators=(",", ":")).encode())
+
+
+def write_bytes(path, raw):
+    """[raw] as the file [path], whole or not at all, through a new file that takes its place."""
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "wb") as f:
+        f.write(raw)
         f.flush()
         os.fsync(f.fileno())
     os.replace(tmp, path)
+
+
+def write_state(user, doc, body):
+    """The user's copy, [doc], as state.json, with [body] its data already written as JSON: a big
+    wallet is turned into text once for its hash and its file. Its head is known from here on, so
+    the devices listening are answered without reading it all back. Under `lock`."""
+    meta = {k: v for k, v in doc.items() if k != "data"}
+    text = json.dumps(meta, ensure_ascii=False, separators=(",", ":")).encode()
+    write_bytes(user_dir(user, "state.json"), text[:-1] + b',"data":' + body + b"}")
+    heads[user] = (state_stamp(user), head_of(doc))
 
 
 def filed_number(name):
@@ -982,7 +997,13 @@ def keep_old(user, cur):
     if not cur.get("version"):
         return
     history = user_dir(user, "history")
-    write_json(history_path(history, cur), cur)
+    # The file as it is, when it is one written here (its version comes first): the same as [cur]
+    # written out again, for a fraction of the time.
+    with open(user_dir(user, "state.json"), "rb") as f:
+        raw = f.read()
+    if not raw.startswith(b'{"version":%d,' % cur["version"]):
+        raw = json.dumps(cur, ensure_ascii=False, separators=(",", ":")).encode()
+    write_bytes(history_path(history, cur), raw)
     # The oldest filed go, not the lowest numbers: once state.json is put back from an older copy
     # the numbers go backwards, and the copy just filed was the lowest, so it went at once.
     names = [n for n in os.listdir(history) if n.endswith(".json") and HISTORY_ID.fullmatch(n[:-5])]
@@ -993,7 +1014,7 @@ def keep_old(user, cur):
     daily = user_dir(user, "daily")
     day = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     if not os.path.exists(os.path.join(daily, f"{day}.json")):
-        write_json(os.path.join(daily, f"{day}.json"), cur)
+        write_bytes(os.path.join(daily, f"{day}.json"), raw)
     days = sorted(n for n in os.listdir(daily) if re.fullmatch(r"\d{4}-\d{2}-\d{2}\.json", n))
     for n in days[:-KEEP_DAYS]:
         os.remove(os.path.join(daily, n))
@@ -1005,30 +1026,65 @@ def bills_of(doc):
     return bills if isinstance(bills, list) else []
 
 
-def earlier_copies(user):
-    """What's kept, newest written first. A copy in both folders is listed once, by its history
-    name, since that's the one that goes first and its daily twin is still there when it does. Told
-    apart by more than their number (copy_key): after a rollback a copy with the number of another
-    was left out of the list."""
-    found = {}
-    for sub, pattern in (("daily", DAILY_ID), ("history", HISTORY_ID)):
-        folder = user_dir(user, sub)
-        if not os.path.isdir(folder):
-            continue
-        for n in os.listdir(folder):
-            if not n.endswith(".json") or not pattern.fullmatch(n[:-5]):
-                continue
-            doc = read_doc(os.path.join(folder, n))
-            if doc and isinstance(doc.get("version"), int):
-                found[copy_key(doc)] = {
-                    "id": n[:-5],
+def photos_named(doc):
+    return {b["photo"] for b in bills_of(doc) if isinstance(b, dict) and isinstance(b.get("photo"), str)}
+
+
+def facts_of(user, folder, name, held):
+    """What the list of earlier copies and the photo sweep want of one: {"key": copy_key, "entry": its
+    line in the list, "photos": those it names}, or None for one that can't be read. A kept copy is
+    never written again, so it is read once and known by its file's stamp from then on. Read every
+    time, the 80 of them took a phone's processor the better part of a minute, with every device
+    waiting on `lock` meanwhile."""
+    path = os.path.join(folder, name)
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    stamp = (st.st_ino, st.st_mtime_ns, st.st_size)
+    hit = kept_facts.get(user, {}).get(path)
+    if not hit or hit[0] != stamp:
+        doc = read_doc(path)
+        facts = None
+        if is_state(doc):
+            facts = {
+                "key": copy_key(doc),
+                "photos": photos_named(doc),
+                "entry": {
+                    "id": name[:-5],
                     "version": doc["version"],
                     "updated": doc.get("updated", ""),
                     "by": doc.get("by", ""),
                     "bills": len(bills_of(doc)),
                     # With its version, names the copy a device last had (a phone updating from 1.7.2).
                     "tag": doc.get("tag", ""),
-                }
+                },
+            }
+        hit = (stamp, facts)
+    held[path] = hit
+    return hit[1]
+
+
+def kept_copies(user):
+    """The facts of every copy in daily/, then history/ (facts_of). What has gone is forgotten."""
+    held, found = {}, []
+    for sub, pattern in (("daily", DAILY_ID), ("history", HISTORY_ID)):
+        folder = user_dir(user, sub)
+        for n in os.listdir(folder) if os.path.isdir(folder) else ():
+            if n.endswith(".json") and pattern.fullmatch(n[:-5]):
+                facts = facts_of(user, folder, n, held)
+                if facts:
+                    found.append(facts)
+    kept_facts[user] = held
+    return found
+
+
+def earlier_copies(user):
+    """What's kept, newest written first. A copy in both folders is listed once, by its history
+    name, since that's the one that goes first and its daily twin is still there when it does. Told
+    apart by more than their number (copy_key): after a rollback a copy with the number of another
+    was left out of the list."""
+    found = {facts["key"]: facts["entry"] for facts in kept_copies(user)}
     return sorted(found.values(), key=lambda e: (str(e["updated"]), e["version"]), reverse=True)
 
 
@@ -1040,26 +1096,17 @@ def earlier_path(user, name):
     return None
 
 
-def photos_named(doc):
-    return {b["photo"] for b in bills_of(doc) if isinstance(b, dict) and isinstance(b.get("photo"), str)}
-
-
 def prune_photos(user, force=False):
     """Deletes the photos that no kept copy names (and that aren't brand new)."""
     if not force and time.monotonic() - pruned.get(user, -PRUNE_EVERY_S) < PRUNE_EVERY_S:
         return
     pruned[user] = time.monotonic()
     folder = user_dir(user, "photos")
-    if not os.path.isdir(folder):
+    if not os.path.isdir(folder) or not os.listdir(folder):
         return
+    kept_copies(user)  # read before the lock is taken, so that under it only what is new since is
     with lock:
-        named = photos_named(read_state(user))
-        for sub in ("history", "daily"):
-            d = user_dir(user, sub)
-            if os.path.isdir(d):
-                for n in os.listdir(d):
-                    if n.endswith(".json"):
-                        named |= photos_named(read_doc(os.path.join(d, n)))
+        named = photos_named(read_state(user)).union(*(facts["photos"] for facts in kept_copies(user)))
     now = time.time()
     with photo_lock:
         for n in os.listdir(folder):
@@ -1073,6 +1120,12 @@ def prune_photos(user, force=False):
 
 def not_json_number(name):
     raise ValueError(f"{name} is no number JSON has")
+
+
+def as_kept(value):
+    """[value] as the text it is kept as. ValueError for what can't be written, or not so that every
+    device can read it back: half a character (an emoji cut in two), a number such as 1e999."""
+    return json.dumps(value, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode()
 
 
 def etag_version(header):
@@ -1789,15 +1842,18 @@ def state_stamp(user):
         return None
 
 
+def head_of(doc):
+    return {"version": doc["version"], "tag": doc.get("tag", ""), "base": base_currency(doc.get("data"))}
+
+
 def head(user):
-    """The copy's version, tag and base currency, read again only once state.json has changed.
-    Under `lock`."""
+    """The copy's version, tag and base currency, read again only once state.json has been changed
+    by something other than write_state. Under `lock`."""
     stamp = state_stamp(user)
     hit = heads.get(user)
     if hit and stamp is not None and hit[0] == stamp:
         return hit[1]
-    doc = read_state(user)
-    found = {"version": doc["version"], "tag": doc.get("tag", ""), "base": base_currency(doc.get("data"))}
+    found = head_of(read_state(user))
     heads[user] = (state_stamp(user), found)
     return found
 
@@ -1846,8 +1902,8 @@ def apply_changes(user, base, tag, checked, device, copy_version=None):
         data, applied, gone, logged = merge(data, checked, Since(window), at, copy_version)
         doc = cur
         if logged:
-            keep_old(user, cur)
             body = json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode()
+            keep_old(user, cur)
             doc = {
                 "version": cur["version"] + 1,
                 "tag": secrets.token_hex(8),
@@ -1857,15 +1913,13 @@ def apply_changes(user, base, tag, checked, device, copy_version=None):
                 "sha256": hashlib.sha256(body).hexdigest(),
                 "data": data,
             }
-            write_json(user_dir(user, "state.json"), doc)
-            heads.pop(user, None)
+            write_state(user, doc, body)
             log.append({"v": doc["version"], "tag": doc["tag"], "prev": cur.get("tag", ""), "at": at,
                         "by": device, "changes": logged})
     if logged:
         wake(user)
         if touches_holdings(logged):
             want_prices(user)
-        prune_photos(user)
     return {"version": doc["version"], "tag": doc.get("tag", ""), "applied": applied, "gone": gone,
             "others": flat(since)}
 
@@ -1875,7 +1929,6 @@ def log_whole_copy(user, cur, doc, device):
     after state.json is written. The first copy over none isn't: a device with nothing reads it."""
     log = change_log(user)
     log.align(cur)
-    heads.pop(user, None)
     if not cur["version"]:
         log.cut()
         return []
@@ -2635,6 +2688,10 @@ class Handler(BaseHTTPRequestHandler):
             # Parsed, but past what json.dump can write back: it raised RecursionError after the
             # copy before was filed, and the phone got no answer. Refused before anything is written.
             return self.send(400, f"body nested deeper than {MAX_DEPTH} levels")
+        try:
+            body = as_kept(data)
+        except ValueError:
+            return self.send(400, "body holds half a character or a number JSON doesn't have")
         want = (self.headers.get("If-Match") or "").strip()
         if not want:
             return self.send(428, "If-Match required")
@@ -2659,7 +2716,7 @@ class Handler(BaseHTTPRequestHandler):
                 "sha256": hashlib.sha256(raw).hexdigest(),
                 "data": data,
             }
-            write_json(user_dir(user, "state.json"), doc)
+            write_state(user, doc, body)
             # Turned into changes, so the devices listening hear of it too.
             logged = log_whole_copy(user, cur, doc, doc["by"])
         self.send(200, '{"ok":true}', "application/json", doc_headers(doc))
@@ -2792,6 +2849,10 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(400, 'body must be {"base": <version>, "changes": [...]}')
         if not nested_within(body, MAX_DEPTH):
             return self.send(400, f"body nested deeper than {MAX_DEPTH} levels")
+        try:
+            as_kept(body)
+        except ValueError:
+            return self.send(400, "body holds half a character or a number JSON doesn't have")
         base, tag, copy_version = body.get("base"), body.get("tag", ""), body.get("copyVersion")
         if type(base) is not int or base < 0:
             return self.send(400, "base must be the version the device last had")
@@ -2807,6 +2868,7 @@ class Handler(BaseHTTPRequestHandler):
                 cur = head(user)
             return self.send_json(e.status, {"error": e.reason, "version": cur["version"], "tag": cur["tag"]})
         self.send_json(200, answer, {"ETag": f'"{answer["version"]}"', "X-Tag": answer["tag"]})
+        prune_photos(user)  # after the answer, as for a whole copy: the device needn't wait for it
 
     def do_POST(self):
         if self.route() == "/changes":

@@ -8,7 +8,7 @@ import { openEditor } from '../editor.js'
 import { dayHeader } from '../lib/periods.js'
 import { owesLabel, settleFill } from '../lib/splits.js'
 import { billDay } from '../lib/wallet.js'
-import { accountBubble, billRow } from '../rows.js'
+import { accountBubble, billRow, lazyDays } from '../rows.js'
 import { billStart, go, S, shown, today, write } from '../state.js'
 import { h, icon, toast } from '../ui.js'
 import { moreButton, pageKeys, withMenu } from './manage-kit.js'
@@ -87,7 +87,7 @@ function personView(id) {
       h('button', { class: 'solid settle-button', type: 'button', text: 'Settle', 'data-focus': 'person-settle', on: { click: () => settle(p) } }))),
   () => personMenu(p, { onPage: true }))
   const history = days.size
-    ? [...days].sort((a, b) => b[0] - a[0]).map(([day, bills]) => dayCard(day, bills, p))
+    ? lazyDays([...days].sort((a, b) => b[0] - a[0]).map(([day, bills]) => () => dayCard(day, bills, p)))
     : [emptyNote('Nothing between you yet')]
   const page = h('div', { class: 'account person' },
     pageHead({
