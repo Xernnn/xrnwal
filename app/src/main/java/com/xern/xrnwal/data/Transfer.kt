@@ -32,7 +32,6 @@ data class ImportRow(
 
 data class ImportResult(val rows: List<ImportRow>, val skipped: List<String>)
 
-/** Finds columns by name, so column order and small naming differences do not matter. */
 /** The file shared to the app, kept until it is imported (ui/Assist.kt's ImportScreen). */
 object Inbox {
     /** Some 160,000 of this app's own rows. More is no export of bills, and the page reads the file whole. */
@@ -66,6 +65,7 @@ object Inbox {
     }
 }
 
+/** Finds columns by name, so column order and small naming differences do not matter. */
 object BillCsv {
     /**
      * Where an import looks up the Account column, by lower-case name: your accounts and people (docs/next.md
