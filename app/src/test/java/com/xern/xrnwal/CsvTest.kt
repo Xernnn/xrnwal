@@ -5,15 +5,22 @@ import com.xern.xrnwal.data.AccountKind
 import com.xern.xrnwal.data.AlreadyStored
 import com.xern.xrnwal.data.Bill
 import com.xern.xrnwal.data.BillCsv
+import com.xern.xrnwal.data.BillTag
 import com.xern.xrnwal.data.BillType
 import com.xern.xrnwal.data.Category
 import com.xern.xrnwal.data.Ledger
 import com.xern.xrnwal.data.Snapshot
+import com.xern.xrnwal.data.Tag
 import com.xern.xrnwal.domain.Csv
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 import java.time.LocalDateTime
 
 class CsvTest {
@@ -41,6 +48,67 @@ class CsvTest {
     fun writerRoundTripsAwkwardCells() {
         val table = listOf(listOf("Note", "Amount"), listOf("a, \"b\"\nc", "1.50"))
         assertEquals(table, Csv.parse(Csv.write(table)))
+    }
+
+    /** docs/cases/csv-guard.json: each cell's text and what it is in the file, which the laptop page checks too. */
+    private val guarded: List<Pair<String, String>> =
+        Json.parseToJsonElement(File("../docs/cases/csv-guard.json").readText()).jsonObject["cells"]!!.jsonArray
+            .map { it.jsonObject }.map { it["text"]!!.jsonPrimitive.content to it["written"]!!.jsonPrimitive.content }
+
+    @Test
+    fun aCellASpreadsheetWouldWorkOutIsGuardedAndANumberIsNot() {
+        assertTrue(guarded.size >= 25)
+        for ((text, written) in guarded) {
+            val file = Csv.write(listOf(listOf("x", text, "y")))
+            assertEquals("\uFEFFx,$written,y\r\n", file)
+            val cell = Csv.parse(file).single()[1]
+            assertEquals(text, Csv.text(cell))
+            // Versions before the guard trim every cell, and that is enough to be rid of it.
+            assertEquals(text.trim(), cell.trim())
+            assertFalse(written, cell.isNotEmpty() && cell[0] in "=+@\t\r")
+        }
+    }
+
+    @Test
+    fun billsThatLookLikeFormulasComeBackTheSame() {
+        for (text in guarded.map { it.first }.filter { it.isNotEmpty() }) {
+            val snapshot = Snapshot(
+                ledgers = listOf(Ledger(id = 1, name = text)),
+                accounts = listOf(Account(id = 1, name = text), Account(id = 2, name = text)),
+                categories = listOf(
+                    Category(id = 1, type = BillType.EXPENSE, name = text, icon = "x"),
+                    Category(id = 2, type = BillType.EXPENSE, name = text, icon = "x", parentId = 1),
+                ),
+                tags = listOf(Tag(id = 1, name = "=a"), Tag(id = 2, name = "b")),
+                billTags = listOf(BillTag(1, 1), BillTag(1, 2)),
+                bills = listOf(
+                    Bill(
+                        id = 1, ledgerId = 1, type = BillType.EXPENSE, categoryId = 2, accountId = 1, toAccountId = 2,
+                        amountCents = 1250, currency = "AUD", rate = 1.0, note = text,
+                        atMillis = BillCsv.millisOf(LocalDateTime.of(2026, 10, 4, 7, 30)),
+                    ),
+                ),
+            )
+            val row = BillCsv.read(BillCsv.write(snapshot, snapshot.bills), "AUD").rows.single()
+            assertEquals(List(6) { text }, listOf(row.note, row.category, row.subcategory, row.account, row.toAccount, row.ledger))
+            assertEquals(listOf("=a", "b"), row.tags)
+            assertEquals(1250L, row.cents)
+            assertEquals(1.0, row.rate!!, 0.0)
+        }
+    }
+
+    @Test
+    fun aFileFromBeforeTheGuardOrFromAnotherAppReadsAsItDid() {
+        val old = BillCsv.read(
+            BillCsv.header.joinToString(",") + "\r\n2026-11-01,12:30:00,Expense,+Food,,18.95,AUD,1.0,@home,,0.00,Daily,-a;b,=1+1,Yes\r\n",
+            "AUD",
+        ).rows.single()
+        assertEquals(listOf("+Food", "@home", "=1+1"), listOf(old.category, old.account, old.note))
+        assertEquals(listOf("-a", "b"), old.tags)
+        val other = BillCsv.read("Date,Amount,Category,Note\n2026-11-01,\u00A0-5.00,\u00A0\u00A0Food,\u00A0- milk\n", "AUD").rows.single()
+        assertEquals(listOf("Food", "- milk"), listOf(other.category, other.note))
+        assertEquals(500L, other.cents)
+        assertEquals(BillType.EXPENSE, other.type)
     }
 
     private val otherAppExport =

@@ -9,8 +9,9 @@
 process.env.TZ = 'Pacific/Guam'
 
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { accountCurrencies, alreadyIn, exportBills, exportQuery, javaDouble, javaDoubleOrNull, localText, missingRates, parseCsv, parseDate, readBills, template, writeBills, writeCsv } from '../lib/csv.js'
+import { accountCurrencies, alreadyIn, cellText, exportBills, exportQuery, javaDouble, javaDoubleOrNull, localText, missingRates, parseCsv, parseDate, readBills, template, writeBills, writeCsv } from '../lib/csv.js'
 import { applyEdit, PROBLEMS } from '../lib/doc.js'
 import { EditProblem } from '../lib/edits.js'
 import { dayOf } from '../lib/periods.js'
@@ -30,6 +31,49 @@ test('CSV cells are quoted, doubled and split as RFC 4180 has it', () => {
   assert.deepEqual(parseCsv(text), rows)
   // Blank rows go; a last row without a line end stays; CR alone ends a row.
   assert.deepEqual(parseCsv('a,b\r\n,\r\n  \n\rc,d\re,f'), [['a', 'b'], ['c', 'd'], ['e', 'f']])
+})
+
+// The cells the phone's tests check too.
+const guarded = JSON.parse(readFileSync(new URL('../../docs/cases/csv-guard.json', import.meta.url), 'utf8')).cells
+
+test('a cell a spreadsheet would work out is written behind a guard, and a number is not', () => {
+  assert.ok(guarded.length >= 25)
+  for (const { text, written } of guarded) {
+    assert.equal(writeCsv([['x', text, 'y']]), `\uFEFFx,${written},y\r\n`, JSON.stringify(text))
+    const cell = parseCsv(writeCsv([['x', text, 'y']]))[0][1]
+    assert.equal(cellText(cell), text)
+    // Versions before the guard trim every cell, and that is enough to be rid of it.
+    assert.equal(cell.trim(), text.trim())
+    assert.ok(!/^[=+@\t\r]/.test(cell), JSON.stringify(text))
+  }
+})
+
+test('bills whose notes and names look like formulas come back the same, and are known as already here', () => {
+  for (const { text } of guarded.filter(c => c.text !== '')) {
+    const doc = sampleDoc(today)
+    const w = new Wallet({
+      ...doc,
+      ledgers: doc.ledgers.map(l => (l.id === 1 ? { ...l, name: text } : l)),
+      categories: doc.categories.map(c => (c.name === 'Food' || c.name === 'Coffee' ? { ...c, name: text } : c)),
+      bills: doc.bills.map(b => ({ ...b, note: text }))
+    })
+    const file = writeBills(w, everything(w))
+    const { rows, skipped, source } = readBills(file, 'AUD')
+    assert.deepEqual([rows.length, skipped, source], [w.bills.length, [], 'app'])
+    assert.ok(rows.every(r => r.note === text), JSON.stringify(text))
+    assert.ok(rows.some(r => r.category === text && r.subcategory === text))
+    assert.equal(alreadyIn(w, rows), rows.length)
+    const back = new Wallet(applyEdit(emptyWallet(), { kind: 'import.rows', rows }).doc)
+    assert.equal(writeBills(back, everything(back)), file)
+  }
+})
+
+test('a file from before the guard, and one from another app, are read as they were', () => {
+  const header = 'Date,Time,Type,Category,Subcategory,Amount,Currency,Rate,Account,To Account,Fee,Ledger,Tags,Note,In Budget'
+  const old = readBills(`${header}\r\n2026-11-01,12:30:00,Expense,+Food,,18.95,AUD,1.0,@home,,0.00,Daily,-a;b,=1+1,Yes\r\n`, 'AUD').rows[0]
+  assert.deepEqual([old.category, old.account, old.tags, old.note], ['+Food', '@home', ['-a', 'b'], '=1+1'])
+  const other = readBills('Date,Amount,Category,Note\n2026-11-01,\u00A0-5.00,\u00A0\u00A0Food,\u00A0- milk\n', 'AUD').rows[0]
+  assert.deepEqual([other.cents, other.type, other.category, other.note], [500, EXPENSE, 'Food', '- milk'])
 })
 
 test('a rate is written as Kotlin writes a Double, and read as it reads one', () => {

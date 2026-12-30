@@ -377,6 +377,11 @@ Ledger, Account, Tags, Amount (range plus presets 0-199, 200-499, 500-999, 1000-
 
 Start time, End time, Ledgers, Accounts, Bill type, Category, Tags, bill count, Export to CSV.
 
+A name or a note that starts as a formula does (`=`, `+`, `-`, `@`, a tab or a carriage return) is
+written behind a no-break space, in this file, the tax pack's and Analysis's, so a spreadsheet shows it
+and doesn't work it out. Numbers stay numbers, and Import Data takes the guard off again
+(`docs/cases/csv-guard.json`).
+
 ### Import Data
 
 Choose file, Data source (this app's CSV or the general template), Download general template. A file

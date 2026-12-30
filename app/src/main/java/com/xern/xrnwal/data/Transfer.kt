@@ -155,11 +155,14 @@ object BillCsv {
         val headerIndex = table.indexOfFirst(::looksFamiliar)
         if (headerIndex < 0) return ImportResult(emptyList(), listOf("No date and amount columns found"))
         val columns = columns(table[headerIndex])
+        // Only a file with this app's own columns has guards (Csv.write) to take off.
+        val own = table[headerIndex].map(::key) == header.map(::key)
         val rows = mutableListOf<ImportRow>()
         val skipped = mutableListOf<String>()
         val dates = DateReader()
         table.drop(headerIndex + 1).forEachIndexed { index, row ->
             fun cell(field: String) = columns[field]?.let { row.getOrNull(it) }?.trim().orEmpty()
+            fun words(field: String) = if (own) columns[field]?.let { row.getOrNull(it) }?.let(Csv::text).orEmpty() else cell(field)
             val line = headerIndex + index + 2
             val at = dates.read(cell("date"), if (columns["time"] == columns["date"]) "" else cell("time"))
             val currency = cell("currency").uppercase().ifEmpty { defaultCurrency }
@@ -175,18 +178,18 @@ object BillCsv {
             rows += ImportRow(
                 at = at,
                 type = type,
-                category = if (ends != null) "" else cell("category"),
-                subcategory = cell("subcategory"),
+                category = if (ends != null) "" else words("category"),
+                subcategory = words("subcategory"),
                 cents = kotlin.math.abs(cents),
                 currency = currency,
                 // Only a positive number is a rate. Zero would count the bill as nothing, and "NaN" can't be added up.
                 rate = cell("rate").replace(',', '.').toDoubleOrNull()?.takeIf { it.isFinite() && it > 0 },
-                account = cell("account").ifEmpty { ends?.first.orEmpty() },
-                toAccount = ends?.second ?: cell("toaccount"),
+                account = words("account").ifEmpty { ends?.first.orEmpty() },
+                toAccount = ends?.second ?: words("toaccount"),
                 feeCents = Money.parse(cell("fee"), wholeUnits = wholeUnits) ?: 0,
-                ledger = cell("ledger"),
-                tags = cell("tags").split(';', '|', '，').map { it.trim() }.filter { it.isNotEmpty() },
-                note = cell("note"),
+                ledger = words("ledger"),
+                tags = words("tags").split(';', '|', '，').map { it.trim() }.filter { it.isNotEmpty() },
+                note = words("note"),
                 inBudget = cell("inbudget").lowercase() !in setOf("no", "false", "0", "n"),
             )
         }
