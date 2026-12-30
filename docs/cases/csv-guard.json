@@ -1,0 +1,38 @@
+{
+  "rule": [
+    "A CSV file this app writes (domain/Csv.kt, web/lib/csv.js) holds nothing a spreadsheet would work out as a formula: a payee's name can come from a bank's notice.",
+    "written: a cell that starts with = + - @, a tab or a carriage return goes behind a guard, one no-break space (U+00A0). So does one that starts with a no-break space itself, so that it reads back. The quoting of RFC 4180 comes after.",
+    "A negative number (a minus, digits, and a point with digits or none) stays as it is: it is no formula, and an amount has to stay a number.",
+    "read back, in a file with this app's own columns: a cell that starts with the guard and then with what needs one is the text after the guard, whole; any other is the cell without the spaces around it.",
+    "Versions before the guard drop the spaces around every cell, the no-break space among them, so they read the text itself, with no mark on it."
+  ],
+  "cells": [
+    { "text": "=HYPERLINK(1,2)", "written": "\"\u00a0=HYPERLINK(1,2)\"" },
+    { "text": "=1+1", "written": "\u00a0=1+1" },
+    { "text": "+61 shop", "written": "\u00a0+61 shop" },
+    { "text": "+5", "written": "\u00a0+5" },
+    { "text": "-1+2", "written": "\u00a0-1+2" },
+    { "text": "- milk", "written": "\u00a0- milk" },
+    { "text": "@home", "written": "\u00a0@home" },
+    { "text": "\t=1+1", "written": "\u00a0\t=1+1" },
+    { "text": "\r=1+1", "written": "\"\u00a0\r=1+1\"" },
+    { "text": "=\"a\"", "written": "\"\u00a0=\"\"a\"\"\"" },
+    { "text": "=", "written": "\u00a0=" },
+    { "text": "\u00a0=1+1", "written": "\u00a0\u00a0=1+1" },
+    { "text": "\u00a0\u00a0=1+1", "written": "\u00a0\u00a0\u00a0=1+1" },
+    { "text": "\u00a0Lunch", "written": "\u00a0\u00a0Lunch" },
+    { "text": "\u00a0-5", "written": "\u00a0\u00a0-5" },
+    { "text": "=1+1 ", "written": "\u00a0=1+1 " },
+    { "text": "-12.50", "written": "-12.50" },
+    { "text": "-5", "written": "-5" },
+    { "text": "-0.05", "written": "-0.05" },
+    { "text": "-5.", "written": "\u00a0-5." },
+    { "text": "-1,000", "written": "\"\u00a0-1,000\"" },
+    { "text": "-٣", "written": "\u00a0-٣" },
+    { "text": "18.95", "written": "18.95" },
+    { "text": "5.88E-5", "written": "5.88E-5" },
+    { "text": "Lunch = dinner", "written": "Lunch = dinner" },
+    { "text": "'=1+1", "written": "'=1+1" },
+    { "text": "", "written": "" }
+  ]
+}

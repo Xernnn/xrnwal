@@ -49,11 +49,24 @@ export function parseCsv(input) {
   return rows
 }
 
+// A cell a spreadsheet would work out as a formula is written behind a no-break space, so it stays the
+// text it is: shown as nothing, not skipped when a spreadsheet looks for a formula, and dropped with no
+// rule of its own by a reader that trims a cell, as every version of the app does. The rules, shared with
+// the phone, are docs/cases/csv-guard.json.
+const GUARD = '\u00A0'
+
+/** Whether a cell starts as a formula does, or with a guard of its own, which must read back as text. */
+const needsGuard = cell => /^[=+\-@\t\r\u00A0]/.test(cell)
+const guard = cell => (needsGuard(cell) && !/^-[0-9]+([.][0-9]+)?$/.test(cell) ? GUARD + cell : cell)
+
+/** Csv.text: the text of a cell writeCsv wrote: whole behind its guard, else without the spaces around it. */
+export const cellText = cell => (cell.startsWith(GUARD) && needsGuard(cell.slice(1)) ? cell.slice(1) : cell.trim())
+
 const escape = cell => (/[,"\n\r]/.test(cell) ? `"${cell.replace(/"/g, '""')}"` : cell)
 
 /** Csv.write: a byte order mark, then each row's cells, quoted where they must be, ending in CR LF. */
 export function writeCsv(rows) {
-  return '\uFEFF' + rows.map(r => r.map(c => escape(String(c))).join(',') + '\r\n').join('')
+  return '\uFEFF' + rows.map(r => r.map(c => escape(guard(String(c)))).join(',') + '\r\n').join('')
 }
 
 // ---- numbers as Kotlin writes and reads them ---------------------------------------------------
@@ -236,6 +249,8 @@ export function readBills(text, defaultCurrency) {
   const skipped = []
   table.slice(headerIndex + 1).forEach((row, index) => {
     const cell = field => (cols[field] === undefined ? '' : (row[cols[field]] ?? '').trim())
+    // Only a file with this app's own columns has guards (writeCsv) to take off.
+    const words = field => (source === 'app' ? cellText(row[cols[field]] ?? '') : cell(field))
     const line = headerIndex + index + 2
     const when = parseDate(cell('date'), cols.time === cols.date ? '' : cell('time'))
     const currency = cell('currency').toUpperCase() || defaultCurrency
@@ -253,18 +268,18 @@ export function readBills(text, defaultCurrency) {
       at: when,
       local: localText(when),
       type,
-      category: ends ? '' : cell('category'),
-      subcategory: cell('subcategory'),
+      category: ends ? '' : words('category'),
+      subcategory: words('subcategory'),
       cents: Math.abs(cents),
       currency,
       // Only a positive number is a rate. Zero would count the bill as nothing, and "NaN" can't be added up.
       rate: rate !== null && Number.isFinite(rate) && rate > 0 ? rate : null,
-      account: cell('account') || (ends?.[0] ?? ''),
-      toAccount: ends ? ends[1] : cell('toaccount'),
+      account: words('account') || (ends?.[0] ?? ''),
+      toAccount: ends ? ends[1] : words('toaccount'),
       feeCents: parseMoney(cell('fee'), null, whole) ?? 0,
-      ledger: cell('ledger'),
-      tags: cell('tags').split(/[;|，]/).map(t => t.trim()).filter(Boolean),
-      note: cell('note'),
+      ledger: words('ledger'),
+      tags: words('tags').split(/[;|，]/).map(t => t.trim()).filter(Boolean),
+      note: words('note'),
       inBudget: !['no', 'false', '0', 'n'].includes(cell('inbudget').toLowerCase())
     })
   })
