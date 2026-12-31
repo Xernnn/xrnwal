@@ -47,7 +47,10 @@ amount that can't be read is shown, not lost (Not read, below).
    to Not read. Balance, limit, due, available, offer and earn mean no bill only where none of the
    words for a direction stands before them: "Paid $4.50 at Corner Coffee. Your balance is $120" is a
    purchase. "Số dư TK VCB 0123456789 -65,000 VND … Số dư 1,886,900 VND" is one too: the signed amount is
-   what moved, the other is what is left.
+   what moved, the other is what is left. What a week, a month, a year or a budget came to is no bill
+   where no shop is named ("You spent $2,310 in December", "$400 of your $500 budget"), nor is what is
+   still to be paid ("Payment due: $250", "goes out tomorrow"). "Your scheduled payment of $50 was made"
+   is one: it has gone out.
 4. **The amount is the first one beside such a word.** CommBank's own example has two: "$15 spend at
    Sandwich Co. So far this month you've spent $40 on Food." The bill is $15. Abroad, Revolut adds the
    charge in brackets, "Paid €4.20 (A$7.10) at Café Lune": the one in the account's currency is the bill's.
@@ -204,7 +207,8 @@ all the same when another app told of the same amount that day, since that may b
 
 When the listener starts again after a reboot, an update or HyperOS stopping it, it reads what still
 hangs in the notification shade. What was swiped away in between is missed and has to be typed. The page
-shows when the last notice was read.
+shows when the last notice was read. One older than 7 days is left alone: by then it is forgotten whether
+it was dealt with, and it would come back as a new bill.
 
 Android 15 and later hide the text of a notification they take for a one-time code from every app like
 this one, and a bare number of four digits or more is enough: "HARBOUR GROCER 0412 SYDNEY", "card ending

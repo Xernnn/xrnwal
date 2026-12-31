@@ -5,9 +5,9 @@
 // Days are whole epoch days and months whole month numbers (lib/periods.js), so an average divides
 // by calendar days: a month with a daylight-saving change is still its full length.
 
-import { calendarMonth, dayOf, MONTH_NAMES, monthNumber, monthOf, monthOfYear, monthRange, periodRange, shiftPeriod, weekday, ymd, yearOf } from './periods.js'
+import { calendarMonth, dayOf, MONTH_NAMES, monthNumber, monthOf, monthOfYear, monthRange, partLabel, periodLabel, periodRange, samePart, shiftPeriod, weekday, ymd, yearOf } from './periods.js'
 import { defaultLedgers, sameIds } from './picks.js'
-import { billDay, byCategoryOf, EXPENSE, INCOME, ownCents } from './wallet.js'
+import { billDay, byCategoryOf, EXPENSE, INCOME, ownCents, totals } from './wallet.js'
 
 // ---- the filter (ui/Reports.kt's ReportFilter) --------------------------------------------------
 
@@ -205,24 +205,37 @@ export function elapsed(period, range, today, steps, rules) {
 }
 
 /**
- * The spending pace: expenses added up step by step through [period] and the period before it.
- * Null when nothing of the period has begun or neither spent anything: the card isn't drawn then.
- * [budgetCents] is the month's budget with what rollover carried, for a month only.
+ * The spending pace: expenses added up step by step through [period] and the period before it, those
+ * up to [today]. Null when nothing of the period has begun or neither spent anything: the card isn't
+ * drawn then. [budgetCents] is the month's budget with what rollover carried, for a month only.
+ * against[at] is what step [at] is set against, the same days of the period before (lib/periods.js'
+ * samePart): {cents, step (where that is on its own line), label}.
  */
 export function pace(bills, period, today, rules, budgetCents = null) {
   const range = periodRange(period, rules)
   const before = shiftPeriod(period, -1)
   const beforeRange = periodRange(before, rules)
-  const now = running(trend(bills, period, range, EXPENSE, rules).map(p => p.cents))
-  const then = running(trend(bills, before, beforeRange, EXPENSE, rules).map(p => p.cents))
+  // With Include future on, bills dated ahead are among [bills]: a year's running month would count them.
+  const past = bills.filter(b => billDay(b) <= today)
+  const now = running(trend(past, period, range, EXPENSE, rules).map(p => p.cents))
+  const points = trend(past, before, beforeRange, EXPENSE, rules)
+  const then = running(points.map(p => p.cents))
   const done = elapsed(period, range, today, now.length, rules)
   if (done === 0 || (now[now.length - 1] ?? 0) + (then[then.length - 1] ?? 0) === 0) return null
+  const name = periodLabel(before, rules, today)
+  const against = Array.from({ length: done }, (_, at) => {
+    const last = at === done - 1
+    // A year's earlier months are over, so each is set against the whole of that month.
+    const part = byMonths(period) && !last
+      ? { start: beforeRange.start, end: points[at + 1].day - 1 }
+      : samePart(period.kind, range, beforeRange, last ? today : range.start + at)
+    const step = byMonths(period) ? at : part.end - part.start
+    const cents = byMonths(period) && last ? totals(inRange(past, part)).expense : then[step]
+    return { cents, step, label: partLabel(period.kind, name, beforeRange, part) }
+  })
   const budget = period.kind === 'month' && budgetCents !== null && budgetCents > 0 ? budgetCents : null
-  return { range, before, now: now.slice(0, done), then, steps: now.length, elapsed: done, budget, count: Math.max(now.length, then.length, 2) }
+  return { range, before, now: now.slice(0, done), then, against, steps: now.length, elapsed: done, budget, count: Math.max(now.length, then.length, 2) }
 }
-
-/** What the period before had spent by step [at], or its total once it ended sooner. */
-export const thenAt = (p, at) => p.then[at] ?? p.then[p.then.length - 1] ?? 0
 
 /** The even spread of the budget at step [at]: none at the first, the whole at the last. */
 export const budgetAt = (p, at) => (p.budget === null ? null : p.steps <= 1 ? p.budget : Math.round((p.budget * at) / (p.steps - 1)))

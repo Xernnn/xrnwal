@@ -12,7 +12,7 @@ import { PickTimer, shownLedger as shownFor } from './lib/picks.js'
 import { argb, TRANSFER, Wallet } from './lib/wallet.js'
 import { toast } from './ui.js'
 
-export const VERSION = '0.8.2'
+export const VERSION = '0.9.0'
 export const ACCENTS = ['#FFD633', '#4F9DFF', '#4CD08A', '#FF7EB6', '#FF9F45']
 export const ACCENT_NAMES = ['Yellow', 'Blue', 'Green', 'Pink', 'Orange']
 export const LEDGER_COVERS = ['📒', '⛄', '🌿', '🌸', '🌊', '🌙']
@@ -273,6 +273,16 @@ export const onPicksBack = back => backs.push(back)
 /** Every ledger pick back to the default ledger: another section opened, or the page opened anew. */
 export function picksBack() {
   for (const back of backs) back()
+}
+
+const turns = []
+
+/** [turn](before, now) moves what a view shows for the day along with it, when a day turns over with the page open. */
+export const onNewDay = turn => turns.push(turn)
+
+/** The day went from [before] to [now]: the months and years that held it follow (periods.js following). */
+export function dayTurned(before, now) {
+  for (const turn of turns) turn(before, now)
 }
 
 /** When the picks go back: app.js tells it each section drawn, and the page hidden and shown. */

@@ -45,9 +45,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.xern.xrnwal.data.Bill
-import com.xern.xrnwal.data.BillType
 import com.xern.xrnwal.data.Insights
-import com.xern.xrnwal.data.Stats
 import com.xern.xrnwal.domain.DateRange
 import com.xern.xrnwal.domain.Dates
 import com.xern.xrnwal.domain.Period
@@ -111,7 +109,8 @@ private fun Figure(value: String, label: String, mark: Color?, modifier: Modifie
         Text(value, style = MaterialTheme.typography.bodyLarge, maxLines = 1)
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (mark != null) Box(Modifier.padding(end = 5.dp).size(10.dp, 3.dp).clip(RoundedCornerShape(2.dp)).background(mark))
-            Muted(label, maxLines = 1)
+            // Two lines for the longest, "15 Nov – 4 Dec" beside two other figures.
+            Muted(label, maxLines = 2)
         }
     }
 }
@@ -159,16 +158,13 @@ private fun DrawScope.scaleLines(f: Fmt, top: Long, right: Float, y: (Long) -> F
 fun PaceCard(period: Period, bills: List<Bill>, rules: PeriodRules, today: LocalDate, budgetCents: Long?) {
     val f = fmt()
     val range = period.range(rules)
-    val before = period.shifted(-1)
-    val beforeRange = before.range(rules)
     val by = snap().allocations
-    val now = remember(bills, range, by) { Insights.running(Stats.trend(bills, period, range, BillType.EXPENSE, rules, by).map { it.cents }) }
-    val then = remember(bills, beforeRange, by) { Insights.running(Stats.trend(bills, before, beforeRange, BillType.EXPENSE, rules, by).map { it.cents }) }
-    val elapsed = Insights.elapsed(period, range, today, now.size, rules)
-    if (elapsed == 0 || (now.lastOrNull() ?: 0L) + (then.lastOrNull() ?: 0L) == 0L) return
+    val pace = remember(bills, period, today, rules, by) { Insights.pace(bills, period, today, rules, by) } ?: return
+    val now = pace.now
     val budget = budgetCents?.takeIf { period is Period.Month && it > 0 }
     var chosen by remember(period) { mutableStateOf<Int?>(null) }
-    val at = (chosen ?: (elapsed - 1)).coerceIn(0, elapsed - 1)
+    val at = (chosen ?: now.lastIndex).coerceIn(0, now.lastIndex)
+    val against = pace.against[at]
     val stepLabel = when (period) {
         is Period.Year -> monthName(YearMonth.of(period.year, at + 1))
         // A financial year's months start at its own first month.
@@ -176,20 +172,20 @@ fun PaceCard(period: Period, bills: List<Bill>, rules: PeriodRules, today: Local
         else -> Dates.short(range.start.plusDays(at.toLong()))
     }
     val nowLabel = period.label(rules, today)
-    val thenLabel = before.label(rules, today)
+    val thenLabel = period.shifted(-1).label(rules, today)
 
     ChartCard("Spending pace", stepLabel) {
         Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Figure(f.money(now[at]), nowLabel, MaterialTheme.colorScheme.primary, Modifier.weight(1f))
-            Figure(f.money(then.getOrElse(at) { then.lastOrNull() ?: 0L }), thenLabel, MaterialTheme.colorScheme.onSurfaceVariant, Modifier.weight(1f))
+            Figure(f.money(against.cents), against.label, MaterialTheme.colorScheme.onSurfaceVariant, Modifier.weight(1f))
             if (budget != null) Figure(f.money(budget), "Budget", MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f), Modifier.weight(1f))
         }
-        PaceChart(now.take(elapsed), then, now.size, budget, at, nowLabel, thenLabel) { chosen = it }
+        PaceChart(now, pace.then, pace.steps, budget, at, against, nowLabel, thenLabel) { chosen = it }
     }
 }
 
 @Composable
-private fun PaceChart(now: List<Long>, then: List<Long>, steps: Int, budget: Long?, at: Int, nowLabel: String, thenLabel: String, onPick: (Int) -> Unit) {
+private fun PaceChart(now: List<Long>, then: List<Long>, steps: Int, budget: Long?, at: Int, against: Insights.Against, nowLabel: String, thenLabel: String, onPick: (Int) -> Unit) {
     val f = fmt()
     val font = rememberCanvasTypeface()
     val accent = MaterialTheme.colorScheme.primary
@@ -239,7 +235,9 @@ private fun PaceChart(now: List<Long>, then: List<Long>, steps: Int, budget: Lon
         line(now, accent, 2.5.dp.toPx())
         // The day picked, with both totals marked on it.
         drawLine(ink.copy(alpha = 0.3f), Offset(x(at), chartTop), Offset(x(at), bottom), 1.dp.toPx())
-        then.getOrNull(at)?.let { drawCircle(surface, 5.dp.toPx(), Offset(x(at), y(it))); drawCircle(muted, 3.5.dp.toPx(), Offset(x(at), y(it))) }
+        val other = Offset(x(against.step), y(against.cents))
+        drawCircle(surface, 5.dp.toPx(), other)
+        drawCircle(muted, 3.5.dp.toPx(), other)
         drawCircle(surface, 6.dp.toPx(), Offset(x(at), y(now[at])))
         drawCircle(accent, 4.dp.toPx(), Offset(x(at), y(now[at])))
         // The current line is named beside its end, which can be part way across.

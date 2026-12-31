@@ -13,13 +13,18 @@ import { dateText, dayHeader, inRange, MONTH_NAMES, monthOf, monthRange, spanTex
 import { ledgerPicker } from '../parts.js'
 import { dayBlock } from '../rows.js'
 import { selectable } from '../select.js'
-import { amounts, arrows, go, openEditor, render, S, shownLedger, today, uiOf } from '../state.js'
+import { amounts, arrows, go, onNewDay, openEditor, render, S, shownLedger, today, uiOf } from '../state.js'
 import { h, icon } from '../ui.js'
 import { routeName } from './home.js'
 
 const ui = () => uiOf('calendar', () => {
   const t = today()
   return { ym: monthOf(t, S.wallet.rules), day: t }
+})
+
+onNewDay((before, now) => {
+  const u = S.ui.calendar
+  if (u?.day === before) Object.assign(u, { day: now, ym: monthOf(now, S.wallet.rules) })
 })
 
 function calendarView() {

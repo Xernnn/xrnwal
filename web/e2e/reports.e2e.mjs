@@ -8,7 +8,7 @@ import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
 import {
   average, averageUnits, budgetAt, categoryBills, dearestDay, daily, flows, focusMonth, inRange, mix, monthWindow, NO_FILTER, openingFilter, pace, pointTitle,
-  reportBills, thenAt, topBills, trend
+  reportBills, topBills, trend
 } from '../lib/insights.js'
 import { netWorth } from '../lib/networth.js'
 import { dayHeader, monthLabel, monthOf, periodLabel, periodRange, shiftPeriod } from '../lib/periods.js'
@@ -105,7 +105,8 @@ test('Reports opens on this month with the figures the phone works out', async (
   const p = pace(bills, period, today, w.rules, budget)
   const at = p.elapsed - 1
   // The budget as spread evenly up to the day shown.
-  assert.deepEqual(await all('[data-card=pace] .figure-value'), [w.money(p.now[at]), w.money(thenAt(p, at)), w.money(budgetAt(p, at))])
+  assert.deepEqual(await all('[data-card=pace] .figure-value'), [w.money(p.now[at]), w.money(p.against[at].cents), w.money(budgetAt(p, at))])
+  assert.equal((await all('[data-card=pace] .figure-label'))[1], p.against[at].label, 'named by the days it is')
   // Daily spending opens on the dearest day.
   const byDay = daily(bills, range)
   const dear = dearestDay(byDay)
@@ -227,14 +228,15 @@ test('the other charts follow the pointer and the keyboard', async () => {
   const p = pace(bills, period, today, w.rules, w.overall(period.ym, today)?.budgetCents ?? null)
   await focus('.pace-chart')
   await page.press('Home')
-  assert.deepEqual((await all('[data-card=pace] .figure-value')).slice(0, 2), [w.money(p.now[0]), w.money(thenAt(p, 0))])
+  assert.deepEqual((await all('[data-card=pace] .figure-value')).slice(0, 2), [w.money(p.now[0]), w.money(p.against[0].cents)])
   // Daily: the arrows step a day, never past today.
   const byDay = daily(bills, range)
   await focus('.heat-chart')
   await page.press('Home')
   assert.equal(await one('[data-card=daily] .card-aside'), `${dayHeader(range.start)}  ${w.money(byDay.get(range.start) ?? 0)}`)
   await page.press('ArrowRight')
-  assert.equal(await one('[data-card=daily] .card-aside'), `${dayHeader(range.start + 1)}  ${w.money(byDay.get(range.start + 1) ?? 0)}`)
+  const second = Math.min(range.start + 1, today)
+  assert.equal(await one('[data-card=daily] .card-aside'), `${dayHeader(second)}  ${w.money(byDay.get(second) ?? 0)}`)
   await page.press('End')
   assert.ok(Number(await attr('.heat-chart', 'aria-valuenow')) <= today - range.start)
   // Income and expenses: the first month's three figures.

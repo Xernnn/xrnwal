@@ -253,6 +253,48 @@ export function periodOf(kind, day, rules) {
   return { kind: 'month', ym: monthOf(day, rules) }
 }
 
+/**
+ * [p] once the day has gone from [before] to [now]: a period that held the day goes with it, as
+ * December gives way to January. One picked away from the day stays, and so does a custom span.
+ */
+export function following(p, before, now, rules) {
+  const held = periodRange(p, rules)
+  const holds = day => day >= held.start && day <= held.end
+  return p.kind === 'custom' || !holds(before) || holds(now) ? p : periodOf(p.kind, now, rules)
+}
+
+// ---- a period still going, against one before it (docs/cases/same-days.json) ----
+
+/** Whether a period [kind] is held to the date a year before, not to as many days. */
+const byDate = kind => kind === 'year' || kind === 'fy'
+
+/**
+ * The days of [other], an earlier period's {start, end}, that [range] is set against on [today], when
+ * both are [kind]: as many as [range] has had, today counted; for a year, up to the same date a year
+ * before, as a leap year has a day more; all of [other] once [range] has ended or has had as many.
+ * [range] has begun by [today].
+ */
+export function samePart(kind, range, other, today) {
+  if (today > range.end) return other
+  const end = byDate(kind) ? Math.max(plusMonths(today, -12), other.start) : other.start + (today - range.start)
+  return { start: other.start, end: Math.min(other.end, end) }
+}
+
+/**
+ * What [part] of [other], a period [kind] called [name], is called: that name when it is the whole,
+ * else its days, "1–15 Feb", "15 Nov – 4 Dec" or "2026 to 15 Mar"; [withYear] adds the year to days.
+ */
+export function partLabel(kind, name, other, part, withYear = false) {
+  if (part.end >= other.end) return name
+  const a = ymd(part.start)
+  const b = ymd(part.end)
+  const dayName = t => `${t.d} ${MONTHS[t.m - 1]}`
+  const to = withYear ? `${dayName(b)} ${b.y}` : dayName(b)
+  if (part.start === part.end) return byDate(kind) ? `${dayName(b)} ${b.y}` : to
+  if (byDate(kind)) return `${name} to ${dayName(b)}`
+  return a.y === b.y && a.m === b.m ? `${a.d}–${to}` : `${dayName(a)} – ${to}`
+}
+
 export const samePeriod = (a, b) => !!a && !!b && a.kind === b.kind && JSON.stringify(a) === JSON.stringify(b)
 
 /** Calendar days in [range], so a month with a daylight-saving change is still its full length. */

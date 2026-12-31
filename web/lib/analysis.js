@@ -10,7 +10,7 @@ import { allocationIndex } from './allocation.js'
 import { applyQuery, emptyQuery } from './filter.js'
 import { average } from './insights.js'
 import { Dec } from './money.js'
-import { dateText, fyHolding, fyLabel, isoDay, monthLabel, monthNumber, monthOf, monthRange, parseIsoDay, periodOf, periodRange, shiftPeriod, weekday, WEEKDAY_NAMES, yearOf, ymd } from './periods.js'
+import { dateText, fyHolding, fyLabel, isoDay, monthLabel, monthNumber, monthOf, monthRange, parseIsoDay, partLabel, periodOf, periodRange, samePart, shiftPeriod, weekday, WEEKDAY_NAMES, yearOf, ymd } from './periods.js'
 
 /** An account by id, or a person by id: the wallet keeps people out of its accounts (copy version 4). */
 export function accountOrPerson(w, id) {
@@ -247,12 +247,30 @@ export function gridBills(w, query, today) {
  * column's total, so the totals are of the bills, not of the rows. Rows whose figures are all 0 are
  * left out; they come largest first (by the measure's size), weekdays in the week's order, and the
  * row for none last.
+ *
+ * The column still going is set against the same days of the one before (lib/periods.js' samePart):
+ * its cells keep both sides in part, {now, before}, and it says which days in against. One that hasn't
+ * begun is set against nothing.
  */
 export function buildGrid(w, extras, bills, spec, today) {
   const columns = columnsOf(spec.cols, { end: spec.end, query: spec.query, today, rules: w.rules, since: firstBillDay(w) })
   const starts = columns.map(c => c.range.start)
+  const going = columns.findIndex(c => today >= c.range.start && today <= c.range.end)
+  const before = going > 0 ? columns[going - 1] : null
+  const part = before && samePart(spec.cols, columns[going].range, before.range, today)
+  if (before) columns[going].against = partLabel(spec.cols, before.label, before.range, part)
+  const cells = () => columns.map((c, i) => {
+    if (c.range.start > today) return { ...cell(), part: null }
+    return before && i === going ? { ...cell(), part: { now: cell(), before: cell() } } : cell()
+  })
+  const count = (row, i, b, day, cents) => {
+    add(row[i], b, cents)
+    if (!before) return
+    if (i === going && day <= today) add(row[going].part.now, b, cents)
+    if (i === going - 1 && day <= part.end) add(row[going].part.before, b, cents)
+  }
   const rows = new Map()
-  const totals = columns.map(cell)
+  const totals = cells()
   const grand = cell()
   const shopsByKey = shopIndex(extras)
   for (const b of bills) {
@@ -264,13 +282,13 @@ export function buildGrid(w, extras, bills, spec, today) {
     for (const [key, r] of rowsOfBill(w, extras, b, spec.rows, shopsByKey)) {
       let row = rows.get(key)
       if (!row) {
-        row = { key, label: r.label, ref: r.ref, cells: columns.map(cell), total: cell() }
+        row = { key, label: r.label, ref: r.ref, cells: cells(), total: cell() }
         rows.set(key, row)
       }
-      add(row.cells[i], b, r.cents)
+      count(row.cells, i, b, day, r.cents)
       add(row.total, b, r.cents)
     }
-    add(totals[i], b, own)
+    count(totals, i, b, day, own)
     add(grand, b, own)
   }
   const m = spec.measure
@@ -309,11 +327,14 @@ function columnAt(starts, day) {
  */
 export const shadeOf = (value, max) => (max <= 0 ? 0 : Math.sqrt(Math.min(1, Math.abs(value) / max)))
 
-/** A cell against the one before it in its row: {diff, ratio} (ratio null when the one before was 0), or null for the first column. */
+/**
+ * A cell against the one before it in its row, in the column still going against the same days of it:
+ * {diff, ratio} (ratio null when the one before was 0), or null for the first column and one to come.
+ */
 export function changeOf(cells, i, measure) {
-  if (i <= 0) return null
-  const now = measureOf(cells[i], measure)
-  const before = measureOf(cells[i - 1], measure)
+  if (i <= 0 || cells[i].part === null) return null
+  const now = measureOf(cells[i].part?.now ?? cells[i], measure)
+  const before = measureOf(cells[i].part?.before ?? cells[i - 1], measure)
   return { diff: now - before, ratio: before === 0 ? null : (now - before) / Math.abs(before) }
 }
 

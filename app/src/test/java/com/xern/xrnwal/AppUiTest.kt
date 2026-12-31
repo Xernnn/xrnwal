@@ -4,6 +4,7 @@ import com.xern.xrnwal.data.ALL_LEDGERS
 import com.xern.xrnwal.data.Ledger
 import com.xern.xrnwal.data.Snapshot
 import com.xern.xrnwal.data.newBillLedger
+import com.xern.xrnwal.domain.Period
 import com.xern.xrnwal.domain.PeriodRules
 import com.xern.xrnwal.ui.AppUi
 import org.junit.Assert.assertEquals
@@ -12,6 +13,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
+import java.time.YearMonth
 
 /** A ledger picked on Home is a filter for the moment (docs/default-ledger.md), not a setting. */
 class AppUiTest {
@@ -61,6 +63,44 @@ class AppUiTest {
         assertEquals(before + 1, ui.openings)
         // Started again, it is a new AppUi: on the default ledger too.
         assertNull(ui().ledgerPick)
+    }
+
+    /** Left open on New Year's Eve and come back to the next morning, Home still showed December, and its Today. */
+    @Test
+    fun aNewMonthIsTheOneShownWhenTheAppWasLeftOpen() {
+        val eve = LocalDate.of(2026, 12, 31)
+        val ui = AppUi(eve, PeriodRules())
+        ui.reportPeriod = Period.Year(2026)
+        ui.dayTurned(eve, PeriodRules())
+        assertEquals(Period.Month(YearMonth.of(2026, 12)), ui.homePeriod)
+        ui.dayTurned(eve.plusDays(1), PeriodRules())
+        assertEquals(eve.plusDays(1), ui.today)
+        assertEquals(Period.Month(YearMonth.of(2027, 1)), ui.homePeriod)
+        assertEquals(Period.Year(2027), ui.reportPeriod)
+        // October, picked to look at, stays; so does the month while only the day is new.
+        ui.homePeriod = Period.Month(YearMonth.of(2026, 10))
+        ui.dayTurned(eve.plusDays(40), PeriodRules())
+        assertEquals(Period.Month(YearMonth.of(2026, 10)), ui.homePeriod)
+        assertEquals(Period.Year(2027), ui.reportPeriod)
+    }
+
+    @Test
+    fun everyKindOfPeriodFollowsTheDayAsItIsPlaced() {
+        val eve = LocalDate.of(2026, 12, 31)
+        val day = eve.plusDays(1)
+        val rules = PeriodRules()
+        // New Year's Day is in the week, and the financial year, of the day before.
+        assertEquals(Period.Week(eve), Period.Week(eve).following(eve, day, rules))
+        assertEquals(Period.Week(day.plusDays(3)), Period.Week(eve).following(eve, day.plusDays(3), rules))
+        assertEquals(Period.FinancialYear(2026), Period.FinancialYear(2026).following(eve, day, rules))
+        assertEquals(Period.FinancialYear(2027), Period.FinancialYear(2026).following(eve, LocalDate.of(2027, 7, 1), rules))
+        // From the 15th, New Year's Day is still in December's month and year.
+        val later = PeriodRules(startDay = 15)
+        assertEquals(Period.Month(YearMonth.of(2026, 12)), Period.Month(YearMonth.of(2026, 12)).following(eve, day, later))
+        assertEquals(Period.Year(2026), Period.Year(2026).following(eve, day, later))
+        assertEquals(Period.Year(2027), Period.Year(2026).following(eve, LocalDate.of(2027, 1, 15), later))
+        val trip = Period.Custom(eve.minusDays(3), eve)
+        assertEquals(trip, trip.following(eve, day, rules))
     }
 
     @Test

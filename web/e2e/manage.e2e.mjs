@@ -154,8 +154,10 @@ test('a Balance Correction from the right-click menu keeps the correction, and i
   const adj = doc.adjustments.at(-1)
   const w0 = new Wallet(before)
   assert.equal(adj.accountId, 2)
-  assert.equal(adj.beforeCents, w0.balance(w0.accountById.get(2)))
-  assert.equal(adj.afterCents, 50000)
+  // Bills dated later than now are in the balance and in neither figure of the correction (Snapshot.correction).
+  const later = w0.bills.filter(b => b.atMillis > adj.atMillis).reduce((s, b) => s + w0.effectOn(b, w0.accountById.get(2)), 0)
+  assert.equal(adj.beforeCents, w0.balance(w0.accountById.get(2)) - later)
+  assert.equal(adj.afterCents, 50000 - later)
   await page.waitFor(`document.querySelector('.account-row[data-account="2"] .account-balance').textContent === '$500'`, 'the new balance')
 
   await open('#/accounts/2', 'document.querySelector(".account-card")')

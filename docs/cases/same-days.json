@@ -1,0 +1,34 @@
+{
+  "about": "What a week, month or year still going is set against in the one before it: the same days of it, so that a few days are never held against a whole one. xrnhub's Review page keeps the same rule. A period that has ended is set against the whole of the other. A month (or a week, or a quarter) still going: as many days of the other from its own first day as this one has had, today counted. A year or a financial year still going: the other up to the same date a year before today, 29 February to the 28th. This side is what was spent up to today: a bill dated ahead is in no comparison. The part is named by its days, the whole of the other by its own name.",
+  "cases": [
+    { "name": "Half way through a month", "today": "2027-03-15", "period": { "month": "2027-03" }, "against": [
+      { "other": { "month": "2027-02" }, "from": "2027-02-01", "to": "2027-02-15", "said": "1–15 Feb" },
+      { "other": { "month": "2026-03" }, "from": "2026-03-01", "to": "2026-03-15", "said": "1–15 Mar 2026" } ] },
+    { "name": "A month's last day, after a shorter one", "today": "2027-03-31", "period": { "month": "2027-03" }, "against": [
+      { "other": { "month": "2027-02" }, "from": "2027-02-01", "to": "2027-02-28", "said": null },
+      { "other": { "month": "2026-03" }, "from": "2026-03-01", "to": "2026-03-31", "said": null } ] },
+    { "name": "A month's last day, after a longer one", "today": "2026-11-30", "period": { "month": "2026-11" }, "against": [
+      { "other": { "month": "2026-10" }, "from": "2026-10-01", "to": "2026-10-30", "said": "1–30 Oct" } ] },
+    { "name": "A month that has ended", "today": "2026-12-01", "period": { "month": "2026-11" }, "against": [
+      { "other": { "month": "2026-10" }, "from": "2026-10-01", "to": "2026-10-31", "said": null } ] },
+    { "name": "New Year's Day", "today": "2027-01-01", "period": { "month": "2027-01" }, "against": [
+      { "other": { "month": "2026-12" }, "from": "2026-12-01", "to": "2026-12-01", "said": "1 Dec" },
+      { "other": { "month": "2026-01" }, "from": "2026-01-01", "to": "2026-01-01", "said": "1 Jan 2026" } ] },
+    { "name": "29 February", "today": "2028-02-29", "period": { "month": "2028-02" }, "against": [
+      { "other": { "month": "2028-01" }, "from": "2028-01-01", "to": "2028-01-29", "said": "1–29 Jan" },
+      { "other": { "month": "2027-02" }, "from": "2027-02-01", "to": "2027-02-28", "said": null } ] },
+    { "name": "A month from the 15th", "today": "2027-01-03", "startDay": 15, "period": { "month": "2026-12" }, "against": [
+      { "other": { "month": "2026-11" }, "from": "2026-11-15", "to": "2026-12-04", "said": "15 Nov – 4 Dec" },
+      { "other": { "month": "2025-12" }, "from": "2025-12-15", "to": "2026-01-03", "said": "15 Dec – 3 Jan 2026" } ] },
+    { "name": "A year still going", "today": "2027-03-15", "period": { "year": 2027 }, "against": [
+      { "other": { "year": 2026 }, "from": "2026-01-01", "to": "2026-03-15", "said": "2026 to 15 Mar" } ] },
+    { "name": "A year's first day", "today": "2027-01-01", "period": { "year": 2027 }, "against": [
+      { "other": { "year": 2026 }, "from": "2026-01-01", "to": "2026-01-01", "said": "1 Jan 2026" } ] },
+    { "name": "A financial year still going", "today": "2027-03-15", "period": { "fy": 2026 }, "against": [
+      { "other": { "fy": 2025 }, "from": "2025-07-01", "to": "2026-03-15", "said": "FY 2025–26 to 15 Mar" } ] },
+    { "name": "A leap year on its extra day", "today": "2028-02-29", "period": { "year": 2028 }, "against": [
+      { "other": { "year": 2027 }, "from": "2027-01-01", "to": "2027-02-28", "said": "2027 to 28 Feb" } ] },
+    { "name": "A year's last day", "today": "2026-12-31", "period": { "year": 2026 }, "against": [
+      { "other": { "year": 2025 }, "from": "2025-01-01", "to": "2025-12-31", "said": null } ] }
+  ]
+}

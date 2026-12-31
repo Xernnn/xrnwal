@@ -10,13 +10,13 @@ import { anyLayer, emptyNote, periodSwitcher, typingIn } from '../components.js'
 import { chipStyle } from '../lib/colour.js'
 import { emptyQuery, filterHash } from '../lib/filter.js'
 import { byDay, fitClass, hasBills, homePage, LIST_ITEMS_SHOWN, nowHere, periodHolding, upcomingBill } from '../lib/home.js'
-import { monthOf, shiftPeriod, shortDay, timeText } from '../lib/periods.js'
+import { following, monthOf, samePeriod, shiftPeriod, shortDay, timeText } from '../lib/periods.js'
 import { ruleTags, upcomingName, whenFrom } from '../lib/schedule.js'
 import { EXPENSE, INCOME, TRANSFER } from '../lib/wallet.js'
 import { budgetBlock, ledgerPicker } from '../parts.js'
 import { billIcon, dayBlock, foundLine, lazyBlocks } from '../rows.js'
 import { selectable } from '../select.js'
-import { amounts, arrows, go, onPicksBack, openEditor, render, S, shownLedger, today, uiOf } from '../state.js'
+import { amounts, arrows, go, onNewDay, onPicksBack, openEditor, render, S, shownLedger, today, uiOf } from '../state.js'
 import { bubble, glyph, h, icon } from '../ui.js'
 
 // state.js's shownLedger may have made Home's state first, holding only the ledger: what it lacks is filled in.
@@ -36,6 +36,13 @@ onPicksBack(() => {
   if (!u || u.ledger === null || u.ledger === undefined) return
   u.ledger = null
   u.shown = null
+})
+
+onNewDay((before, now) => {
+  const u = S.ui.home
+  if (!u?.period) return
+  const next = following(u.period, before, now, S.wallet.rules)
+  if (!samePeriod(next, u.period)) Object.assign(u, { period: next, shown: null })
 })
 
 function homeView() {

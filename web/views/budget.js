@@ -6,11 +6,16 @@ import { chooseDialog, emptyNote, pageHead, periodPicker, periodSwitcher, toggle
 import { monthLabel, monthOf, parseMonth } from '../lib/periods.js'
 import { budgetChoices, budgetPage, monthKey, overallBudget, rolloverStart } from '../lib/planning.js'
 import { budgetLine } from '../parts.js'
-import { render, S, today, uiOf, write } from '../state.js'
+import { onNewDay, render, S, today, uiOf, write } from '../state.js'
 import { glyph, h, icon, ring, toast } from '../ui.js'
 import { amountSheet, formRow, isLetter, isNew, pageKeys, withMenu } from './recurring.js'
 
 const ui = () => uiOf('budget', () => ({ month: monthOf(today(), S.wallet.rules) }))
+
+onNewDay((before, now) => {
+  const u = S.ui.budget
+  if (u?.month === monthOf(before, S.wallet.rules)) u.month = monthOf(now, S.wallet.rules)
+})
 
 const settings = changed => write({ kind: 'settings', changed })
 

@@ -472,6 +472,10 @@ export function periodSwitcher({ period, kinds = ['month'], rules, today, onChan
 export function periodPicker(anchor, { period, kinds, rules, today, onChange, has = null }) {
   let kind = period.kind
   let year = period.kind === 'month' ? yearOf(period.ym) : period.kind === 'year' || period.kind === 'fy' ? period.year : ymd(periodRange(period, rules).start).y
+  // The year whose weeks are listed. A week is of the year its fourth day is in, so on New Year's Day
+  // this one can be last year's week 53: it was in neither list, and couldn't be picked.
+  const shown = periodRange(period, rules)
+  let weekYear = period.kind === 'week' ? weekNumber(period.day, rules).year : shown.start <= today && today <= shown.end ? weekNumber(today, rules).year : year
   const box = h('div', { class: 'period-picker' })
   const p = popover(anchor, box, { className: 'period-pop', align: 'center' })
   const pick = next => {
@@ -500,19 +504,19 @@ export function periodPicker(anchor, { period, kinds, rules, today, onChange, ha
       h('button', { class: 'text-button pp-now', type: 'button', text: 'This month', on: { click: () => pick({ kind: 'month', ym: current }) } }))
     } else if (kind === 'week') {
       // Every week of the year shown, oldest first, opening on the chosen one.
-      const first = weekRange(dayOf(year, 1, 4), rules).start
+      const first = weekRange(dayOf(weekYear, 1, 4), rules).start
       const list = h('div', { class: 'pp-weeks' })
       const chosenStart = period.kind === 'week' ? weekRange(period.day, rules).start : null
-      for (let d = first; ymd(d + 3).y === year || d === first; d += 7) {
+      for (let d = first; ymd(d + 3).y === weekYear || d === first; d += 7) {
         const { week } = weekNumber(d, rules)
         list.append(h('button', { class: `pp-week${d === chosenStart ? ' on' : ''}${d <= today && today <= d + 6 ? ' current' : ''}`, type: 'button', on: { click: () => pick({ kind: 'week', day: d }) } },
           h('span', { class: 'pp-week-no', text: `Week ${week}` }), h('span', { class: 'muted', text: spanText(d, d + 6, today) })))
         if (d > first + 7 * 60) break
       }
       parts.push(h('div', { class: 'pp-year' },
-        h('button', { class: 'icon-button', type: 'button', 'aria-label': 'Previous year', on: { click: () => { year--; draw() } } }, icon('prev')),
-        h('span', { class: 'pp-year-name', text: String(year) }),
-        h('button', { class: 'icon-button', type: 'button', 'aria-label': 'Next year', on: { click: () => { year++; draw() } } }, icon('next'))), list,
+        h('button', { class: 'icon-button', type: 'button', 'aria-label': 'Previous year', on: { click: () => { weekYear--; draw() } } }, icon('prev')),
+        h('span', { class: 'pp-year-name', text: String(weekYear) }),
+        h('button', { class: 'icon-button', type: 'button', 'aria-label': 'Next year', on: { click: () => { weekYear++; draw() } } }, icon('next'))), list,
       h('button', { class: 'text-button pp-now', type: 'button', text: 'This week', on: { click: () => pick(periodOf('week', today, rules)) } }))
       requestAnimationFrame(() => list.querySelector('.on, .current')?.scrollIntoView({ block: 'center' }))
     } else if (kind === 'year') {

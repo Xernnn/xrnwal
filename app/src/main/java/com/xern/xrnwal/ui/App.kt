@@ -57,6 +57,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
@@ -133,12 +134,18 @@ fun WalletRoot(activity: MainActivity) {
         activity.onOpenedAnew = ui::openedAnew
         onDispose { activity.onOpenedAnew = null }
     }
+    // On a later day than it was left on, today and the month are the new ones.
+    LifecycleStartEffect(ui) {
+        ui.dayTurned(LocalDate.now(), repo.store.settings.value.periodRules)
+        onStopOrDispose {}
+    }
 
     WalletTheme(settings) {
         CompositionLocalProvider(
             LocalRepo provides repo,
             LocalNav provides nav,
             LocalAppUi provides ui,
+            LocalToday provides ui.today,
             LocalBillUndo provides undo,
         ) {
             val lockShown = settings.locked && activity.locked

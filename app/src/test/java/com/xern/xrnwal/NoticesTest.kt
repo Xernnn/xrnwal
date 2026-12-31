@@ -281,6 +281,62 @@ class NoticesTest {
         )) assertEquals(text, "nothing", short(commbank, "CommBank", text))
     }
 
+    /** A month's or a year's total, a budget's state: each was drafted as one more bill of that amount. */
+    @Test
+    fun whatAMonthOrAYearCameToIsNoBill() {
+        for ((title, text) in listOf(
+            "CommBank" to "You spent \$2,310 in December",
+            "CommBank" to "In December you spent \$2,310",
+            "CommBank" to "You've spent \$400 on Food in December",
+            "CommBank" to "You spent \$2,310 in total",
+            "CommBank" to "Your December spending summary: you spent \$2,310.40",
+            "CommBank" to "You've spent \$400 of your \$500 Food budget",
+            "CommBank" to "You've spent 80% of your \$500 budget",
+            "CommBank" to "You spent \$50 more than usual on Food",
+            "CommBank" to "Total spent yesterday: \$54.20",
+            "CommBank" to "Your monthly spend was \$2,310. See where it went",
+            "Your 2026 in review" to "You spent \$12,345 across 214 purchases",
+            "Spending summary" to "You spent \$340 between 1 Dec and 7 Dec",
+            "Your monthly report" to "You spent \$1,240 and received \$3,000",
+        )) assertEquals("$title / $text", "nothing", short(commbank, title, text))
+        assertEquals("nothing", short(vietcombank, "VCB", "Tổng chi tiêu tháng 12/2026 của bạn là 5.000.000 VND"))
+        // Beside a purchase, or in a shop's name, the same words take nothing away.
+        assertEquals("OUT 2500 \$ Harbour Grocer", short(commbank, "CommBank", "You spent \$25 at Harbour Grocer. You spent \$2,310 in December"))
+        assertEquals("OUT 2500 \$ Harbour Grocer", short(commbank, "CommBank", "You spent \$25 on Food at Harbour Grocer. You've spent 80% of your \$500 budget"))
+        assertEquals("OUT 2500 \$ December Cafe", short(commbank, "CommBank", "You spent \$25 at December Cafe"))
+        assertEquals("OUT 2500 \$ Budget Pet", short(commbank, "Budget Pet", "You spent \$25 at Budget Pet Products"))
+        assertEquals("OUT 2500 AUD Monthly Report Books", short(wallet, "Monthly Report Books", "A\$25 with Visa •••• 1234"))
+    }
+
+    @Test
+    fun whatIsStillToBePaidIsNoBill() {
+        for (text in listOf(
+            "Payment due: \$250",
+            "Payment of \$120.50 due 12 Jan",
+            "Amount due \$500. Minimum payment \$25",
+            "Your minimum payment is \$25, due 12 Jan",
+            "You'll be charged \$9.99 on 12 Jan",
+            "Your payment of \$50 to Harbour Music goes out tomorrow",
+            "You have a payment of \$50 to Harbour Music coming up",
+            "Direct debit of \$50 to Harbour Gym tomorrow",
+            "Your payment of \$20.00 to Harbour Books will be processed soon",
+            "You've set up a payment of \$50 to Jane",
+            "Your payment limit was changed to \$2,000",
+            "Split your \$40 payment at Corner Pizza with friends",
+        )) assertEquals(text, "nothing", short(commbank, "CommBank", text))
+        assertEquals("OUT 5000 \$ Harbour Gym", short(commbank, "CommBank", "Direct debit of \$50 to Harbour Gym"))
+        assertEquals("OUT 2500 \$", short(commbank, "CommBank", "Your minimum payment was made: \$25"))
+    }
+
+    /** One set up beforehand is a bill once it has gone out: the word "scheduled" had it dropped without a trace. */
+    @Test
+    fun aScheduledPaymentThatWasMadeIsABill() {
+        assertEquals("OUT 5000 \$ Jane", short(commbank, "CommBank", "Your scheduled payment of \$50 to Jane was made"))
+        assertEquals("OUT 5000 \$ Harbour Music", short(commbank, "CommBank", "Your scheduled payment of \$50 to Harbour Music is complete"))
+        assertEquals("nothing", short(commbank, "CommBank", "A payment of \$50 to Harbour Music is scheduled for tomorrow"))
+        assertEquals("nothing", short(commbank, "CommBank", "Your scheduled payment of \$50 to Jane will be made tomorrow"))
+    }
+
     @Test
     fun theSameWordsAfterAPurchaseLeaveItOne() {
         assertEquals("OUT 450 \$ Corner Coffee", short(commbank, "CommBank", "Paid \$4.50 at Corner Coffee. Your balance is \$120"))

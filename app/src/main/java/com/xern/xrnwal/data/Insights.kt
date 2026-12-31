@@ -3,6 +3,7 @@ package com.xern.xrnwal.data
 import com.xern.xrnwal.domain.DateRange
 import com.xern.xrnwal.domain.Period
 import com.xern.xrnwal.domain.PeriodRules
+import com.xern.xrnwal.domain.SameDays
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.YearMonth
@@ -23,6 +24,41 @@ object Insights {
         today < range.start -> 0
         today > range.endInclusive -> steps
         else -> Stats.averageUnits(period, range, today, rules).toInt().coerceIn(0, steps)
+    }
+
+    /** What a step of the pace is set against: its total, the step of its own line that is at, and its name. */
+    data class Against(val cents: Long, val step: Int, val label: String)
+
+    /** The totals so far at each step begun of a period and at every step of the one before it, of [steps], and what each step begun is set against. */
+    data class Pace(val now: List<Long>, val then: List<Long>, val steps: Int, val against: List<Against>)
+
+    /**
+     * The spending pace: expenses added up step by step through [period] and the period before it, those up
+     * to [today], each step set against the same days of the period before ([SameDays]). Null when nothing
+     * of the period has begun or neither spent anything. web/lib/insights.js' pace is the same.
+     */
+    fun pace(bills: List<Bill>, period: Period, today: LocalDate, rules: PeriodRules, by: Allocations): Pace? {
+        val range = period.range(rules)
+        val before = period.shifted(-1)
+        // With Include future on, bills dated ahead are among [bills]: a year's running month would count them.
+        val past = bills.filter { it.date <= today }
+        val now = running(Stats.trend(past, period, range, BillType.EXPENSE, rules, by).map { it.cents })
+        val points = Stats.trend(past, before, before.range(rules), BillType.EXPENSE, rules, by)
+        val then = running(points.map { it.cents })
+        val done = elapsed(period, range, today, now.size, rules)
+        if (done == 0 || (now.lastOrNull() ?: 0L) + (then.lastOrNull() ?: 0L) == 0L) return null
+        val monthly = period is Period.Year || period is Period.FinancialYear
+        val name = before.label(rules, today)
+        val against = List(done) { at ->
+            val last = at == done - 1
+            // A year's earlier months are over, so each is set against the whole of that month.
+            val part = if (monthly && !last) DateRange(points.first().date, points[at + 1].date.minusDays(1))
+            else SameDays.part(period, before, if (last) today else range.start.plusDays(at.toLong()), rules)
+            val step = if (monthly) at else part.days.toInt() - 1
+            val cents = if (monthly && last) past.inRange(part).totals(by).expense else then[step]
+            Against(cents, step, SameDays.label(before, name, part, rules))
+        }
+        return Pace(now.take(done), then, now.size, against)
     }
 
     /** The twelve accounting months a period's month charts cover: a year's own, else those up to the period's last month. */

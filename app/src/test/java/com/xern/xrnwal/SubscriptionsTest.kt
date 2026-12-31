@@ -174,6 +174,13 @@ class SubscriptionChoicesTest {
     }
 
     @Test
+    fun aNoticeAtNightMakesNoSound() {
+        val quiet = { hour: Int, minute: Int -> com.xern.xrnwal.work.SubscriptionNotes.quiet(java.time.LocalTime.of(hour, minute)) }
+        assertEquals(listOf(true, true, true, true), listOf(quiet(0, 5), quiet(3, 0), quiet(7, 59), quiet(22, 0)))
+        assertEquals(listOf(false, false, false), listOf(quiet(8, 0), quiet(12, 30), quiet(21, 59)))
+    }
+
+    @Test
     fun aNoticeOpensTheSubscriptionsPage() {
         val wallet = com.xern.xrnwal.data.Snapshot(ledgers = listOf(com.xern.xrnwal.data.Ledger(id = 1, name = "General")))
         assertEquals("subscriptions", com.xern.xrnwal.ui.linkRoute("xrnwal://subscriptions", lockShown = false, wallet))

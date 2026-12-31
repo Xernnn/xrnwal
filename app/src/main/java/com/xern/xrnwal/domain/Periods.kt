@@ -4,6 +4,7 @@ import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
+import java.time.format.TextStyle
 import java.time.temporal.ChronoUnit
 import java.time.temporal.IsoFields
 import java.time.temporal.TemporalAdjusters
@@ -104,6 +105,22 @@ sealed interface Period {
     /** The same kind of period, [steps] away. A custom range moves by its own length. */
     fun shifted(steps: Int): Period
 
+    /**
+     * This period once the day has gone from [before] to [today]: one that held the day goes with it, as
+     * December gives way to January. One picked away from the day stays, and so does a custom range.
+     */
+    fun following(before: LocalDate, today: LocalDate, rules: PeriodRules): Period {
+        val held = range(rules)
+        if (before !in held || today in held) return this
+        return when (this) {
+            is Week -> Week(today)
+            is Month -> Month(rules.monthOf(today))
+            is Year -> Year(rules.monthOf(today).year)
+            is FinancialYear -> FinancialYear.holding(today, rules)
+            is Custom -> this
+        }
+    }
+
     data class Week(val anyDay: LocalDate) : Period {
         override fun range(rules: PeriodRules) = rules.weekRange(anyDay)
         /** Counted from the week's fourth day, so a week starting on Sunday keeps its usual number. */
@@ -158,6 +175,45 @@ sealed interface Period {
         override fun shifted(steps: Int): Period {
             val days = (ChronoUnit.DAYS.between(start, end) + 1) * steps
             return Custom(start.plusDays(days), end.plusDays(days))
+        }
+    }
+}
+
+/**
+ * A period still going against one of the same kind before it: the same days of it, never a few days
+ * against a whole one. web/lib/periods.js has the same two, held to docs/cases/same-days.json with these.
+ */
+object SameDays {
+    /** Whether [period] is held to the date a year before, not to as many days. */
+    private fun byDate(period: Period) = period is Period.Year || period is Period.FinancialYear
+
+    /**
+     * The days of [other] that [period] is set against on [today]: as many as it has had, today counted;
+     * for a year, up to the same date a year before, as a leap year has a day more; all of [other] once
+     * [period] has ended or has had as many. [period] has begun by [today].
+     */
+    fun part(period: Period, other: Period, today: LocalDate, rules: PeriodRules): DateRange {
+        val range = period.range(rules)
+        val whole = other.range(rules)
+        if (today > range.endInclusive) return whole
+        val end = if (byDate(period)) maxOf(today.minusYears(1), whole.start) else whole.start.plusDays(ChronoUnit.DAYS.between(range.start, today))
+        return DateRange(whole.start, minOf(whole.endInclusive, end))
+    }
+
+    /**
+     * What [part] of [other], called [name], is called: that name when it is the whole, else its days,
+     * "1–15 Feb", "15 Nov – 4 Dec" or "2026 to 15 Mar"; [withYear] adds the year to days.
+     */
+    fun label(other: Period, name: String, part: DateRange, rules: PeriodRules, withYear: Boolean = false): String {
+        val (start, end) = part
+        if (end >= other.range(rules).endInclusive) return name
+        fun day(date: LocalDate) = "${date.dayOfMonth} ${date.month.getDisplayName(TextStyle.SHORT, Locale.ENGLISH)}"
+        val to = if (withYear) "${day(end)} ${end.year}" else day(end)
+        return when {
+            start == end -> if (byDate(other)) "${day(end)} ${end.year}" else to
+            byDate(other) -> "$name to ${day(end)}"
+            YearMonth.from(start) == YearMonth.from(end) -> "${start.dayOfMonth}–$to"
+            else -> "${day(start)} – $to"
         }
     }
 }
