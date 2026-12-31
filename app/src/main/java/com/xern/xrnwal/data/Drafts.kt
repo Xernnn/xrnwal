@@ -501,6 +501,15 @@ fun Snapshot.recordsItself(draft: Draft): Boolean =
                 abs(other.atMillis - draft.atMillis) <= DAY_MILLIS && other.told().any { it in draft.told() }
         }
 
+/** How long a notice that was dealt with is known, in days, so that read again it isn't a new bill. */
+private const val KNOWN_DAYS = 7
+
+/**
+ * Whether [notice] is too old at [now] for a new draft. The listener reads the whole shade again at each
+ * update and restart, and a notice still there after its draft was forgotten ([expired]) came back.
+ */
+fun tooOld(notice: BankNotice, now: Long): Boolean = now - notice.atMillis > KNOWN_DAYS * DAY_MILLIS
+
 /**
  * [drafts] without what has had its time: what was dealt with after a week, what was in already or
  * couldn't be read after 30 days. One that waits stays until the owner says.
@@ -509,7 +518,7 @@ fun expired(drafts: List<Draft>, now: Long): List<Draft> = drafts.filter {
     val days = when (it.state) {
         DraftState.WAITING -> return@filter false
         DraftState.MATCHED, DraftState.UNREAD -> 30
-        else -> 7
+        else -> KNOWN_DAYS
     }
     now - it.atMillis > days * DAY_MILLIS
 }

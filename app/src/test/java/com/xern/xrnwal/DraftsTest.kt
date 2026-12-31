@@ -42,6 +42,7 @@ import com.xern.xrnwal.data.newBillLedger
 import com.xern.xrnwal.data.recordsItself
 import com.xern.xrnwal.data.reopened
 import com.xern.xrnwal.data.takenBack
+import com.xern.xrnwal.data.tooOld
 import com.xern.xrnwal.data.weigh
 import com.xern.xrnwal.domain.NoticeApp
 import com.xern.xrnwal.domain.NoticeReader
@@ -740,6 +741,19 @@ class DraftsTest {
         assertFalse(gone(DraftState.TURNED_DOWN, 6)); assertTrue(gone(DraftState.TURNED_DOWN, 7))
         assertFalse(gone(DraftState.MATCHED, 29)); assertTrue(gone(DraftState.MATCHED, 30))
         assertFalse(gone(DraftState.UNREAD, 29)); assertTrue(gone(DraftState.UNREAD, 30))
+    }
+
+    /** One left in the shade after "Not a bill" was a new bill again a week later, at the app's next update. */
+    @Test
+    fun aNoticeIsForgottenNoSoonerThanItIsTooOldToTake() {
+        val notice = BankNotice(COMMBANK, "CommBank", "Paid \$5 at Corner Coffee", noon, noon)
+        val turnedDown = Draft(state = DraftState.TURNED_DOWN, apps = COMMBANK, seen = notice.mark, atMillis = noon, amountCents = 500, currency = "AUD")
+        for (hours in 0L..30 * 24) {
+            val now = noon + hours * 3_600_000
+            val known = expired(listOf(turnedDown), now).isEmpty()
+            assertTrue("$hours", known || tooOld(notice, now))
+            assertEquals("$hours", hours > 7 * 24, tooOld(notice, now))
+        }
     }
 
     @Test

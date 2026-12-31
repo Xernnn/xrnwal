@@ -482,11 +482,13 @@ class Repository(
     ).mended()
 
     /**
-     * Takes a notice of an app that is switched on. Null for one without money, or seen before. The
+     * Takes a notice of an app that is switched on. Null for one without money, seen before, or too old
+     * ([tooOld]) to know whether it was. The
      * checks and the change are one transaction: Google Wallet and the bank tell of a purchase within
      * the same second, and have to find each other.
      */
-    suspend fun take(notice: BankNotice): Taken? = withContext(Dispatchers.IO) {
+    suspend fun take(notice: BankNotice, now: Long = System.currentTimeMillis()): Taken? = withContext(Dispatchers.IO) {
+        if (tooOld(notice, now)) return@withContext null
         val reading = NoticeReader.read(notices.settings.value.appOf(notice.app), notice.title, notice.text)
         if (reading is NoticeReading.Nothing) return@withContext null
         db.withTransaction {

@@ -207,7 +207,8 @@ all the same when another app told of the same amount that day, since that may b
 
 When the listener starts again after a reboot, an update or HyperOS stopping it, it reads what still
 hangs in the notification shade. What was swiped away in between is missed and has to be typed. The page
-shows when the last notice was read.
+shows when the last notice was read. One older than 7 days is left alone: by then it is forgotten whether
+it was dealt with, and it would come back as a new bill.
 
 Android 15 and later hide the text of a notification they take for a one-time code from every app like
 this one, and a bare number of four digits or more is enough: "HARBOUR GROCER 0412 SYDNEY", "card ending
