@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import java.time.LocalDate
+import java.time.LocalTime
 
 /**
  * Notices about subscriptions (docs/next.md part 5): a tracked one charged more than the time before,
@@ -57,6 +58,9 @@ object SubscriptionNotes {
     /** What to post of [current], those not [sent] yet, and what to keep as sent: the current ones only. */
     fun plan(current: List<Note>, sent: Set<String>): Pair<List<Note>, Set<String>> =
         current.filter { it.key !in sent } to current.mapTo(HashSet()) { it.key }
+
+    /** Whether a notice posted [at] this time makes no sound: a yearly one comes within its week as the day turns, at night. */
+    fun quiet(at: LocalTime): Boolean = at.hour !in 8..21
 
     private fun prefs(context: Context): SharedPreferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
@@ -106,6 +110,7 @@ object SubscriptionNotes {
             .setContentTitle(note.title)
             .setContentIntent(open)
             .setAutoCancel(true)
+            .setSilent(quiet(LocalTime.now()))
             .setPublicVersion(NotificationCompat.Builder(context, CHANNEL).setSmallIcon(R.drawable.ic_notification).setContentTitle("Subscriptions").build())
         post(context, note.key.hashCode(), builder)
     }
