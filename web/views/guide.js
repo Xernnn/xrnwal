@@ -11,6 +11,7 @@ import { editorPicture } from '../editor.js'
 import { pageHead } from '../components.js'
 import { onLaptop, searchGuide } from '../lib/guide.js'
 import { COFFEE, EVERYDAY, guideDoc, SAM, SHARED, SPLIT, TO_SAVINGS } from '../lib/guide-wallet.js'
+import { calendarMonth } from '../lib/periods.js'
 import { pickPart, startSplit, typeSplit } from '../lib/splits.js'
 import { INCOME, TRANSFER, Wallet } from '../lib/wallet.js'
 import { selectable } from '../select.js'
@@ -44,7 +45,12 @@ const VIEWS = Object.assign({}, ...[accounts, analysis, budget, calendar, catego
 // ---- the pictures -----------------------------------------------------------------------------
 
 /** Page [route] as a window [width] wide shows it, cut at [height]; or the element with [part] in it alone. */
-const page = (route, height, { width = 1000, part = null, args = [], settings: changed = {} } = {}) => ({ width, height, part, changed, draw: () => VIEWS[route].view(args) })
+const page = (route, height, { width = 1000, part = null, args = [], settings: changed = {}, ui = null } = {}) => ({ width, height, part, changed, draw: () => {
+  if (ui) S.ui = ui()
+  return VIEWS[route].view(args)
+} })
+// The month of the bills written for the pictures, yesterday's: on the 1st, this one has next to nothing in it.
+const lately = view => () => ({ [view]: { period: { kind: 'month', ym: calendarMonth(today() - 1) } } })
 const editor = (options = () => ({})) => ({ width: 1010, height: 680, part: null, changed: {}, bare: true, draw: () => editorPicture(options()) })
 const own = more => ({ fill: { accountId: EVERYDAY, ...more } })
 const categoryNamed = name => S.wallet.categories.find(c => c.type === 0 && c.name === name).id
@@ -62,7 +68,7 @@ export const PICTURES = {
   home: page('', 640),
   days: page('', 260, { part: '.day', width: 640 }),
   splitrow: page('', 112, { part: row(SPLIT), width: 640 }),
-  sharedrow: page('', 92, { part: row(SHARED), width: 640 }),
+  sharedrow: page('', 92, { part: row(SHARED), width: 640, ui: lately('home') }),
   accounts: page('accounts', 640),
   account: page('accounts', 300, { args: ['2'] }),
   people: page('accounts', 205, { part: '[data-group=People]', width: 640 }),

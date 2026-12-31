@@ -71,6 +71,21 @@ test('every chapter draws its pictures, from the made-up wallet, and nothing is 
   assert.deepEqual(page.errors, [])
 })
 
+test('on the 1st of a month the pictures are all there, yesterday having been in another', async () => {
+  const now = new Date(Date.now() + 10 * 3600 * 1000)
+  const ahead = Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1, now.getUTCHours()) - now.getTime()
+  await page.eval(`(() => { const Real = Date; window.Date = class extends Real {
+    constructor(...a) { a.length ? super(...a) : super(Real.now() + ${ahead}) }
+    static now() { return Real.now() + ${ahead} } } })()`)
+  for (const chapter of chapters) {
+    await open(`#/guide/${chapter.id}`, title(chapter.title))
+    assert.deepEqual(await page.eval('[...document.querySelectorAll(".guide-picture")].map(p => p.dataset.picture)'), chapter.steps.map(s => s.pic).filter(Boolean), chapter.id)
+  }
+  assert.deepEqual(page.errors, [])
+  await page.eval('window.before = true; location.reload()').catch(() => {})
+  await page.waitFor('!window.before', 'the page again')
+})
+
 test('Try it opens the page, or the real editor over the chapter', async () => {
   await open('#/guide/budgets', title('Budgets'))
   await press('Try it')
