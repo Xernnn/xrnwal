@@ -174,7 +174,9 @@ Our additions, between them (none is in the reference):
 
 - Spending pace (Week, Month, Year): expenses added up through the period, against the period before
   and, on a month with an overall budget and no filter, an even spread of the budget. Tap a day for
-  both totals at that day.
+  both totals at that day. The figure beside this period's is of the same days of the one before, and
+  its name says which (`docs/cases/same-days.json`): "1–15 Feb" on 15 March, "2026 to 15 Mar" for a
+  year, the whole once this one has ended.
 - Daily spending: each day shaded in four steps, set at 40, 70 and 90 in a hundred of the days with
   any spending, so one rent day doesn't pale the rest. Up to 42 days it's a calendar, longer it's
   columns of weeks. Under it, the average per weekday, leaving out bills recorded by recurring rules.
@@ -806,7 +808,8 @@ a phone (below).
   account, ledger, tag, person, tax label, shop or weekday, columns of weeks, accounting months,
   quarters, financial years (from the synced `fyStartMonth`) or years, each cell spending, income,
   net, the count or the average, shaded by size, with totals and each cell's change from the one
-  before. A split or shared bill counts by the allocation rule (`docs/cases/allocation.json`). A
+  before; in the column still going, from the same days of the one before
+  (`docs/cases/same-days.json`), leaving out bills dated ahead. A split or shared bill counts by the allocation rule (`docs/cases/allocation.json`). A
   cell opens its bills; the grid and any bill list save as CSV. Saved views (the `views` table) keep
   a grid with its filters, at `#/analysis/<id>`; Duplicates lists bills that look entered twice,
   to merge (the one with the photo and note kept) or to keep apart on this laptop. Arrows move in

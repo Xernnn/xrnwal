@@ -1,8 +1,9 @@
 // Accounting months and weeks as the phone places them (domain/Periods.kt): DomainTest's cases.
 
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { dayHeader, dayOf, following, isoDay, localDay, localMinutes, monthLabel, monthOf, monthOfYear, monthRange, parseIsoDay, parseMonth, periodRules, timeText, weekRange } from '../lib/periods.js'
+import { dayHeader, dayOf, following, isoDay, localDay, localMinutes, monthLabel, monthOf, monthOfYear, monthRange, parseIsoDay, parseMonth, partLabel, periodRange, periodRules, samePart, timeText, weekRange } from '../lib/periods.js'
 
 const ym = (y, m) => monthOfYear(y, m)
 const rules = extra => periodRules(extra)
@@ -78,6 +79,26 @@ test('a period that held the day goes with it, one picked away from it stays (Ap
   const later = rules({ startDay: 15 })
   assert.deepEqual(following(month(2026, 12), eve, eve + 1, later), month(2026, 12))
   assert.deepEqual(following({ kind: 'year', year: 2026 }, eve, eve + 1, later), { kind: 'year', year: 2026 })
+})
+
+test('a period still going is set against the same days of one before it (docs/cases/same-days.json)', () => {
+  const { cases } = JSON.parse(readFileSync(new URL('../../docs/cases/same-days.json', import.meta.url), 'utf8'))
+  assert.ok(cases.length >= 11)
+  const periodOf = p => (p.month ? { kind: 'month', ym: parseMonth(p.month) } : p.year ? { kind: 'year', year: p.year } : { kind: 'fy', year: p.fy })
+  for (const c of cases) {
+    const r = rules({ startDay: c.startDay })
+    const today = parseIsoDay(c.today)
+    const { kind } = periodOf(c.period)
+    for (const a of c.against) {
+      const other = periodRange(periodOf(a.other), r)
+      const part = samePart(kind, periodRange(periodOf(c.period), r), other, today)
+      assert.deepEqual([isoDay(part.start), isoDay(part.end)], [a.from, a.to], c.name)
+      // A month of the same name is a year before, so its days say the year.
+      const yearBefore = kind === 'month' && a.other.month.slice(5) === c.period.month.slice(5)
+      const name = kind === 'fy' ? 'FY 2025–26' : kind === 'year' ? String(a.other.year) : 'the whole'
+      assert.equal(partLabel(kind, name, other, part, yearBefore), a.said ?? name, c.name)
+    }
+  }
 })
 
 test('rolloverFrom reads as the phone reads it', () => {

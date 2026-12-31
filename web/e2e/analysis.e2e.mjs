@@ -8,7 +8,7 @@
 
 import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
-import { buildGrid, defaultSpec, extrasOf, gridBills, gridRows, measureOf, specOf, stepColumn } from '../lib/analysis.js'
+import { buildGrid, changeOf, changeText, defaultSpec, extrasOf, gridBills, gridRows, measureOf, specOf, stepColumn } from '../lib/analysis.js'
 import { duplicatePairs, keeperOf, pairKey } from '../lib/bulk.js'
 import { writeBills, writeCsv } from '../lib/csv.js'
 import { emptyQuery } from '../lib/filter.js'
@@ -139,6 +139,12 @@ test('Analysis opens from the side bar on the grid lib/analysis.js works out', a
   assert.deepEqual(await shown(), written(want))
   // The Total column is every bill's own part: what lib/wallet.js totals for the twelve months.
   assert.equal(want.g.grand.spend, want.g.totals.reduce((s, c) => s + c.spend, 0))
+  // It opens on the column still going, against the same days of the one before it.
+  const { w, g } = want
+  const last = g.columns.length - 1
+  const change = changeOf(g.rows[0].cells, last, 'spending')
+  assert.match(g.columns[last].against, /^1(–\d+)? \w{3}$|^\w{3}( \d{4})?$/)
+  assert.equal(await one('.an-read-change'), change.diff === 0 ? '' : [w.signed(change.diff), changeText(change), `vs ${g.columns[last].against}`].filter(Boolean).join('  '))
   // The saved views and Duplicates beside it.
   assert.deepEqual(await all('.an-chips .an-view-name'), ['Analysis', 'Food by week', 'Net by quarter', 'Duplicates'])
   assert.deepEqual(page.errors, [])

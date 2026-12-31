@@ -386,7 +386,8 @@ export function paceChart(o) {
       if (!marks || !geometry) return
       const { x, y, top, bottom } = geometry
       marks.replaceChildren(line(x(i), top, x(i), bottom, 'pick-line'))
-      if (p.then[i] !== undefined) marks.append(dot(x(i), y(p.then[i]), 5, 'pick-ring'), dot(x(i), y(p.then[i]), 3.5, 'pace-then-dot'))
+      const { step, cents } = p.against[i]
+      marks.append(dot(x(step), y(cents), 5, 'pick-ring'), dot(x(step), y(cents), 3.5, 'pace-then-dot'))
       marks.append(dot(x(i), y(p.now[i]), 6, 'pick-ring'), dot(x(i), y(p.now[i]), 4, 'pick-dot'))
     }
   })

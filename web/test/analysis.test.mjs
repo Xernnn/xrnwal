@@ -269,7 +269,7 @@ test("a cell against the one before it, the shades, and a grid's CSV", () => {
   const doc = richDoc(TODAY)
   const { g } = grid(doc)
   const coffee = g.rows.find(r => r.label === 'Coffee')
-  const i = g.columns.length - 1
+  const i = g.columns.length - 2 // October: November is still going
   const ch = changeOf(coffee.cells, i, 'spending')
   assert.equal(ch.diff, coffee.cells[i].spend - coffee.cells[i - 1].spend)
   assert.equal(changeOf(coffee.cells, 0, 'spending'), null)
@@ -286,6 +286,38 @@ test("a cell against the one before it, the shades, and a grid's CSV", () => {
   assert.equal(csv.at(-1).at(-2), '1418.76')
   const counted = gridRows(grid(doc, { measure: 'count' }).g, spec({ measure: 'count' }))
   assert.match(counted.at(-1).at(-1), /^\d+$/)
+})
+
+test('the column still going is set against the same days of the one before it', () => {
+  const doc = sampleDoc(TODAY)
+  const model = doc.bills.find(b => b.type === EXPENSE && b.categoryId !== null)
+  const bill = (id, day, cents) => ({ ...model, id, amountCents: cents, rate: 1, currency: 'AUD', atMillis: at(day, 720, OFFSET), offsetSeconds: OFFSET })
+  doc.bills = [
+    bill(1, D(2026, 9, 1), 500), bill(2, D(2026, 10, 3), 1_000), bill(3, D(2026, 10, 20), 400), bill(4, D(2026, 10, 21), 9_000),
+    bill(5, D(2026, 11, 4), 2_100), bill(6, D(2026, 11, 28), 7_000) // dated ahead
+  ]
+  const last = (extra, today = TODAY) => {
+    const { g } = grid(doc, extra, today)
+    const i = g.columns.findIndex(c => today >= c.range.start && today <= c.range.end)
+    assert.deepEqual(changeOf(g.rows[0].cells, i, 'spending'), changeOf(g.totals, i, 'spending'), 'one row, so the total moves as it does')
+    return { g, i, diff: changeOf(g.totals, i, 'spending').diff, count: changeOf(g.totals, i, 'count').diff, against: g.columns[i].against }
+  }
+  // Include future bills is on, as a wallet has it unless it is turned off.
+  const nov = last()
+  assert.equal(nov.g.totals[nov.i].spend, 9_100, "the cell keeps the 28th's bill")
+  assert.deepEqual([nov.diff, nov.count, nov.against], [2_100 - 1_400, -1, '1–20 Oct'])
+  assert.equal(changeOf(nov.g.totals, nov.i - 1, 'spending').diff, 10_400 - 500, 'October against all of September')
+  assert.equal(nov.g.columns[nov.i - 1].against, undefined)
+  const quarter = last({ cols: 'quarter' })
+  assert.deepEqual([quarter.diff, quarter.against], [12_500, '1 Jul – 20 Aug'], 'without the 500 of 1 September, past the 51 days this one has had')
+  // Once December begins November is over: all of it against all of October, and December against one day.
+  const dec = last({}, D(2026, 12, 1))
+  assert.equal(changeOf(dec.g.totals, dec.i - 1, 'spending').diff, 9_100 - 10_400)
+  assert.equal(dec.against, '1 Nov')
+  // A column still to come is set against nothing.
+  const ahead = grid(doc, { query: { ...emptyQuery(), start: D(2026, 10, 1), end: D(2026, 12, 31) } }).g
+  assert.equal(ahead.columns.length, 3)
+  assert.equal(changeOf(ahead.totals, 2, 'spending'), null)
 })
 
 // ---- saved views ----

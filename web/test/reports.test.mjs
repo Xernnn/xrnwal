@@ -7,7 +7,7 @@ import { test } from 'node:test'
 import {
   average, averageUnits, axisFigure, budgetAt, categoryBills, compact, daily, dearestDay, elapsed, filterActive, fitLabel, fitLabels, flows,
   focusMonth, inRange, liveFilter, matchesFilter, mix, monthWindow, niceStep, pace, pointTitle, reportBills, running, scaleSpan, scaleTop, shade,
-  shadeCuts, thenAt, topBills, trend, trendScale, tick, weekdayAverages
+  shadeCuts, topBills, trend, trendScale, tick, weekdayAverages
 } from '../lib/insights.js'
 import { netWorth } from '../lib/networth.js'
 import { dayOf, monthOfYear, monthRange, periodRange, periodRules, ymd } from '../lib/periods.js'
@@ -258,7 +258,8 @@ test('the pace runs this month against the last, with the budget spread evenly a
   assert.equal(p.then.length, 31)
   assert.equal(p.count, 31)
   assert.deepEqual([p.now[0], p.now[1], p.now[18]], [0, 3_000, 4_000])
-  assert.deepEqual([thenAt(p, 0), thenAt(p, 18), thenAt(p, 30)], [10_000, 10_000, 15_000])
+  assert.deepEqual(p.against[0], { cents: 10_000, step: 0, label: '1 Oct' })
+  assert.deepEqual(p.against[18], { cents: 10_000, step: 18, label: '1–19 Oct' })
   assert.equal(p.budget, 300_000)
   assert.deepEqual([budgetAt(p, 0), budgetAt(p, 29)], [0, 300_000])
   // No budget for a week, a year or a custom span; none at all when there is nothing to compare.
@@ -267,6 +268,36 @@ test('the pace runs this month against the last, with the budget spread evenly a
   assert.equal(pace(list, month(2026, 6), today, r, 300_000), null, 'neither June nor May spent anything')
   assert.equal(pace(list, month(2026, 11), today, r, null).budget, null)
   assert.equal(pace(list, month(2026, 11), today, r, 0).budget, null)
+})
+
+test('a month that has ended is set against the whole of the one before, one still going against as many days', () => {
+  const r = rules()
+  const list = billsOf([bill(D(2026, 10, 1), 1_000), bill(D(2026, 10, 31), 5_000), bill(D(2026, 11, 2), 3_000), bill(D(2026, 12, 1), 700), bill(D(2027, 1, 31), 40)])
+  const nov = month(2026, 11)
+  // On its last day November is still going: 30 days of October.
+  assert.deepEqual(pace(list, nov, D(2026, 11, 30), r).against.at(-1), { cents: 1_000, step: 29, label: '1–30 Oct' })
+  const over = pace(list, nov, D(2026, 12, 1), r)
+  assert.deepEqual(over.against.at(-1), { cents: 6_000, step: 30, label: 'Oct' })
+  assert.deepEqual(over.against[14], { cents: 1_000, step: 14, label: '1–15 Oct' }, 'an earlier day of it still finds its own')
+  // New Year's Day against one day of December; and February's 28 days, all of them, against January.
+  assert.deepEqual(pace(list, month(2027, 1), D(2027, 1, 1), r).against, [{ cents: 700, step: 0, label: '1 Dec' }])
+  assert.deepEqual(pace(list, month(2027, 2), D(2027, 3, 1), r).against.at(-1), { cents: 40, step: 30, label: 'Jan' })
+})
+
+test("a year's running month is set against the same days a year before, and counts nothing dated ahead", () => {
+  const r = rules()
+  const list = billsOf([
+    bill(D(2025, 10, 5), 2_000), bill(D(2025, 11, 10), 1_000), bill(D(2025, 11, 25), 90_000), bill(D(2025, 12, 1), 8_000),
+    bill(D(2026, 10, 5), 2_500), bill(D(2026, 11, 2), 3_000),
+    bill(D(2026, 11, 28), 7_000) // dated ahead, with Include future on
+  ])
+  const p = pace(list, year(2026), D(2026, 11, 20), r)
+  assert.equal(p.now.at(-1), 5_500, "the 28th's bill is not in it yet")
+  assert.deepEqual(p.against.at(-1), { cents: 3_000, step: 10, label: '2025 to 20 Nov' })
+  assert.deepEqual(p.against[9], { cents: 2_000, step: 9, label: '2025 to 31 Oct' }, 'October is over: all of it')
+  assert.equal(p.then[10], 93_000, 'the line itself is of whole months')
+  assert.deepEqual(pace(list, year(2026), D(2027, 1, 1), r).against.at(-1), { cents: 101_000, step: 11, label: '2025' })
+  assert.deepEqual(pace(list, { kind: 'fy', year: 2026 }, D(2026, 11, 20), r).against.at(-1), { cents: 3_000, step: 4, label: 'FY 2025–26 to 20 Nov' })
 })
 
 test("a year's pace steps through its accounting months against the year before", () => {

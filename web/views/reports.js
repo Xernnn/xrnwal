@@ -7,7 +7,7 @@
 import { anyLayer, emptyNote, periodSwitcher, segmented, sheet, typingIn } from '../components.js'
 import {
   average, averageUnits, budgetAt, byMonths, categoryBills, categorySum, daily, dearestDay, filterChanged, flows as monthFlows, focusMonth, inRange, liveFilter, mix,
-  monthWindow, NO_FILTER, openingFilter, pace, pointTitle, reportBills, shadeCuts, thenAt, topBills, trend, trendScale, weekdayAverages, withBudget
+  monthWindow, NO_FILTER, openingFilter, pace, pointTitle, reportBills, shadeCuts, topBills, trend, trendScale, weekdayAverages, withBudget
 } from '../lib/insights.js'
 import { percent } from '../lib/money.js'
 import { netWorth } from '../lib/networth.js'
@@ -311,7 +311,7 @@ function paceCard(bills, period, active) {
   const first = period.kind === 'fy' ? w.rules.fyStartMonth - 1 : 0
   const stepLabel = at => (monthly ? MONTH_NAMES[(first + at) % 12] : shortDay(p.range.start + at))
   const now = figure('', nowLabel, 'mark-accent')
-  const then = figure('', thenLabel, 'mark-muted')
+  const then = figure('', '', 'mark-muted')
   const plan = p.budget !== null ? figure('', 'Budget', 'mark-dashed') : null
   const aside = h('span', { class: 'card-aside' })
   const chart = paceChart({
@@ -319,11 +319,12 @@ function paceCard(bills, period, active) {
     nowLabel,
     thenLabel,
     ...pick('pace'),
-    valueText: at => `${stepLabel(at)}  ${w.money(p.now[at])}  ${w.money(thenAt(p, at))}`,
+    valueText: at => `${stepLabel(at)}  ${w.money(p.now[at])}  ${w.money(p.against[at].cents)}`,
     show: at => {
       aside.textContent = stepLabel(at)
       now.value.textContent = w.money(p.now[at])
-      then.value.textContent = w.money(thenAt(p, at))
+      then.value.textContent = w.money(p.against[at].cents)
+      then.label.textContent = p.against[at].label
       if (plan) plan.value.textContent = w.money(budgetAt(p, at))
     }
   })

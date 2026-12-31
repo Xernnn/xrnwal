@@ -323,7 +323,7 @@ function gridCard(g, grid, extras) {
     readValue.textContent = moneyText(measureOf(accAt(grid, r, c), m), m)
     const ch = c > 0 && c < n ? changeOf(r < rows ? grid.rows[r].cells : grid.totals, c, m) : null
     const pct = changeText(ch)
-    readChange.textContent = ch && ch.diff !== 0 ? `${isMoney(m) ? w.signed(ch.diff) : (ch.diff > 0 ? '+' : '') + ch.diff}${pct ? `  ${pct}` : ''}  vs ${grid.columns[c - 1].label}` : ''
+    readChange.textContent = ch && ch.diff !== 0 ? `${isMoney(m) ? w.signed(ch.diff) : (ch.diff > 0 ? '+' : '') + ch.diff}${pct ? `  ${pct}` : ''}  vs ${grid.columns[c].against ?? grid.columns[c - 1].label}` : ''
     readChange.className = `an-read-change ${changeClass(ch, m)}`
   }
 
