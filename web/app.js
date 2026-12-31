@@ -11,7 +11,7 @@ import { removesRow } from './lib/changes.js'
 import { PROBLEMS } from './lib/doc.js'
 import { sectionOf } from './lib/picks.js'
 import { ensureHoldingRates, updateRates } from './rates.js'
-import { api, hooks, listener, openEditor as openViaHook, pickTimer, picksBack, READ_ONLY, S, setCopy, theme, today, VERSION } from './state.js'
+import { api, dayTurned, hooks, listener, openEditor as openViaHook, pickTimer, picksBack, READ_ONLY, S, setCopy, theme, today, VERSION } from './state.js'
 import { h, icon, toast } from './ui.js'
 import * as accounts from './views/accounts.js'
 import * as analysis from './views/analysis.js'
@@ -353,19 +353,23 @@ document.addEventListener('visibilitychange', () => {
     picksBack()
     redraw()
   }
+  newDay()
 })
 addEventListener('online', () => listener.nudge())
 addEventListener('offline', () => listener.doubt())
 
-// A day turning over while the page is open moves Today with it.
+// A day turning over while the page is open moves Today with it, and the month and year that held it.
+// Not under a bill being typed or an open dialog: once they are closed.
 let shownDay = today()
-setInterval(() => {
-  if (today() !== shownDay) {
-    shownDay = today()
-    if (!S.editor && !anyLayer()) render()
-    updateRates()
-    ensureHoldingRates()
-  }
-}, 60_000)
+function newDay() {
+  const now = today()
+  if (now === shownDay || document.hidden || !S.wallet || S.editor || anyLayer()) return
+  dayTurned(shownDay, now)
+  shownDay = now
+  render()
+  updateRates()
+  ensureHoldingRates()
+}
+setInterval(newDay, 60_000)
 
 start()

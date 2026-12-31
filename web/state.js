@@ -275,6 +275,16 @@ export function picksBack() {
   for (const back of backs) back()
 }
 
+const turns = []
+
+/** [turn](before, now) moves what a view shows for the day along with it, when a day turns over with the page open. */
+export const onNewDay = turn => turns.push(turn)
+
+/** The day went from [before] to [now]: the months and years that held it follow (periods.js following). */
+export function dayTurned(before, now) {
+  for (const turn of turns) turn(before, now)
+}
+
 /** When the picks go back: app.js tells it each section drawn, and the page hidden and shown. */
 export const pickTimer = new PickTimer()
 

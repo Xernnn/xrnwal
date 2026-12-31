@@ -253,6 +253,16 @@ export function periodOf(kind, day, rules) {
   return { kind: 'month', ym: monthOf(day, rules) }
 }
 
+/**
+ * [p] once the day has gone from [before] to [now]: a period that held the day goes with it, as
+ * December gives way to January. One picked away from the day stays, and so does a custom span.
+ */
+export function following(p, before, now, rules) {
+  const held = periodRange(p, rules)
+  const holds = day => day >= held.start && day <= held.end
+  return p.kind === 'custom' || !holds(before) || holds(now) ? p : periodOf(p.kind, now, rules)
+}
+
 export const samePeriod = (a, b) => !!a && !!b && a.kind === b.kind && JSON.stringify(a) === JSON.stringify(b)
 
 /** Calendar days in [range], so a month with a daylight-saving change is still its full length. */

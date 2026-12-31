@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { dayHeader, dayOf, isoDay, localDay, localMinutes, monthLabel, monthOf, monthOfYear, monthRange, parseIsoDay, parseMonth, periodRules, timeText, weekRange } from '../lib/periods.js'
+import { dayHeader, dayOf, following, isoDay, localDay, localMinutes, monthLabel, monthOf, monthOfYear, monthRange, parseIsoDay, parseMonth, periodRules, timeText, weekRange } from '../lib/periods.js'
 
 const ym = (y, m) => monthOfYear(y, m)
 const rules = extra => periodRules(extra)
@@ -61,6 +61,23 @@ test('start date next month labels the period after its start', () => {
   const r = rules({ startDay: 25, belonging: 1 })
   assert.deepEqual(monthRange(ym(2026, 11), r), { start: dayOf(2026, 10, 25), end: dayOf(2026, 11, 24) })
   assert.equal(monthOf(dayOf(2026, 11, 25), r), ym(2026, 12))
+})
+
+test('a period that held the day goes with it, one picked away from it stays (AppUiTest)', () => {
+  const eve = dayOf(2026, 12, 31)
+  const r = rules({})
+  const month = (y, m) => ({ kind: 'month', ym: ym(y, m) })
+  assert.deepEqual(following(month(2026, 12), eve, eve + 1, r), month(2027, 1))
+  assert.deepEqual(following(month(2026, 10), eve, eve + 1, r), month(2026, 10))
+  assert.deepEqual(following({ kind: 'year', year: 2026 }, eve, eve + 1, r), { kind: 'year', year: 2027 })
+  assert.deepEqual(following({ kind: 'fy', year: 2026 }, eve, eve + 1, r), { kind: 'fy', year: 2026 })
+  assert.deepEqual(following({ kind: 'week', day: eve }, eve, eve + 1, r), { kind: 'week', day: eve })
+  assert.deepEqual(following({ kind: 'week', day: eve }, eve, eve + 4, r), { kind: 'week', day: eve + 4 })
+  assert.deepEqual(following({ kind: 'custom', start: eve, end: eve }, eve, eve + 1, r), { kind: 'custom', start: eve, end: eve })
+  // From the 15th, New Year's Day is still in December's month and year.
+  const later = rules({ startDay: 15 })
+  assert.deepEqual(following(month(2026, 12), eve, eve + 1, later), month(2026, 12))
+  assert.deepEqual(following({ kind: 'year', year: 2026 }, eve, eve + 1, later), { kind: 'year', year: 2026 })
 })
 
 test('rolloverFrom reads as the phone reads it', () => {

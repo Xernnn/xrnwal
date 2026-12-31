@@ -696,3 +696,31 @@ test('on New Year\'s Eve and Day, this week is in the list to pick from, whichev
   await openAt()
   assert.deepEqual(page.errors, [])
 })
+
+test('a page left open into a new month shows that month; one picked to look at stays', async () => {
+  const w = wallet()
+  const ym = monthOf(today, w.rules)
+  const next = monthRange(ym + 1, w.rules).start
+  const name = m => periodLabel({ kind: 'month', ym: m }, w.rules, next)
+  const turn = () => page.eval(`window.ahead = ${(next - today) * 86400000}`)
+  const label = () => one('.switcher-label')
+
+  await openAt()
+  await go('#/reports', 'document.querySelector(".reports")', 'Reports')
+  await go('#/calendar', 'document.querySelector(".calendar")', 'the Calendar')
+  await go('#/', 'document.querySelector(".summary")', 'Home')
+  await turn()
+  await settle(400)
+  assert.equal(await label(), name(ym + 1), 'Home')
+  await go('#/reports', 'document.querySelector(".reports")', 'Reports')
+  assert.equal(await label(), name(ym + 1), 'Reports')
+  await go('#/calendar', 'document.querySelector(".calendar")', 'the Calendar')
+  assert.equal(await label(), name(ym + 1), 'the Calendar')
+
+  await openAt()
+  await page.press('ArrowLeft')
+  await turn()
+  await settle(400)
+  assert.equal(await label(), name(ym - 1), 'a month picked')
+  assert.deepEqual(page.errors, [])
+})
