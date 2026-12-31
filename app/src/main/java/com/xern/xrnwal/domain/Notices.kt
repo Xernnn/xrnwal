@@ -94,6 +94,8 @@ object NoticeReader {
         val told = parts.firstNotNullOfOrNull { part -> moveIn(whole, part, amounts, app) }
             ?: acrossParts(whole, parts, amounts)
             ?: return if (namesNoBill(whole, parts, amounts)) NoticeReading.Nothing else NoticeReading.Unread(amounts.map { it.amount })
+        // "Your 2026 in review", over what a year came to.
+        if (told.shop == null && !app.purchasesOnly && TOTAL_TITLE.containsMatchIn(fold(heading))) return NoticeReading.Nothing
 
         val shop = told.shop ?: transferName(whole, told.way)
         val masked = whole.low.blank(shop)
@@ -156,9 +158,15 @@ object NoticeReader {
         if (CHANGED.containsMatchIn(whole.low)) return false
         if (NO_MONEY_MOVED.containsMatchIn(whole.low)) return true
         return amounts.all { found ->
-            val low = parts.firstOrNull { found.range.first in it }?.let { whole.low.slice(it) } ?: return@all false
-            BALANCE.containsMatchIn(low) || SUMMARY.containsMatchIn(low)
+            val part = parts.firstOrNull { found.range.first in it } ?: return@all false
+            BALANCE.containsMatchIn(whole.low.slice(part)) || isTotal(whole, part, amounts)
         }
+    }
+
+    /** What a week, a month or a budget comes to. A sentence that names a shop as well is taken for the purchase. */
+    private fun isTotal(whole: Text, part: IntRange, amounts: List<Found>): Boolean {
+        val low = whole.low.slice(part)
+        return SUMMARY.containsMatchIn(low) || (TOTAL.containsMatchIn(low) && shopIn(whole, part, MoneyWay.OUT, amounts) == null)
     }
 
     /** One line or more of at most [max] characters: no control characters, every kind of space a plain one. */
@@ -275,7 +283,7 @@ object NoticeReader {
     private class Told(val found: Found, val way: MoneyWay, val wordAt: Int, val part: IntRange, val shop: IntRange?)
 
     private fun moveIn(whole: Text, part: IntRange, amounts: List<Found>, app: NoticeApp): Told? {
-        if (SUMMARY.containsMatchIn(whole.low.slice(part))) return null
+        if (isTotal(whole, part, amounts)) return null
         val here = amounts.filter { it.range.first in part }
         val signed = here.firstOrNull { it.sign != null }
         // "Account 1234 - $50 deposit": a dash, as the words say.
@@ -296,13 +304,11 @@ object NoticeReader {
     /** The word in one sentence and the amount in another: "Payment received" and then "$30 from Jane". */
     private fun acrossParts(whole: Text, parts: List<IntRange>, amounts: List<Found>): Told? {
         val (part, first) = parts.firstNotNullOfOrNull { part ->
-            val low = whole.low.slice(part)
-            if (SUMMARY.containsMatchIn(low) || BALANCE.containsMatchIn(low)) return@firstNotNullOfOrNull null
+            if (isTotal(whole, part, amounts) || BALANCE.containsMatchIn(whole.low.slice(part))) return@firstNotNullOfOrNull null
             amounts.firstOrNull { it.range.first in part }?.let { part to it }
         } ?: return null
         val (way, at) = parts.filter { it != part }.firstNotNullOfOrNull { other ->
-            val low = whole.low.slice(other)
-            if (SUMMARY.containsMatchIn(low) || BALANCE.containsMatchIn(low)) null else wayIn(whole, other, null, amounts)
+            if (isTotal(whole, other, amounts) || BALANCE.containsMatchIn(whole.low.slice(other))) null else wayIn(whole, other, null, amounts)
         } ?: return null
         val shop = shopIn(whole, part, way, amounts) ?: parts.firstNotNullOfOrNull { if (it == part) null else shopIn(whole, it, way, amounts) }
         return Told(first, way, at, part, shop)
@@ -480,6 +486,18 @@ object NoticeReader {
     private val BALANCE = Regex("\\b(?:balance|available|limit|so du|sd|han muc)\\b")
     private val SUMMARY = Regex("\\bso far\\b|\\b(?:this|last|past) (?:week|month|year|\\d+ days)\\b|\\bspent today\\b|\\btuan nay\\b|\\bthang nay\\b")
 
+    private const val MONTH = "(?:january|february|march|april|may|june|july|august|september|october|november|december)"
+
+    /** A total too, where no shop is named: "You spent $2,310 in December", "$400 of your $500 budget". */
+    private val TOTAL = Regex(
+        "\\bin (?:$MONTH|20\\d\\d|total)\\b|\\b$MONTH (?:20\\d\\d )?(?:spend|spending|summary)\\b|\\btotal spen[dt]\\b|\\btong chi\\b|" +
+            "\\b(?:month|week|year)ly spend(?:ing)?\\b|\\bspent [^ ]+ (?:today|yesterday)\\b|\\bspending summary\\b|\\bbudget\\b|\\bthan usual\\b|" +
+            "\\bacross \\d+ (?:purchases|transactions)\\b",
+    )
+
+    /** A title over a total, whatever the text under it says. */
+    private val TOTAL_TITLE = Regex("\\b(?:in review|recap|(?:$MONTH|weekly|monthly|yearly|annual|spending) (?:20\\d\\d )?(?:spend|spending|summary|report))\\b")
+
     /** What makes a notice a secret, not a purchase. Nothing of it is kept, whatever else it says. */
     private val SECRET = Regex(
         "\\botp\\b|\\bone[- ]time\\b|\\bpass ?code\\b|\\bverif(?:y|ication)\\b|\\b(?:security|your|use|login|sign-in) code\\b|" +
@@ -493,8 +511,12 @@ object NoticeReader {
 
     /** Not yet, not at all, or "Spend $50 and get". Only up to the amount's own sentence: "If you couldn't recognise this, call us" may follow. */
     private val NOT_DONE = Regex(
-        "\\bis due\\b|\\bdue (?:today|tomorrow|on|soon|in|by|date)\\b|\\boverdue\\b|\\bscheduled\\b|\\bupcoming\\b|" +
-            "\\bwill (?:be|leave|come out|go out|renew)\\b|\\brequest(?:ed|s|ing)?\\b|\\breminder\\b|\\babout to\\b|" +
+        "\\bis due\\b|\\bdue (?:today|tomorrow|on|soon|in|by|date|\\d)|\\bdue:|\\b(?:amount|payment) due\\b|\\boverdue\\b|\\bupcoming\\b|\\bcoming up\\b|" +
+            // "Your scheduled payment of $50 to Jane was made" is one that has been.
+            "\\bscheduled\\b(?!.*\\b(?:was|is|been) (?:made|paid|sent|complete|completed|successful|processed)\\b)|\\bset up\\b|\\bminimum payment(?::| is\\b| [$€£¥₫\\d])|" +
+            "\\b(?:will|you'll|we'll|it'll) (?:be|take|leave|come out|go out|renew)\\b|\\bgo(?:es|ing) out\\b|\\bdirect debit\\b.*\\btomorrow\\b|" +
+            "\\b(?:payment|transfer|spending|withdrawal|daily|card) limit\\b|\\bsplit (?:your|this)\\b|\\bready to pay\\b|" +
+            "\\brequest(?:ed|s|ing)?\\b|\\bremind(?:er)?\\b|\\babout to\\b|" +
             "\\bspend [a-z]{0,2}[$€£¥₫\\d]|\\bcould(?:n't| not)\\b|\\binsufficient\\b|\\bnot enough\\b|\\bblocked\\b|\\bkhong du\\b",
     )
 
@@ -549,7 +571,8 @@ object NoticeReader {
     private val NOT_A_NAME = Regex("(?:your|you|my|the|an?) (?:\\w+ )*(?:account|card|bank|wallet|balance)\\b|your\\b|you\\b|account\\b|a/c\\b|\\d{1,2}(?:[:.]\\d\\d)? ?(?:am|pm)?\\b(?![-'])")
     private val NAME_ENDS = Regex(
         " (?:with|using|via|ending|so tien|luc|ngay) |'s account\\b| (?:to|from|into|in|on) your\\b| on (?=\\d|card|visa|mastercard|" +
-            "(?:mon|tue|wed|thu|fri|sat|sun|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]* ?\\d*\\b)| at (?=\\d)| for (?=[a-z]{0,2}[\\d\$€£¥₫])|" +
+            "(?:mon|tue|wed|thu|fri|sat|sun|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]* ?\\d*\\b)| at (?=\\d)| (?:for|of) (?=[a-z]{0,2}[\\d\$€£¥₫])|" +
+            " will (?:be|leave|come|go) | goes out\\b| coming up\\b| tomorrow(?=$|[.!\\n])|" +
             " (?:was|were|has|have|failed|declined|couldn't|didn't|received|khong|thanh cong|that bai)\\b| is (?:complete|now|pending|being|due|successful|scheduled|on|not)\\b|, | [-–—|] |[(\\[!?;:\\n]",
     )
 
