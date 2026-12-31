@@ -77,6 +77,7 @@ private fun HomeContent() {
     val pages = rememberEndlessPages(ui.homePeriod, Period::shifted)
     val period = pages.current
     LaunchedEffect(period) { ui.homePeriod = period }
+    LaunchedEffect(ui.today) { if (ui.homePeriod != pages.current) pages.jumpTo(ui.homePeriod) }
     val counted = remember(ledgerBills, settings.includeFuture, today) {
         if (settings.includeFuture) ledgerBills else ledgerBills.filter { it.date <= today }
     }

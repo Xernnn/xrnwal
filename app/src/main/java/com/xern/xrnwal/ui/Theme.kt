@@ -47,11 +47,21 @@ val LocalNav = staticCompositionLocalOf<NavHostController> { error("No navigatio
 val LocalAppUi = staticCompositionLocalOf<AppUi> { error("No app state") }
 
 /**
+ * The day the pages are drawn for. They ask the clock themselves as they are drawn, which nothing makes
+ * them do again on a new day; a static local that changes has every page under it drawn anew.
+ */
+val LocalToday = staticCompositionLocalOf<LocalDate> { error("No day") }
+
+/**
  * State that outlives a single screen: the tab open, the ledger picked on Home, and the periods chosen
  * on Home and Reports. Both open on the accounting month holding today, which with a later start of
  * month can still be last month.
  */
 class AppUi(today: LocalDate, rules: PeriodRules) {
+    /** The day the pages are drawn for, which [LocalToday] hands them. */
+    var today by mutableStateOf(today)
+        private set
+
     /** The bottom tab open: 0 Home, 1 Reports, 2 Accounts, 3 Mine. Opened with [openTab]. */
     var tab by mutableIntStateOf(0)
         private set
@@ -84,6 +94,17 @@ class AppUi(today: LocalDate, rules: PeriodRules) {
     fun openedAnew() {
         ledgerPick = null
         openings++
+    }
+
+    /**
+     * The app is on screen again on [today]. Left open overnight, as Android leaves it, it still showed
+     * the day before as Today, and December's figures all January: the periods that held that day follow.
+     */
+    fun dayTurned(today: LocalDate, rules: PeriodRules) {
+        if (today == this.today) return
+        homePeriod = homePeriod.following(this.today, today, rules)
+        reportPeriod = reportPeriod.following(this.today, today, rules)
+        this.today = today
     }
 
     /** The bill saved last as a new one, whose time the next new bill is offered for a few minutes. */

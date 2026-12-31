@@ -164,6 +164,7 @@ private fun ReportsContent() {
     val pages = rememberEndlessPages(ui.reportPeriod, Period::shifted)
     val period = pages.current
     LaunchedEffect(period) { ui.reportPeriod = period }
+    LaunchedEffect(ui.today) { if (ui.reportPeriod != pages.current) pages.jumpTo(ui.reportPeriod) }
     var pick by remember { mutableStateOf(false) }
     var showFilter by remember { mutableStateOf(false) }
     // It opens on the default ledger (docs/default-ledger.md), worked out again once the wallet has

@@ -104,6 +104,22 @@ sealed interface Period {
     /** The same kind of period, [steps] away. A custom range moves by its own length. */
     fun shifted(steps: Int): Period
 
+    /**
+     * This period once the day has gone from [before] to [today]: one that held the day goes with it, as
+     * December gives way to January. One picked away from the day stays, and so does a custom range.
+     */
+    fun following(before: LocalDate, today: LocalDate, rules: PeriodRules): Period {
+        val held = range(rules)
+        if (before !in held || today in held) return this
+        return when (this) {
+            is Week -> Week(today)
+            is Month -> Month(rules.monthOf(today))
+            is Year -> Year(rules.monthOf(today).year)
+            is FinancialYear -> FinancialYear.holding(today, rules)
+            is Custom -> this
+        }
+    }
+
     data class Week(val anyDay: LocalDate) : Period {
         override fun range(rules: PeriodRules) = rules.weekRange(anyDay)
         /** Counted from the week's fourth day, so a week starting on Sunday keeps its usual number. */
