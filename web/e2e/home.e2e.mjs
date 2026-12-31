@@ -8,7 +8,7 @@ import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
 import { AMOUNT_PRESETS, applyQuery, emptyQuery, filterHash } from '../lib/filter.js'
 import { calendarPage, hasBills, homePage, moveDay, turnMonth } from '../lib/home.js'
-import { MONTH_NAMES, monthOf, monthRange, periodOf, shiftPeriod, shortDay, timeText, ymd } from '../lib/periods.js'
+import { dayOf, MONTH_NAMES, monthOf, monthRange, periodLabel, periodOf, shiftPeriod, shortDay, timeText, ymd } from '../lib/periods.js'
 import { billDay, totals, Wallet } from '../lib/wallet.js'
 import { richDoc } from '../test/sample.mjs'
 import { LOGIN, USER, startServer } from '../test/support.mjs'
@@ -653,5 +653,46 @@ test("the eye on Accounts covers every amount on Home, the Calendar and Reports,
   await page.click('.topbar .icon-button[aria-label="Show amounts"]')
   await go('#/', pages[0][1], 'Home')
   assert.deepEqual((await text('.summary .stat-value')), homeFigures(wallet(), { kind: 'month', ym: monthOf(today, wallet().rules) }))
+  assert.deepEqual(page.errors, [])
+})
+
+/**
+ * Opens Home anew with a clock the test can move ([ahead] milliseconds on, at once or later by
+ * window.ahead), and the page's look at it each minute ten times a second.
+ */
+let clocked = false
+async function openAt(ahead = 0) {
+  if (!clocked) {
+    await page.call('Page.addScriptToEvaluateOnNewDocument', { source: `
+      const Real = Date, every = setInterval
+      window.ahead = location.protocol === 'about:' ? 0 : Number(sessionStorage.getItem('ahead') ?? 0)
+      window.Date = class extends Real {
+        constructor(...a) { a.length ? super(...a) : super(Real.now() + window.ahead) }
+        static now() { return Real.now() + window.ahead }
+      }
+      window.setInterval = (f, ms, ...a) => every(f, ms === 60000 ? 100 : ms, ...a)` })
+    clocked = true
+  }
+  await page.eval(`sessionStorage.setItem('ahead', ${ahead})`)
+  await page.goto('about:blank')
+  await page.goto(server.base)
+  await page.waitFor('document.querySelector(".summary")', 'Home')
+}
+
+test('on New Year\'s Eve and Day, this week is in the list to pick from, whichever year it is counted in', async () => {
+  const w = wallet()
+  for (const day of [dayOf(2027, 1, 1), dayOf(2025, 12, 31)]) {
+    await openAt((day - today) * 86400000)
+    await page.click('.switcher-label')
+    await page.click('.pp-kinds .segment:nth-child(1)')
+    await settle(200)
+    await page.click('.pp-week.current')
+    await page.waitFor('document.querySelector(".switcher-label").textContent.startsWith("Week")', 'a week')
+    assert.equal(await one('.switcher-label'), periodLabel({ kind: 'week', day }, w.rules, day))
+    await page.click('.switcher-label')
+    await page.waitFor('document.querySelector(".pp-week.current.on")', 'the week chosen in the list')
+    await page.press('Escape')
+  }
+  await openAt()
   assert.deepEqual(page.errors, [])
 })
