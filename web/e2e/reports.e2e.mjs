@@ -234,7 +234,8 @@ test('the other charts follow the pointer and the keyboard', async () => {
   await page.press('Home')
   assert.equal(await one('[data-card=daily] .card-aside'), `${dayHeader(range.start)}  ${w.money(byDay.get(range.start) ?? 0)}`)
   await page.press('ArrowRight')
-  assert.equal(await one('[data-card=daily] .card-aside'), `${dayHeader(range.start + 1)}  ${w.money(byDay.get(range.start + 1) ?? 0)}`)
+  const second = Math.min(range.start + 1, today)
+  assert.equal(await one('[data-card=daily] .card-aside'), `${dayHeader(second)}  ${w.money(byDay.get(second) ?? 0)}`)
   await page.press('End')
   assert.ok(Number(await attr('.heat-chart', 'aria-valuenow')) <= today - range.start)
   // Income and expenses: the first month's three figures.
