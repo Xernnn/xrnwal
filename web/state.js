@@ -12,7 +12,7 @@ import { PickTimer, shownLedger as shownFor } from './lib/picks.js'
 import { argb, TRANSFER, Wallet } from './lib/wallet.js'
 import { toast } from './ui.js'
 
-export const VERSION = '0.8.2'
+export const VERSION = '0.9.0'
 export const ACCENTS = ['#FFD633', '#4F9DFF', '#4CD08A', '#FF7EB6', '#FF9F45']
 export const ACCENT_NAMES = ['Yellow', 'Blue', 'Green', 'Pink', 'Orange']
 export const LEDGER_COVERS = ['📒', '⛄', '🌿', '🌸', '🌊', '🌙']
