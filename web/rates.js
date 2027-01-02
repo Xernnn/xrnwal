@@ -29,12 +29,6 @@ export function serverRateOn(code, day) {
   return w && automatic(w.settings, code) ? rateOn(code, day) : null
 }
 
-/** The rate a bill in [code] on [day] takes (lib/rates.js's dayRate): the day's, or the copy's own. */
-export function billRateOn(code, day) {
-  const w = S.wallet
-  return dayRate({ code, day, base: w.base, settings: w.settings, rateOn, copyRate: w.rate(code) })
-}
-
 /**
  * Asks the server for [day]'s rates when one of [codes] follows it and isn't known yet; the wallet's
  * other currencies come with it. Resolves true when one of [codes] became known.

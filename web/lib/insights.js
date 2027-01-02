@@ -437,6 +437,3 @@ export function scaleSpan(low, high) {
   if (top === bottom) top += step
   return { bottom, top, step }
 }
-
-/** A share of a month's total as a whole percent. */
-export const sharePercent = (cents, total) => `${Math.round((cents * 100) / Math.max(total, 1))}%`

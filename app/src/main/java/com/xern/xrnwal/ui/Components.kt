@@ -9,7 +9,6 @@ import androidx.compose.material.icons.filled.KeyboardDoubleArrowDown
 import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material3.ripple
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.Image
 import android.view.HapticFeedbackConstants
@@ -285,11 +284,6 @@ fun Glyph(icon: String, size: Dp, tint: Color? = null) {
         Text(Art.text(icon), fontSize = with(LocalDensity.current) { size.toSp() }, textAlign = TextAlign.Center)
     }
 }
-
-/** The icon's own colour, faintly, so a list of categories reads by colour as well as by shape. */
-@Composable
-fun softTint(icon: String): Color =
-    Art.tint(icon)?.copy(alpha = 0.16f) ?: MaterialTheme.colorScheme.surfaceVariant
 
 /**
  * What a category's circle is filled with. Every colour drawing sits on the same plain grey, as it

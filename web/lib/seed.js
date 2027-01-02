@@ -18,8 +18,6 @@ export const OFFERED_ICONS = [
   '⭐', '💵', '📉', '🏪'
 ]
 
-export const isEmojiIcon = icon => String(icon ?? '').startsWith('e:')
-
 /** True when both name the same icon, whichever way their emoji were typed. */
 export const sameIcon = (a, b) => String(a ?? '').replace(/\uFE0F/g, '') === String(b ?? '').replace(/\uFE0F/g, '')
 

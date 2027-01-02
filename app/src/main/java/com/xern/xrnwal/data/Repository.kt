@@ -359,8 +359,6 @@ class Repository(
         saveBill(saved.bill, saved.tagIds, saved.parts, saved.shares)
     }
 
-    fun updateBill(bill: Bill) = launchIo { dao.put(bill) }
-
     fun deleteBill(id: Long) = launchIo {
         db.withTransaction { deleteBillNow(id) }
     }
@@ -889,9 +887,6 @@ class Repository(
         }
     }
 
-    /** See [BackupReader.photoNames]. */
-    fun photosIn(body: String): List<String> = BackupReader.photoNames(body)
-
     fun photoFile(name: String): File = File(File(context.filesDir, "photos"), name)
 
     /** Clears out the photo files no bill names any more. */
@@ -1068,12 +1063,7 @@ class Repository(
 
     fun deleteValuation(valuation: Valuation) = launchIo { holdings.delete(valuation) }
 
-    /** Prices as the server fetched them, each in place of any for the same symbol and day. */
-    suspend fun savePrices(prices: List<Price>) = withContext(Dispatchers.IO) { holdings.putPrices(prices) }
-
     suspend fun saveSubscription(subscription: Subscription): Long = withContext(Dispatchers.IO) { subscriptions.put(subscription) }
-
-    fun deleteSubscription(subscription: Subscription) = launchIo { subscriptions.delete(subscription) }
 
     suspend fun saveTaxKind(kind: TaxKind): Long = withContext(Dispatchers.IO) { tax.put(kind) }
 

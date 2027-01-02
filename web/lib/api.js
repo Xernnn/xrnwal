@@ -275,14 +275,6 @@ export function photoName(photo) {
 // Only in a browser: node's own localStorage, which the tests would reach, wants a file to keep.
 const storage = () => (globalThis.document ? globalThis.localStorage : null)
 
-export function hinted() {
-  try {
-    return storage()?.getItem(HINT) === 'true'
-  } catch {
-    return false
-  }
-}
-
 function remember() {
   try {
     storage()?.setItem(HINT, 'true')
