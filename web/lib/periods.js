@@ -297,9 +297,6 @@ export function partLabel(kind, name, other, part, withYear = false) {
 
 export const samePeriod = (a, b) => !!a && !!b && a.kind === b.kind && JSON.stringify(a) === JSON.stringify(b)
 
-/** Calendar days in [range], so a month with a daylight-saving change is still its full length. */
-export const rangeDays = range => range.end - range.start + 1
-
 /** The day [n] months after [day], kept within the month as java.time's plusMonths keeps it. */
 export function plusMonths(day, n) {
   const { y, m, d } = ymd(day)
@@ -312,6 +309,3 @@ export function dateText(day, today) {
   const { y } = ymd(day)
   return y === ymd(today).y ? shortDay(day) : `${shortDay(day)}, ${y}`
 }
-
-/** The month and day of [day] in [ymd] form, with its weekday 1 (Mon) to 7. */
-export const dayParts = day => ({ ...ymd(day), weekday: weekday(day) })

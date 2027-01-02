@@ -269,8 +269,5 @@ export function pastQuestion(past) {
 /** The tag ids as a rule keeps them: "1,3". */
 export const tagText = ids => [...new Set(ids)].sort((a, b) => a - b).join(',')
 
-/** Repeat times as the row reads it: Forever, or "12 Times". */
-export const timesLabel = times => (times === 0 ? 'Forever' : `${times} Times`)
-
 export const MAX_TIMES = 9999
 export const MAX_EVERY = 365

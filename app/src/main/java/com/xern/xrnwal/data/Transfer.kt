@@ -4,7 +4,6 @@ import com.xern.xrnwal.domain.Csv
 import com.xern.xrnwal.domain.Money
 import java.io.File
 import java.io.InputStream
-import java.math.BigDecimal
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
@@ -258,8 +257,6 @@ object BillCsv {
      * whole seconds as a file keeps them, so a file written in one time zone matches in another.
      */
     fun fingerprint(at: LocalDateTime, cents: Long, note: String, type: Int) = "${at.withNano(0)}|$cents|$note|$type"
-
-    fun bigDecimal(cents: Long): BigDecimal = Money.fromCents(cents)
 
     fun midnight(): LocalTime = LocalTime.MIDNIGHT
 }

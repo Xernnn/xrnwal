@@ -351,11 +351,6 @@ export function field(label, control, { hint = null, className = '' } = {}) {
   return h('label', { class: `field ${className}` }, h('span', { class: 'field-label', text: label }), control, hint ? h('span', { class: 'field-hint', text: hint }) : null)
 }
 
-/** A text input with the page's look. */
-export function textInput({ value = '', placeholder = '', label = '', onInput = null, maxlength = 100, inputmode = null, className = '' } = {}) {
-  return h('input', { class: `field-input ${className}`, type: 'text', value, placeholder, 'aria-label': label, maxlength: String(maxlength), ...(inputmode ? { inputmode } : {}), on: onInput ? { input: ev => onInput(ev.target.value) } : {} })
-}
-
 /** An empty state: a short line in the middle of a card. */
 export const emptyNote = (text, action = null) => h('div', { class: 'panel empty' }, h('div', { text }), action)
 
